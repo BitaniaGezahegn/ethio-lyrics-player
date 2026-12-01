@@ -184,8 +184,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.5';
-    this.cacheVersion = 'v61';
+    this.appVersion = 'v3.1.6';
+    this.cacheVersion = 'v62';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1423,7 +1423,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.1'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.6'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
