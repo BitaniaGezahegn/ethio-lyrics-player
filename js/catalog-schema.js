@@ -208,7 +208,9 @@ export class CatalogSchema {
       tags: normalizeTags(track.tags),
       trackNumber,
       year: track.year ? String(track.year).trim() : '',
-      cover: track.cover || DEFAULT_COVER
+      cover: track.cover || DEFAULT_COVER,
+      artistBio: (track.artistBio || '').trim(),
+      artistCover: (track.artistCover || '').trim()
     };
   }
 
@@ -219,10 +221,12 @@ export class CatalogSchema {
   static buildCatalogIndex(tracks = [], firestoreArtists = [], firestoreAlbums = []) {
     const artistMap = new Map();
     const albumMap = new Map();
+    const explicitArtistCovers = new Set();
 
     // 1. Seed from explicit Firestore artist records
     for (const a of (firestoreArtists || [])) {
       if (!a || !a.id) continue;
+      if (isCustomCover(a.cover)) explicitArtistCovers.add(a.id);
       artistMap.set(a.id, {
         id: a.id,
         name: (a.name || a.nameEn || 'Unknown Zemari').trim(),
@@ -262,19 +266,25 @@ export class CatalogSchema {
       // Ensure Artist entry exists
       let artist = artistMap.get(t.artistId);
       if (!artist) {
+        const initialCover = isCustomCover(t.artistCover) ? t.artistCover : t.cover;
         artist = {
           id: t.artistId,
           name: t.artist,
           nameEn: t.artistEn,
-          bio: '',
-          cover: t.cover,
+          bio: t.artistBio || '',
+          cover: initialCover,
           genres: new Set(),
           tracks: [],
           albumIds: new Set()
         };
         artistMap.set(t.artistId, artist);
       } else {
-        if (!isCustomCover(artist.cover) && isCustomCover(t.cover)) {
+        if (!artist.bio && t.artistBio) {
+          artist.bio = t.artistBio;
+        }
+        if (!explicitArtistCovers.has(artist.id) && isCustomCover(t.artistCover)) {
+          artist.cover = t.artistCover;
+        } else if (!isCustomCover(artist.cover) && isCustomCover(t.cover)) {
           artist.cover = t.cover;
         }
         if ((!artist.nameEn || artist.nameEn === artist.name) && t.artistEn && t.artistEn !== t.artist) {

@@ -17,12 +17,12 @@
   --glass-bg: rgba(24, 16, 26, 0.56);
   --glass-border: rgba(255, 255, 255, 0.22);
   --glass-blur: blur(24px) saturate(180%);
-  --liquid-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --liquid-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
   --liquid-glass-card-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(12, 7, 14, 0.38) 100%);
-  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.13) 0%, rgba(20, 14, 24, 0.56) 100%);
-  --liquid-glass-bar-border: rgba(255, 255, 255, 0.22);
-  --liquid-glass-bar-lite-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.1) 0%, rgba(16, 15, 22, 0.80) 100%);
-  --liquid-glass-blur: blur(26px) saturate(185%) brightness(1.05);
+  --liquid-glass-bar-bg: linear-gradient(180deg, rgba(26, 20, 32, 0.62) 0%, rgba(14, 10, 20, 0.74) 100%);
+  --liquid-glass-bar-border: rgba(255, 255, 255, 0.24);
+  --liquid-glass-bar-lite-bg: linear-gradient(180deg, rgba(28, 22, 36, 0.84) 0%, rgba(14, 12, 20, 0.90) 100%);
+  --liquid-glass-blur: blur(34px) saturate(195%) brightness(1.03);
 
   --transition-smooth: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   --transition-fast: all 0.15s ease-out;
@@ -124,8 +124,12 @@ body {
 .top-bar::before {
   content: '';
   position: absolute;
-  inset: 0 0 -18px 0;
-  background: linear-gradient(to bottom, rgba(10, 5, 8, 0.88) 0%, rgba(10, 5, 8, 0.55) 62%, transparent 100%);
+  inset: 0 0 -24px 0;
+  background: linear-gradient(to bottom, rgba(10, 6, 12, 0.88) 0%, rgba(10, 6, 12, 0.56) 60%, transparent 100%);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
   pointer-events: none;
   z-index: -1;
 }
@@ -246,6 +250,32 @@ body {
   padding-bottom: 95px;
   /* space for docked bottom bar */
   overflow: hidden;
+}
+
+/* iOS 26 Soft Scroll-Edge Progressive Blur Curtain Behind Bottom Floating Dock */
+#app:not(.is-fullscreen):not(.tab-lyrics-active) .main-stage::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 138px;
+  background: linear-gradient(to top, rgba(10, 6, 12, 0.86) 0%, rgba(10, 6, 12, 0.50) 56%, transparent 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  mask-image: linear-gradient(to top, #000 0%, #000 46%, rgba(0, 0, 0, 0.48) 76%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 46%, rgba(0, 0, 0, 0.48) 76%, transparent 100%);
+  pointer-events: none;
+  z-index: 35;
+  transition: height 0.25s ease;
+}
+
+#app.dock-is-mini:not(.is-fullscreen):not(.tab-lyrics-active) .main-stage::after {
+  height: 92px;
+}
+
+:fullscreen .main-stage::after {
+  display: none;
 }
 
 /* Ambient Visual Backdrop */
@@ -783,14 +813,16 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
 }
 
 .track-mini-artist {
   font-size: 0.78rem;
-  color: var(--color-text-dim);
+  color: rgba(255, 255, 255, 0.68);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
 }
 
 /* Center Playback Controls */
@@ -4182,7 +4214,7 @@ body {
   border-radius: 9999px;
   background: transparent;
   border: none;
-  color: var(--color-text-dim);
+  color: rgba(255, 255, 255, 0.66);
   font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
@@ -4190,6 +4222,7 @@ body {
   z-index: 1;
   transition: color 0.18s ease, background 0.18s ease;
   font-family: var(--font-sans);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 .nav-tab-btn:hover {
@@ -4236,6 +4269,53 @@ body {
 
 .tab-view.active {
   display: flex !important;
+}
+
+/* iOS 26 Soft Scroll-Edge Feathering: fades scrolled headings softly before hitting floating glass bars */
+#tabViewHome,
+#tabViewLibrary,
+#tabViewSettings {
+  --scroll-edge-top: 76px;
+  --scroll-edge-bottom: 120px;
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.10) 0px,
+    rgba(0, 0, 0, 0.42) 38px,
+    #000 var(--scroll-edge-top),
+    #000 calc(100% - var(--scroll-edge-bottom)),
+    rgba(0, 0, 0, 0.34) calc(100% - 58px),
+    rgba(0, 0, 0, 0.08) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.10) 0px,
+    rgba(0, 0, 0, 0.42) 38px,
+    #000 var(--scroll-edge-top),
+    #000 calc(100% - var(--scroll-edge-bottom)),
+    rgba(0, 0, 0, 0.34) calc(100% - 58px),
+    rgba(0, 0, 0, 0.08) 100%
+  );
+}
+
+#app.dock-is-mini #tabViewHome,
+#app.dock-is-mini #tabViewLibrary,
+#app.dock-is-mini #tabViewSettings {
+  --scroll-edge-bottom: 84px;
+}
+
+@media (max-width: 768px) {
+  #tabViewHome,
+  #tabViewLibrary,
+  #tabViewSettings {
+    --scroll-edge-top: 66px;
+    --scroll-edge-bottom: 158px;
+  }
+
+  #app.dock-is-mini #tabViewHome,
+  #app.dock-is-mini #tabViewLibrary,
+  #app.dock-is-mini #tabViewSettings {
+    --scroll-edge-bottom: 128px;
+  }
 }
 
 /* Tab 1: Home View */
@@ -7304,7 +7384,9 @@ body.is-party-guest .guest-locked-control:hover::after {
 #app.perf-lite .settings-card,
 #app.perf-lite .home-greeting-banner,
 #app.perf-lite .home-search-input-wrap,
-#app.perf-lite .elm-dropdown-menu {
+#app.perf-lite .elm-dropdown-menu,
+#app.perf-lite .top-bar::before,
+#app.perf-lite .main-stage::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

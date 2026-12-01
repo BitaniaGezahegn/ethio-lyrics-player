@@ -266,48 +266,52 @@ export const FirebaseService = {
     const newGenres = Array.isArray(updates.genres) ? updates.genres.filter(Boolean) : (oldArtist.genres || []);
     const newId = makeArtistId(newName, newNameEn);
 
-    await setDoc(doc(db, 'artists', newId), {
-      name: newName,
-      nameEn: newNameEn,
-      bio: newBio,
-      cover: newCover,
-      genres: newGenres,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
+    try {
+      await setDoc(doc(db, 'artists', newId), {
+        name: newName,
+        nameEn: newNameEn,
+        bio: newBio,
+        cover: newCover,
+        genres: newGenres,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
 
-    if (oldId && oldId !== newId) {
-      try {
-        await deleteDoc(doc(db, 'artists', oldId));
-      } catch (e) {
-        console.warn('Old artist doc delete skipped:', e?.message || e);
+      if (oldId && oldId !== newId) {
+        await deleteDoc(doc(db, 'artists', oldId)).catch(() => {});
       }
+    } catch (e) {
+      console.warn('artists catalog write skipped (offline or rules):', e?.message || e);
     }
 
-    // Update matching albums belonging to this artist
-    const albSnap = await getDocs(collection(db, 'albums'));
-    const albumJobs = [];
+    // Best-effort update of normalized albums collection belonging to this artist
     const albumIdMap = new Map();
-    albSnap.forEach((docSnap) => {
-      const alb = docSnap.data() || {};
-      const matchesArtist = alb.artistId === oldId || (oldName && (alb.artistName || '').trim() === oldName);
-      if (!matchesArtist) return;
-      const targetAlbumId = makeAlbumId(newId, alb.title || 'Single');
-      albumIdMap.set(docSnap.id, targetAlbumId);
-      albumJobs.push(async () => {
-        await setDoc(doc(db, 'albums', targetAlbumId), {
-          ...alb,
-          artistId: newId,
-          artistName: newName,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-        if (targetAlbumId !== docSnap.id) {
-          await deleteDoc(doc(db, 'albums', docSnap.id)).catch(() => {});
-        }
+    try {
+      const albSnap = await getDocs(collection(db, 'albums'));
+      const albumJobs = [];
+      albSnap.forEach((docSnap) => {
+        const alb = docSnap.data() || {};
+        const matchesArtist = alb.artistId === oldId || (oldName && (alb.artistName || '').trim() === oldName);
+        if (!matchesArtist) return;
+        const targetAlbumId = makeAlbumId(newId, alb.title || 'Single');
+        albumIdMap.set(docSnap.id, targetAlbumId);
+        albumJobs.push(async () => {
+          await setDoc(doc(db, 'albums', targetAlbumId), {
+            ...alb,
+            artistId: newId,
+            artistName: newName,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          if (targetAlbumId !== docSnap.id) {
+            await deleteDoc(doc(db, 'albums', docSnap.id)).catch(() => {});
+          }
+        });
       });
-    });
-    for (const job of albumJobs) await job();
+      for (const job of albumJobs) await job();
+    } catch (e) {
+      console.warn('albums catalog sync skipped (offline or rules):', e?.message || e);
+    }
 
-    // Update matching public_tracks
+    // Update authoritative matching public_tracks documents (persists Zemari bio & photo even if artists collection is read-only)
     const tracksSnap = await getDocs(collection(db, 'public_tracks'));
     const trackJobs = [];
     tracksSnap.forEach((docSnap) => {
@@ -318,6 +322,8 @@ export const FirebaseService = {
         artist: newName,
         artistEn: newNameEn,
         artistId: newId,
+        artistBio: newBio,
+        artistCover: newCover,
         albumId: tr.albumId && albumIdMap.has(tr.albumId)
           ? albumIdMap.get(tr.albumId)
           : makeAlbumId(newId, tr.album || 'Single'),
@@ -391,25 +397,25 @@ export const FirebaseService = {
     const newIsSingle = isSingleAlbumName(newTitle);
     const newId = makeAlbumId(newArtistId, newTitle);
 
-    if (!newIsSingle) {
-      await setDoc(doc(db, 'albums', newId), {
-        title: newTitle,
-        artistId: newArtistId,
-        artistName: newArtistName,
-        year: newYear,
-        cover: newCover,
-        genre: newGenre,
-        isSingle: false,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-    }
-
-    if (oldId && oldId !== newId) {
-      try {
-        await deleteDoc(doc(db, 'albums', oldId));
-      } catch (e) {
-        console.warn('Old album doc delete skipped:', e?.message || e);
+    try {
+      if (!newIsSingle) {
+        await setDoc(doc(db, 'albums', newId), {
+          title: newTitle,
+          artistId: newArtistId,
+          artistName: newArtistName,
+          year: newYear,
+          cover: newCover,
+          genre: newGenre,
+          isSingle: false,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
       }
+
+      if (oldId && oldId !== newId) {
+        await deleteDoc(doc(db, 'albums', oldId)).catch(() => {});
+      }
+    } catch (e) {
+      console.warn('albums catalog write skipped (offline or rules):', e?.message || e);
     }
 
     // Ensure target artist exists if changed
@@ -827,11 +833,13 @@ export const FirebaseService = {
     }
 
     if (subObj) {
+      const isEditSubmission = ['metadata_edit', 'artist_edit', 'album_edit'].includes(subObj.type);
       const toDelete = [];
-      if (subObj.audioUrl && (subObj.audioUrl.includes('r2.dev') || subObj.audioUrl.includes('.r2.'))) {
+      if (!isEditSubmission && subObj.audioUrl && (subObj.audioUrl.includes('r2.dev') || subObj.audioUrl.includes('.r2.'))) {
         toDelete.push(subObj.audioUrl);
       }
-      if (subObj.cover && subObj.cover.includes('r2.dev') && !subObj.cover.includes('weleta_cover')) {
+      const coverIsNewUpload = !isEditSubmission || (subObj.originalCover && subObj.cover && subObj.cover !== subObj.originalCover);
+      if (coverIsNewUpload && subObj.cover && subObj.cover.includes('r2.dev') && !subObj.cover.includes('weleta_cover')) {
         toDelete.push(subObj.cover);
       }
       if (toDelete.length > 0) {

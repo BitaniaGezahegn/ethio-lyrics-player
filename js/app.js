@@ -161,8 +161,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.0';
-    this.cacheVersion = 'v55';
+    this.appVersion = 'v3.1.1';
+    this.cacheVersion = 'v57';
     // Safety fallback so splash never blocks offline or slow networks
     setTimeout(() => this.dismissSplashScreen(), 3500);
     const isNativeWebView = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -1328,7 +1328,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.0'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.1'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -4612,9 +4612,24 @@ class LyricsApp {
       this.inputEntityCoverUrl.value = isHttp ? entity.cover : '';
     }
 
+    const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
+    const needsAdminReview = !this.isAdmin && hasCloudTracks;
+    this._editEntityBtnLabel = needsAdminReview
+      ? (this.currentUser ? 'Submit for Admin Review' : 'Save Locally')
+      : 'Save Changes';
+    if (this.btnSaveEntityEdit) {
+      this.btnSaveEntityEdit.textContent = this._editEntityBtnLabel;
+    }
+
     if (kind === 'artist') {
       if (this.editEntityModalTitle) this.editEntityModalTitle.textContent = 'Edit Zemari / Choir';
-      if (this.editEntityModalSub) this.editEntityModalSub.textContent = 'Updates Zemari profile & all linked Mezmurs';
+      if (this.editEntityModalSub) {
+        this.editEntityModalSub.textContent = needsAdminReview
+          ? (this.currentUser
+            ? 'Suggested Zemari changes are sent to Admin Review before publishing globally'
+            : 'Sign in with Google to submit edits to Admin Review (saves locally only while signed out)')
+          : 'Updates Zemari profile & all linked Mezmurs';
+      }
       if (this.editEntityCoverLabel) this.editEntityCoverLabel.innerHTML = 'Zemari Photo / Artwork <span class="optional-badge">(Optional)</span>';
       if (this.editEntityNameLabel) this.editEntityNameLabel.innerHTML = 'Zemari / Choir Name <span class="required-badge">* Required</span>';
       if (this.inputEntityName) {
@@ -4627,7 +4642,13 @@ class LyricsApp {
       if (this.inputEntityBio) this.inputEntityBio.value = entity.bio || '';
     } else {
       if (this.editEntityModalTitle) this.editEntityModalTitle.textContent = 'Edit Collection';
-      if (this.editEntityModalSub) this.editEntityModalSub.textContent = 'Rename collection or update Zemari, year & artwork';
+      if (this.editEntityModalSub) {
+        this.editEntityModalSub.textContent = needsAdminReview
+          ? (this.currentUser
+            ? 'Suggested collection changes are sent to Admin Review before publishing globally'
+            : 'Sign in with Google to submit edits to Admin Review (saves locally only while signed out)')
+          : 'Rename collection or update Zemari, year & artwork';
+      }
       if (this.editEntityCoverLabel) this.editEntityCoverLabel.innerHTML = 'Collection Cover Artwork <span class="optional-badge">(Optional)</span>';
       if (this.editEntityNameLabel) this.editEntityNameLabel.innerHTML = 'Collection Title <span class="required-badge">* Required</span>';
       if (this.inputEntityName) {
@@ -4723,26 +4744,32 @@ class LyricsApp {
         const newArtistId = makeArtistId(primaryName, nameEn);
         const oldCover = entity.cover || 'brand/elm-default-cover.svg';
 
-        // Update local IndexedDB tracks matching old artist
-        let localChanged = false;
-        for (const tr of this.tracks) {
-          const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
-          if (derivedId === entity.id || (tr.artist || '').trim() === (entity.name || '').trim()) {
-            tr.artist = primaryName;
-            tr.artistEn = nameEn;
-            tr.artistId = newArtistId;
-            tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
-            if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
-              tr.cover = resolvedCover;
-              tr.discCenter = resolvedCover;
-            }
-            await Storage.saveTrack(tr);
-            localChanged = true;
-          }
-        }
-        if (localChanged) this.tracks = await Storage.getAllTracks();
+        const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
+        const submittedForReview = !this.isAdmin && hasCloudTracks && !!this.currentUser;
 
-        const hasCloudTracks = (entity.tracks || []).some(t => !t.isLocalOnly && this.publicTracks.some(p => p.id === t.id));
+        // Update local IndexedDB tracks matching old artist when not pending cloud moderation
+        if (!submittedForReview) {
+          let localChanged = false;
+          for (const tr of this.tracks) {
+            const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+            if (derivedId === entity.id || (tr.artist || '').trim() === (entity.name || '').trim()) {
+              tr.artist = primaryName;
+              tr.artistEn = nameEn;
+              tr.artistId = newArtistId;
+              tr.artistBio = bio;
+              tr.artistCover = resolvedCover;
+              tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
+              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+                tr.cover = resolvedCover;
+                tr.discCenter = resolvedCover;
+              }
+              await Storage.saveTrack(tr);
+              localChanged = true;
+            }
+          }
+          if (localChanged) this.tracks = await Storage.getAllTracks();
+        }
+
         if (this.isAdmin && hasCloudTracks) {
           await FirebaseService.updateArtistCatalog(entity, {
             name: primaryName,
@@ -4752,7 +4779,7 @@ class LyricsApp {
             genres: entity.genres || []
           });
           await this.loadPublicCatalog();
-        } else if (hasCloudTracks && this.currentUser) {
+        } else if (submittedForReview) {
           const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
             ? (entity.cover || 'brand/elm-default-cover.svg')
             : resolvedCover;
@@ -4781,6 +4808,8 @@ class LyricsApp {
               tr.artist = primaryName;
               tr.artistEn = nameEn;
               tr.artistId = newArtistId;
+              tr.artistBio = bio;
+              tr.artistCover = resolvedCover;
               tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
               if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
                 tr.cover = resolvedCover;
@@ -4790,7 +4819,7 @@ class LyricsApp {
           this.rebuildCatalogIndex();
         }
 
-        if (this.currentTrack) {
+        if (!submittedForReview && this.currentTrack) {
           const curArtistId = this.currentTrack.artistId || makeArtistId(this.currentTrack.artist || '', this.currentTrack.artistEn || '');
           if (curArtistId === entity.id || (this.currentTrack.artist || '').trim() === (entity.name || '').trim()) {
             this.currentTrack.artist = primaryName;
@@ -4805,16 +4834,16 @@ class LyricsApp {
         this.renderArtistsDirectory();
         this.renderAlbumsDirectory();
         if (this.singleArtistView && this.singleArtistView.style.display !== 'none') {
-          this.openArtistDetail(newArtistId);
+          this.openArtistDetail(submittedForReview ? entity.id : newArtistId);
         }
         this.renderHomePage();
         this.populateTracksModal();
 
         if (this.isAdmin) {
           this.showToast(`Updated Zemari "${primaryName}" & synced archive!`, 3200);
-        } else if (hasCloudTracks && this.currentUser) {
+        } else if (submittedForReview) {
           this.checkPendingSubmissionsCount();
-          this.showToast(`Submitted edits for "${primaryName}" to Admin Review!`, 3500);
+          this.showToast(`Submitted edits for "${primaryName}" to Admin Review for global approval!`, 3800);
         } else {
           this.showToast(hasCloudTracks ? 'Updated locally. Sign in to submit archive edits.' : `Updated Zemari "${primaryName}"!`, 3200);
         }
@@ -4849,32 +4878,36 @@ class LyricsApp {
         const newAlbumId = makeAlbumId(targetArtistId, primaryName);
         const oldCover = entity.cover || 'brand/elm-default-cover.svg';
 
-        let localChanged = false;
-        for (const tr of this.tracks) {
-          const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
-          const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
-          if (trAlbumId === entity.id) {
-            tr.album = primaryName;
-            tr.albumId = newAlbumId;
-            tr.artist = targetArtistName;
-            tr.artistEn = targetArtistEn;
-            tr.artistId = targetArtistId;
-            if (year) tr.year = year;
-            if (genre) {
-              tr.genre = genre;
-              tr.hymnCategory = genre;
-            }
-            if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
-              tr.cover = resolvedCover;
-              tr.discCenter = resolvedCover;
-            }
-            await Storage.saveTrack(tr);
-            localChanged = true;
-          }
-        }
-        if (localChanged) this.tracks = await Storage.getAllTracks();
+        const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
+        const submittedForReview = !this.isAdmin && hasCloudTracks && !!this.currentUser;
 
-        const hasCloudTracks = (entity.tracks || []).some(t => !t.isLocalOnly && this.publicTracks.some(p => p.id === t.id));
+        if (!submittedForReview) {
+          let localChanged = false;
+          for (const tr of this.tracks) {
+            const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+            const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+            if (trAlbumId === entity.id) {
+              tr.album = primaryName;
+              tr.albumId = newAlbumId;
+              tr.artist = targetArtistName;
+              tr.artistEn = targetArtistEn;
+              tr.artistId = targetArtistId;
+              if (year) tr.year = year;
+              if (genre) {
+                tr.genre = genre;
+                tr.hymnCategory = genre;
+              }
+              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+                tr.cover = resolvedCover;
+                tr.discCenter = resolvedCover;
+              }
+              await Storage.saveTrack(tr);
+              localChanged = true;
+            }
+          }
+          if (localChanged) this.tracks = await Storage.getAllTracks();
+        }
+
         if (this.isAdmin && hasCloudTracks) {
           await FirebaseService.updateAlbumCatalog(entity, {
             title: primaryName,
@@ -4886,7 +4919,7 @@ class LyricsApp {
             cover: resolvedCover
           });
           await this.loadPublicCatalog();
-        } else if (hasCloudTracks && this.currentUser) {
+        } else if (submittedForReview) {
           const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
             ? (entity.cover || 'brand/elm-default-cover.svg')
             : resolvedCover;
@@ -4949,16 +4982,16 @@ class LyricsApp {
         this.renderArtistsDirectory();
         this.renderAlbumsDirectory();
         if (this.singleAlbumView && this.singleAlbumView.style.display !== 'none') {
-          this.openAlbumDetail(newAlbumId);
+          this.openAlbumDetail(submittedForReview ? entity.id : newAlbumId);
         }
         this.renderHomePage();
         this.populateTracksModal();
 
         if (this.isAdmin) {
           this.showToast(`Updated Collection "${primaryName}" & synced archive!`, 3200);
-        } else if (hasCloudTracks && this.currentUser) {
+        } else if (submittedForReview) {
           this.checkPendingSubmissionsCount();
-          this.showToast(`Submitted edits for "${primaryName}" to Admin Review!`, 3500);
+          this.showToast(`Submitted edits for "${primaryName}" to Admin Review for global approval!`, 3800);
         } else {
           this.showToast(hasCloudTracks ? 'Updated locally. Sign in to submit archive edits.' : `Updated Collection "${primaryName}"!`, 3200);
         }
@@ -4969,7 +5002,7 @@ class LyricsApp {
     } finally {
       if (this.btnSaveEntityEdit) {
         this.btnSaveEntityEdit.disabled = false;
-        this.btnSaveEntityEdit.textContent = 'Save Changes';
+        this.btnSaveEntityEdit.textContent = this._editEntityBtnLabel || 'Save Changes';
       }
     }
   }

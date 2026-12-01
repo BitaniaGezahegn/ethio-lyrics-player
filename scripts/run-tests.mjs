@@ -391,6 +391,21 @@ async function run() {
   assert.equal(abinetAlbums[0].tracks[1].title, 'Weleta');
   const teddyAlbums = catalogIdx.getAlbumsByArtist(teddyId);
   assert.equal(teddyAlbums.length, 2);
+  const trackDerivedIdx = CatalogSchema.buildCatalogIndex([
+    {
+      id: 'tx1',
+      title: 'Tizita',
+      artist: 'Ezra',
+      artistEn: 'Ezra HayleMikael',
+      album: 'Single',
+      cover: 'https://example.com/song.jpg',
+      artistBio: 'St. Mary Debir Choir',
+      artistCover: 'https://example.com/ezra.jpg'
+    }
+  ]);
+  const ezraArt = trackDerivedIdx.artists[0];
+  assert.equal(ezraArt.bio, 'St. Mary Debir Choir');
+  assert.equal(ezraArt.cover, 'https://example.com/ezra.jpg');
   console.log('   OK');
 
   console.log('11. Testing Bilingual & LRC full-text search...');
