@@ -1,0 +1,550 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Ethio Lyrics Player (ethio-lyrics-player)
+// ===============================================================
+//
+// Collection: artists/{artistId}
+//   Public read (catalog); Admin-only write.
+//   Fields:
+//     - name: string (required, 1..200)
+//     - nameEn: string (required, 1..200)
+//     - cover: string (required, <= 1000)
+//     - bio: string (optional, <= 10000)
+//     - genres: list (optional, <= 20)
+//     - updatedAt: timestamp (required, == request.time)
+//
+// Collection: albums/{albumId}
+//   Public read (catalog); Admin-only write.
+//   Fields:
+//     - title: string (required, 1..200)
+//     - artistId: string (required, 1..200)
+//     - artistName: string (required, 1..200)
+//     - year: string (optional, <= 20)
+//     - cover: string (required, <= 1000)
+//     - genre: string (optional, <= 100)
+//     - isSingle: bool (required)
+//     - updatedAt: timestamp (required, == request.time)
+//
+// Collection: public_tracks/{trackId}
+//   Public read (catalog); Admin-only write.
+//   Fields:
+//     - title, titleEn, artist, artistEn, artistId, album, albumId, genre,
+//       hymnCategory, liturgicalSeason, feastOrDedication, zemaMode,
+//       vocalStyle, language, devotionalMood, era, composer,
+//       scriptureReference, churchDebir, externalUrl, tags, trackNumber,
+//       year, cover, discCenter, duration, lrc, audioUrl,
+//       localSourceTrackId, publishedBy, artistBio, artistCover,
+//       createdAt (immutable after create), updatedAt (== request.time)
+//
+// Collection: submissions/{submissionId}
+//   Contains PII (submittedByEmail, submittedByName).
+//   Admin-only read, update, delete; Community create (auth or anon).
+//   Fields:
+//     - type: string in ['new_song', 'metadata_edit', 'artist_edit', 'album_edit']
+//     - status: 'pending' on create ('pending' | 'approved' | 'rejected' on admin update)
+//     - submittedAt: timestamp (== request.time on create, immutable)
+//     - submittedByEmail: auth token email (if signed in) or 'Anonymous Visitor'
+//     - title (1..200), artist (1..200), lrc (<= 60000), contributorNote (<= 2000),
+//       and catalog metadata fields
+//
+// Collection: user_sync/{userId}
+//   Private per-user sync document (favorites, history, playlists, prefs).
+//   Owner-only get, create, update, delete; list denied.
+//
+// Collection: clock_sync/{clientId}
+//   NTP ping/pong calibration doc (clk_... IDs).
+//   get/create/update allowed with strict schema; list and delete denied.
+//
+// Collection: listen_rooms/{roomCode}
+//   Synced Party Mode room (ETHIO-XXXX).
+//   get allowed; list and delete denied.
+//   Subcollections:
+//     - participants/{participantId}: read, create, update (incl. merge heartbeats & host claim), delete
+//     - reactions/{reactionId}: read, create; update and delete denied
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'bitaniagezahegn3@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || data[field] is number;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidArtist(data) {
+      return hasOnlyAllowedFields(data, [
+               'name', 'nameEn', 'cover', 'bio', 'genres', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['name', 'nameEn', 'cover', 'updatedAt']) &&
+             isValidString(data.name, 1, 200) &&
+             isValidString(data.nameEn, 1, 200) &&
+             isValidString(data.cover, 0, 1000) &&
+             isOptionalString(data, 'bio', 10000) &&
+             isOptionalList(data, 'genres', 20) &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidAlbum(data) {
+      return hasOnlyAllowedFields(data, [
+               'title', 'artistId', 'artistName', 'year', 'cover',
+               'genre', 'isSingle', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'title', 'artistId', 'artistName', 'cover', 'isSingle', 'updatedAt'
+             ]) &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.artistId, 1, 200) &&
+             isValidString(data.artistName, 1, 200) &&
+             isOptionalString(data, 'year', 20) &&
+             isValidString(data.cover, 0, 1000) &&
+             isOptionalString(data, 'genre', 100) &&
+             data.isSingle is bool &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidPublicTrackBase(data) {
+      return hasOnlyAllowedFields(data, [
+               'title', 'titleEn', 'artist', 'artistEn', 'artistId',
+               'album', 'albumId', 'genre', 'hymnCategory', 'liturgicalSeason',
+               'feastOrDedication', 'zemaMode', 'vocalStyle', 'language',
+               'devotionalMood', 'era', 'composer', 'scriptureReference',
+               'churchDebir', 'externalUrl', 'tags', 'trackNumber', 'year',
+               'cover', 'discCenter', 'duration', 'lrc', 'audioUrl',
+               'localSourceTrackId', 'publishedBy', 'artistBio', 'artistCover',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['title', 'artist', 'updatedAt']) &&
+             isValidString(data.title, 1, 200) &&
+             isOptionalString(data, 'titleEn', 200) &&
+             isValidString(data.artist, 1, 200) &&
+             isOptionalString(data, 'artistEn', 200) &&
+             isOptionalString(data, 'artistId', 200) &&
+             isOptionalString(data, 'album', 200) &&
+             isOptionalString(data, 'albumId', 200) &&
+             isOptionalString(data, 'genre', 100) &&
+             isOptionalString(data, 'hymnCategory', 100) &&
+             isOptionalString(data, 'liturgicalSeason', 100) &&
+             isOptionalString(data, 'feastOrDedication', 200) &&
+             isOptionalString(data, 'zemaMode', 100) &&
+             isOptionalString(data, 'vocalStyle', 100) &&
+             isOptionalString(data, 'language', 100) &&
+             isOptionalString(data, 'devotionalMood', 100) &&
+             isOptionalString(data, 'era', 100) &&
+             isOptionalString(data, 'composer', 200) &&
+             isOptionalString(data, 'scriptureReference', 300) &&
+             isOptionalString(data, 'churchDebir', 200) &&
+             isOptionalString(data, 'externalUrl', 1000) &&
+             isOptionalList(data, 'tags', 30) &&
+             (!('trackNumber' in data) || data.trackNumber == null || data.trackNumber is number) &&
+             isOptionalString(data, 'year', 20) &&
+             isOptionalString(data, 'cover', 1000) &&
+             isOptionalString(data, 'discCenter', 1000) &&
+             (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 86400)) &&
+             isOptionalString(data, 'lrc', 60000) &&
+             isOptionalString(data, 'audioUrl', 1000) &&
+             isOptionalNullableString(data, 'localSourceTrackId', 200) &&
+             isOptionalString(data, 'publishedBy', 200) &&
+             isOptionalString(data, 'artistBio', 10000) &&
+             isOptionalString(data, 'artistCover', 1000) &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidPublicTrackCreate(data) {
+      return isValidPublicTrackBase(data) &&
+             'createdAt' in data &&
+             data.createdAt == request.time;
+    }
+
+    function isValidPublicTrackUpdate(data, existing) {
+      return isValidPublicTrackBase(data) &&
+             (!('createdAt' in existing) ||
+              ('createdAt' in data && data.createdAt == existing.createdAt));
+    }
+
+    function isValidSubmissionBase(data) {
+      return hasOnlyAllowedFields(data, [
+               'type', 'targetTrackId', 'targetArtistId', 'targetAlbumId',
+               'originalArtistId', 'originalCover', 'originalTitle', 'originalArtist',
+               'title', 'titleEn', 'artist', 'artistEn', 'artistId',
+               'album', 'albumId', 'bio', 'genres', 'genre', 'hymnCategory',
+               'liturgicalSeason', 'feastOrDedication', 'zemaMode', 'vocalStyle',
+               'language', 'devotionalMood', 'era', 'composer',
+               'scriptureReference', 'churchDebir', 'externalUrl', 'tags',
+               'trackNumber', 'year', 'cover', 'lrc', 'audioUrl', 'audioFileName',
+               'localSourceTrackId', 'contributorNote', 'submittedByEmail',
+               'submittedByName', 'submittedAt', 'status'
+             ]) &&
+             hasRequiredFields(data, [
+               'type', 'title', 'artist', 'lrc', 'contributorNote',
+               'submittedByEmail', 'submittedByName', 'submittedAt', 'status'
+             ]) &&
+             data.type in ['new_song', 'metadata_edit', 'artist_edit', 'album_edit'] &&
+             isOptionalNullableString(data, 'targetTrackId', 200) &&
+             isOptionalNullableString(data, 'targetArtistId', 200) &&
+             isOptionalNullableString(data, 'targetAlbumId', 200) &&
+             isOptionalNullableString(data, 'originalArtistId', 200) &&
+             isOptionalNullableString(data, 'originalCover', 1000) &&
+             isOptionalNullableString(data, 'originalTitle', 200) &&
+             isOptionalNullableString(data, 'originalArtist', 200) &&
+             isValidString(data.title, 1, 200) &&
+             isOptionalString(data, 'titleEn', 200) &&
+             isValidString(data.artist, 1, 200) &&
+             isOptionalString(data, 'artistEn', 200) &&
+             isOptionalString(data, 'artistId', 200) &&
+             isOptionalString(data, 'album', 200) &&
+             isOptionalString(data, 'albumId', 200) &&
+             isOptionalString(data, 'bio', 10000) &&
+             isOptionalList(data, 'genres', 20) &&
+             isOptionalString(data, 'genre', 100) &&
+             isOptionalString(data, 'hymnCategory', 100) &&
+             isOptionalString(data, 'liturgicalSeason', 100) &&
+             isOptionalString(data, 'feastOrDedication', 200) &&
+             isOptionalString(data, 'zemaMode', 100) &&
+             isOptionalString(data, 'vocalStyle', 100) &&
+             isOptionalString(data, 'language', 100) &&
+             isOptionalString(data, 'devotionalMood', 100) &&
+             isOptionalString(data, 'era', 100) &&
+             isOptionalString(data, 'composer', 200) &&
+             isOptionalString(data, 'scriptureReference', 300) &&
+             isOptionalString(data, 'churchDebir', 200) &&
+             isOptionalString(data, 'externalUrl', 1000) &&
+             isOptionalList(data, 'tags', 30) &&
+             (!('trackNumber' in data) || data.trackNumber == null || data.trackNumber is number) &&
+             isOptionalString(data, 'year', 20) &&
+             isOptionalString(data, 'cover', 1000) &&
+             isValidString(data.lrc, 0, 60000) &&
+             isOptionalString(data, 'audioUrl', 1000) &&
+             isOptionalString(data, 'audioFileName', 300) &&
+             isOptionalNullableString(data, 'localSourceTrackId', 200) &&
+             isValidString(data.contributorNote, 0, 2000) &&
+             isValidString(data.submittedByEmail, 1, 320) &&
+             isValidString(data.submittedByName, 0, 200) &&
+             data.submittedAt is timestamp;
+    }
+
+    function isValidSubmissionCreate(data) {
+      return isValidSubmissionBase(data) &&
+             data.status == 'pending' &&
+             data.submittedAt == request.time &&
+             (
+               (isAuthenticated() &&
+                request.auth.token.email is string &&
+                data.submittedByEmail == request.auth.token.email) ||
+               (!isAuthenticated() &&
+                data.submittedByEmail == 'Anonymous Visitor')
+             );
+    }
+
+    function isValidSubmissionUpdate(data, existing) {
+      return isValidSubmissionBase(data) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.submittedAt == existing.submittedAt;
+    }
+
+    function isValidUserSync(data) {
+      return hasOnlyAllowedFields(data, [
+               'favorites', 'recentlyPlayed', 'playlists', 'preferredTheme',
+               'lastActiveTrackId', 'lyricsBullet', 'lyricsViewMode',
+               'lyricsFontSize', 'lyricsShowTs', 'lyricsPlayOnClick',
+               'playerAutoCollapse', 'updatedAt'
+             ]) &&
+             isOptionalList(data, 'favorites', 5000) &&
+             isOptionalList(data, 'recentlyPlayed', 200) &&
+             isOptionalList(data, 'playlists', 200) &&
+             isOptionalString(data, 'preferredTheme', 64) &&
+             isOptionalNullableString(data, 'lastActiveTrackId', 200) &&
+             isOptionalBool(data, 'lyricsBullet') &&
+             (!('lyricsViewMode' in data) || data.lyricsViewMode in ['synced', 'sheet']) &&
+             (!('lyricsFontSize' in data) || data.lyricsFontSize in ['compact', 'standard', 'large', 'xlarge']) &&
+             isOptionalBool(data, 'lyricsShowTs') &&
+             isOptionalBool(data, 'lyricsPlayOnClick') &&
+             isOptionalBool(data, 'playerAutoCollapse') &&
+             (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
+    function isValidClockClientId(clientId) {
+      return clientId.matches('^clk_[a-zA-Z0-9_-]{4,24}$');
+    }
+
+    function isValidClockSync(clientId, data) {
+      return isValidClockClientId(clientId) &&
+             hasOnlyAllowedFields(data, ['t', 'clientId']) &&
+             hasRequiredFields(data, ['t', 'clientId']) &&
+             data.clientId == clientId &&
+             data.t == request.time;
+    }
+
+    function isValidRoomCode(roomCode) {
+      return roomCode.matches('^ETHIO-[A-Z0-9]{4}$');
+    }
+
+    function isValidRoomTrack(track) {
+      return track is map &&
+             hasOnlyAllowedFields(track, [
+               'id', 'title', 'artist', 'album', 'year', 'cover', 'audioUrl', 'lrc'
+             ]) &&
+             isOptionalString(track, 'id', 200) &&
+             isOptionalString(track, 'title', 200) &&
+             isOptionalString(track, 'artist', 200) &&
+             isOptionalString(track, 'album', 200) &&
+             isOptionalString(track, 'year', 20) &&
+             isOptionalString(track, 'cover', 1000) &&
+             isOptionalString(track, 'audioUrl', 1000) &&
+             isOptionalString(track, 'lrc', 60000);
+    }
+
+    function isValidPlaybackMap(pb) {
+      return pb is map &&
+             hasOnlyAllowedFields(pb, [
+               'trackId', 'state', 'positionSec', 'anchorServerMs', 'rate', 'epoch'
+             ]) &&
+             hasRequiredFields(pb, ['state', 'positionSec', 'anchorServerMs', 'rate', 'epoch']) &&
+             isOptionalNullableString(pb, 'trackId', 200) &&
+             pb.state in ['playing', 'paused'] &&
+             pb.positionSec is number && pb.positionSec >= 0 && pb.positionSec <= 86400 &&
+             pb.anchorServerMs is number && pb.anchorServerMs >= 0 &&
+             pb.rate is number && pb.rate > 0 && pb.rate <= 4.0 &&
+             pb.epoch is number && pb.epoch >= 1;
+    }
+
+    function isValidListenRoomCreate(roomCode, data) {
+      return isValidRoomCode(roomCode) &&
+             hasOnlyAllowedFields(data, [
+               'schemaVersion', 'roomCode', 'hostId', 'hostName', 'hostAvatar',
+               'isActive', 'currentTrack', 'playback', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'schemaVersion', 'roomCode', 'hostId', 'hostName',
+               'isActive', 'playback', 'createdAt', 'updatedAt'
+             ]) &&
+             data.schemaVersion == 2 &&
+             data.roomCode == roomCode &&
+             data.isActive == true &&
+             isValidString(data.hostId, 1, 128) &&
+             isValidString(data.hostName, 0, 100) &&
+             isOptionalString(data, 'hostAvatar', 1000) &&
+             (!('currentTrack' in data) || data.currentTrack == null || isValidRoomTrack(data.currentTrack)) &&
+             isValidPlaybackMap(data.playback) &&
+             data.createdAt == request.time &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidListenRoomUpdate(roomCode, data, existing) {
+      return isValidRoomCode(roomCode) &&
+             existing.isActive == true &&
+             hasOnlyAllowedFields(data, [
+               'schemaVersion', 'roomCode', 'hostId', 'hostName', 'hostAvatar',
+               'isActive', 'currentTrack', 'playback', 'playbackState',
+               'positionSec', 'clientTimestamp', 'epoch', 'createdAt', 'updatedAt'
+             ]) &&
+             data.schemaVersion == 2 &&
+             data.roomCode == existing.roomCode &&
+             data.createdAt == existing.createdAt &&
+             data.updatedAt == request.time &&
+             data.isActive is bool &&
+             isValidString(data.hostId, 1, 128) &&
+             isValidString(data.hostName, 0, 100) &&
+             isOptionalString(data, 'hostAvatar', 1000) &&
+             (!('currentTrack' in data) || data.currentTrack == null || isValidRoomTrack(data.currentTrack)) &&
+             isValidPlaybackMap(data.playback) &&
+             (!('playbackState' in data) || data.playbackState in ['playing', 'paused']) &&
+             (!('positionSec' in data) || (data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400)) &&
+             isOptionalNumber(data, 'clientTimestamp') &&
+             (!('epoch' in data) || (data.epoch is number && data.epoch >= 1)) &&
+             (
+               // Playback / track / room-end update preserving current host
+               data.hostId == existing.hostId ||
+               // Host failover handover (claimHost transaction)
+               (data.isActive == true &&
+                data.diff(existing).affectedKeys().hasOnly([
+                  'hostId', 'hostName', 'hostAvatar', 'playback', 'updatedAt'
+                ]))
+             );
+    }
+
+    function isValidParticipantCreate(roomCode, participantId, data) {
+      return isValidRoomCode(roomCode) &&
+             exists(/databases/$(database)/documents/listen_rooms/$(roomCode)) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'name', 'avatar', 'isHost', 'joinedAt', 'lastSeen', 'driftMs'
+             ]) &&
+             hasRequiredFields(data, ['id', 'name', 'isHost']) &&
+             isValidString(data.id, 1, 128) &&
+             data.id == participantId &&
+             isValidString(data.name, 0, 100) &&
+             isOptionalString(data, 'avatar', 1000) &&
+             data.isHost is bool &&
+             isOptionalNumber(data, 'joinedAt') &&
+             (!('lastSeen' in data) || data.lastSeen == request.time) &&
+             isOptionalNumber(data, 'driftMs');
+    }
+
+    function isValidParticipantUpdate(roomCode, participantId, data, existing) {
+      return isValidRoomCode(roomCode) &&
+             exists(/databases/$(database)/documents/listen_rooms/$(roomCode)) &&
+             hasOnlyAllowedFields(data, [
+               'id', 'name', 'avatar', 'isHost', 'joinedAt', 'lastSeen', 'driftMs'
+             ]) &&
+             data.diff(existing).affectedKeys().hasOnly([
+               'id', 'name', 'avatar', 'isHost', 'joinedAt', 'lastSeen', 'driftMs'
+             ]) &&
+             data.lastSeen == request.time &&
+             (!('id' in data) || (isValidString(data.id, 1, 128) && data.id == participantId)) &&
+             (!('name' in data) || isValidString(data.name, 0, 100)) &&
+             (!('avatar' in data) || isValidString(data.avatar, 0, 1000)) &&
+             (!('isHost' in data) || data.isHost is bool) &&
+             isOptionalNumber(data, 'joinedAt') &&
+             isOptionalNumber(data, 'driftMs');
+    }
+
+    function isValidReactionCreate(roomCode, data) {
+      return isValidRoomCode(roomCode) &&
+             exists(/databases/$(database)/documents/listen_rooms/$(roomCode)) &&
+             get(/databases/$(database)/documents/listen_rooms/$(roomCode)).data.isActive == true &&
+             hasOnlyAllowedFields(data, ['type', 'from', 'fromId', 'ts', 'expireAt']) &&
+             hasRequiredFields(data, ['type', 'from', 'fromId', 'ts', 'expireAt']) &&
+             data.type in ['fire', 'heart', 'music', 'sparkle'] &&
+             isValidString(data.from, 0, 100) &&
+             isValidString(data.fromId, 0, 128) &&
+             data.ts is number &&
+             data.expireAt is number &&
+             data.expireAt >= data.ts;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Normalized Artists Catalog — Public Read, Admin-Only Write
+    match /artists/{artistId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidArtist(request.resource.data);
+      allow update: if isAdmin() && isValidArtist(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Normalized Albums Catalog — Public Read, Admin-Only Write
+    match /albums/{albumId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAlbum(request.resource.data);
+      allow update: if isAdmin() && isValidAlbum(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Public Tracks Catalog — Public Read, Admin-Only Write
+    match /public_tracks/{trackId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidPublicTrackCreate(request.resource.data);
+      allow update: if isAdmin() && isValidPublicTrackUpdate(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Community Submissions Queue (contains submitter PII)
+    match /submissions/{submissionId} {
+      allow read: if isAdmin();
+      allow create: if isValidSubmissionCreate(request.resource.data);
+      allow update: if isAdmin() && isValidSubmissionUpdate(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Cross-Device User Sync (strictly owner-scoped, no list enumeration)
+    match /user_sync/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserSync(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserSync(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Universal NTP Clock Sync Calibration
+    match /clock_sync/{clientId} {
+      allow get: if isValidClockClientId(clientId);
+      allow list: if false;
+      allow create: if isValidClockSync(clientId, request.resource.data);
+      allow update: if isValidClockSync(clientId, request.resource.data);
+      allow delete: if false;
+    }
+
+    // Listen Together (Party Mode Sync v2)
+    match /listen_rooms/{roomCode} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidListenRoomCreate(roomCode, request.resource.data);
+      allow update: if isValidListenRoomUpdate(roomCode, request.resource.data, resource.data);
+      allow delete: if false;
+
+      match /participants/{participantId} {
+        allow read: if true;
+        allow create: if isValidParticipantCreate(roomCode, participantId, request.resource.data);
+        allow update: if isValidParticipantUpdate(roomCode, participantId, request.resource.data, resource.data);
+        allow delete: if true;
+      }
+
+      match /reactions/{reactionId} {
+        allow read: if true;
+        allow create: if isValidReactionCreate(roomCode, request.resource.data);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Explicit Catch-All Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

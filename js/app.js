@@ -167,6 +167,7 @@ class LyricsApp {
     this.initPerformanceMode();
     CustomDropdown.enhanceAll();
     if (!this.isRenderMode) {
+      FirebaseService.initAnalytics();
       this.initAuth();
     }
     this.initEvents();
@@ -184,8 +185,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.6';
-    this.cacheVersion = 'v62';
+    this.appVersion = 'v1.0.0';
+    this.cacheVersion = 'v63';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -940,6 +941,13 @@ class LyricsApp {
     this.isAdmin = isAdmin;
 
     if (user) {
+      if (this._lastAnalyticsUid !== user.uid) {
+        this._lastAnalyticsUid = user.uid;
+        FirebaseService.trackEvent('login', {
+          method: 'google',
+          is_admin: isAdmin
+        });
+      }
       if (this.btnGoogleSignIn) this.btnGoogleSignIn.style.display = 'none';
       if (this.userProfilePill) {
         this.userProfilePill.style.display = 'inline-flex';
@@ -1423,7 +1431,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.6'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.0'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -1851,6 +1859,17 @@ class LyricsApp {
           this._homeDirty = true;
           if (this.currentUser) {
             this.pushCloudSyncDebounced();
+          }
+          if (!this.isRenderMode) {
+            const isPublic = !!(this.publicTracks && this.publicTracks.some(p => p.id === this.currentTrack.id));
+            FirebaseService.trackEvent('play_mezmur', {
+              track_id: this.currentTrack.id,
+              title: this.currentTrack.title || 'Untitled',
+              artist: this.currentTrack.artist || 'Unknown',
+              hymn_category: this.currentTrack.hymnCategory || this.currentTrack.genre || '',
+              source: isPublic ? 'public' : 'local',
+              in_listen_room: Boolean(this.activeRoom)
+            });
           }
         }
         if (this.playIcon) this.playIcon.style.display = 'none';
@@ -3252,6 +3271,11 @@ class LyricsApp {
         const idx = parseInt(row.dataset.resultIdx, 10);
         const entry = results[idx];
         if (!entry) return;
+        FirebaseService.trackEvent('search', {
+          search_term: query,
+          result_count: results.length,
+          match_type: entry.matchType || 'track'
+        });
         const jumpEl = e.target.closest('.command-lyric-hit');
         const jumpTime = jumpEl ? parseFloat(jumpEl.dataset.jumpSec) : null;
         if (this.globalSearchModal) this.globalSearchModal.classList.remove('active');
@@ -6049,6 +6073,10 @@ class LyricsApp {
           audioFileName: (this.selectedAudioFile && this.selectedAudioFile.name) || `${title}.mp3`,
           localSourceTrackId: localTrackId
         });
+        FirebaseService.trackEvent('submit_mezmur', {
+          submission_type: 'new_song',
+          hymn_category: genre || ''
+        });
 
         this.resetTrackFormFields();
 
@@ -6792,6 +6820,10 @@ class LyricsApp {
         if (this.currentUser) {
           this.pushCloudSyncDebounced();
         }
+        FirebaseService.trackEvent('theme_change', {
+          theme_id: t.id,
+          theme_name: t.name
+        });
         requestAnimationFrame(() => {
           if (this.currentView === 'stage' || this.currentView === 'lyrics') {
             this.syncLyrics(this.player.currentTime);
@@ -7873,6 +7905,11 @@ class LyricsApp {
 
       this.updateListenRoomUI(room);
       this.updateSyncChipUI({ state: 'host' });
+      FirebaseService.trackEvent('create_listen_room', {
+        sync_mode: this.syncMode || 'cloud',
+        track_id: currentTrack?.id || '',
+        track_title: currentTrack?.title || ''
+      });
 
       // Show P2P Peer Manager Card
       if (this.p2pPeersManagerCard) {
@@ -8162,6 +8199,11 @@ class LyricsApp {
 
       this.updateListenRoomUI(room);
       this.updateSyncChipUI({ state: 'host' });
+      FirebaseService.trackEvent('create_listen_room', {
+        sync_mode: this.syncMode || 'cloud',
+        track_id: currentTrack?.id || '',
+        track_title: currentTrack?.title || ''
+      });
 
       if (this.syncMode === 'local') {
         this.renderLocalPairingQr(room.roomCode);
@@ -8361,6 +8403,10 @@ class LyricsApp {
       this.startPresenceHeartbeat(room.roomCode, this.isRoomHost);
       this.subscribeToRoom(room.roomCode);
       this.updateListenRoomUI(room);
+      FirebaseService.trackEvent('join_listen_room', {
+        sync_mode: this.syncMode || 'cloud',
+        is_host: this.isRoomHost
+      });
 
       if (this.btnJoinRoom) {
         this.btnJoinRoom.disabled = false;
@@ -8744,6 +8790,13 @@ class LyricsApp {
       this.roomReactionsUnsubscribe = null;
     }
 
+    if (this.activeRoom) {
+      FirebaseService.trackEvent('leave_listen_room', {
+        sync_mode: this.syncMode || 'cloud',
+        was_host: this.isRoomHost,
+        ended_for_all: Boolean(this.isRoomHost && endSessionForAll)
+      });
+    }
     this.activeRoom = null;
     this.isRoomHost = false;
     this.presenceParticipants = [];
@@ -8839,6 +8892,10 @@ class LyricsApp {
     } else {
       FirebaseService.sendRoomReaction(this.activeRoom.roomCode, rxPayload);
     }
+    FirebaseService.trackEvent('room_reaction', {
+      reaction_type: type,
+      sync_mode: this.syncMode || 'cloud'
+    });
     this.renderFloatingReaction(type, 'You');
   }
 

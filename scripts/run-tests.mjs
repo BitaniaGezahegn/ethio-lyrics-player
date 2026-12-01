@@ -12,7 +12,12 @@ import { CatalogSchema, makeArtistId, makeAlbumId } from '../js/catalog-schema.j
 import { searchCatalog } from '../js/utils/search.js';
 import { PaletteExtractor } from '../js/palette.js';
 import { EQ_PRESETS } from '../js/utils/audio-eq.js';
-import { onRequestPost as uploadPostHandler, onRequestDelete as uploadDeleteHandler } from '../functions/api/upload.js';
+import {
+  onRequestPost as uploadPostHandler,
+  onRequestDelete as uploadDeleteHandler,
+  checkUploadRateLimit,
+  resetUploadRateLimitForTests
+} from '../functions/api/upload.js';
 import {
   onRequestPost as renderPostHandler,
   onRequestGet as renderGetHandler,
@@ -370,6 +375,28 @@ async function run() {
     env: { MEDIA_BUCKET: { delete: async () => {} } }
   });
   assert.equal(noAuthDel.status, 401);
+
+  resetUploadRateLimitForTests();
+  const baseNow = 1_700_000_000_000;
+  const r1 = await checkUploadRateLimit({ key: 'user:test_u1', limit: 2, windowSec: 60, nowMs: baseNow });
+  const r2 = await checkUploadRateLimit({ key: 'user:test_u1', limit: 2, windowSec: 60, nowMs: baseNow + 1000 });
+  const r3 = await checkUploadRateLimit({ key: 'user:test_u1', limit: 2, windowSec: 60, nowMs: baseNow + 2000 });
+  assert.equal(r1.allowed, true);
+  assert.equal(r1.remaining, 1);
+  assert.equal(r2.allowed, true);
+  assert.equal(r2.remaining, 0);
+  assert.equal(r3.allowed, false);
+  assert.ok(r3.retryAfterSec >= 58);
+  const rReset = await checkUploadRateLimit({ key: 'user:test_u1', limit: 2, windowSec: 60, nowMs: baseNow + 61_000 });
+  assert.equal(rReset.allowed, true);
+  assert.equal(rReset.remaining, 1);
+  resetUploadRateLimitForTests();
+
+  const fbSvcSrc = fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8');
+  assert.ok(fbSvcSrc.includes('firebase-analytics.js') && fbSvcSrc.includes('trackEvent('), 'firebase-service.js must wire Firebase Analytics');
+  for (const evt of ['play_mezmur', 'create_listen_room', 'join_listen_room', 'leave_listen_room', 'room_reaction']) {
+    assert.ok(appJs.includes(`'${evt}'`), `app.js must track analytics event: ${evt}`);
+  }
   console.log('   OK');
 
   console.log('10. Testing CatalogSchema normalization & grouping...');

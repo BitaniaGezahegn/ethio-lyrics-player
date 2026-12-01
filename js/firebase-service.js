@@ -3,6 +3,11 @@
  * Configured for Ethio Lyrics Player with Cloudflare R2 integration
  */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {
+  getAnalytics,
+  logEvent,
+  isSupported as isAnalyticsSupported
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js';
 import { makeArtistId, makeAlbumId, isSingleAlbumName } from './catalog-schema.js';
 import {
   getAuth,
@@ -52,6 +57,35 @@ let app = null;
 let auth = null;
 let db = null;
 let googleProvider = null;
+let analytics = null;
+let analyticsInitPromise = null;
+
+function isHeadlessRenderMode() {
+  try {
+    return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('renderMode') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeAnalyticsParams(params = {}) {
+  const clean = {};
+  if (!params || typeof params !== 'object') return clean;
+  for (const [rawKey, rawVal] of Object.entries(params)) {
+    if (rawVal === undefined || rawVal === null) continue;
+    const key = String(rawKey).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 40);
+    if (!key) continue;
+    if (typeof rawVal === 'string') {
+      const trimmed = rawVal.trim();
+      if (trimmed) clean[key] = trimmed.slice(0, 100);
+    } else if (typeof rawVal === 'number') {
+      if (Number.isFinite(rawVal)) clean[key] = rawVal;
+    } else if (typeof rawVal === 'boolean') {
+      clean[key] = rawVal ? 1 : 0;
+    }
+  }
+  return clean;
+}
 
 try {
   app = initializeApp(firebaseConfig);
@@ -73,6 +107,36 @@ let lastCalibrationMeta = { offset: 0, rtt: 0, method: 'none', timestamp: 0 };
 export const FirebaseService = {
   get isInitialized() {
     return !!(app && auth && db);
+  },
+
+  async initAnalytics() {
+    if (analytics) return analytics;
+    if (!app || isHeadlessRenderMode()) return null;
+    if (!analyticsInitPromise) {
+      analyticsInitPromise = (async () => {
+        try {
+          const supported = await isAnalyticsSupported();
+          if (!supported) return null;
+          analytics = getAnalytics(app);
+          return analytics;
+        } catch (err) {
+          console.warn('Firebase Analytics init skipped:', err?.message || err);
+          return null;
+        }
+      })();
+    }
+    return analyticsInitPromise;
+  },
+
+  async trackEvent(eventName, params = {}) {
+    if (!eventName || !app || isHeadlessRenderMode()) return;
+    try {
+      const instance = analytics || await this.initAnalytics();
+      if (!instance) return;
+      logEvent(instance, String(eventName).slice(0, 40), sanitizeAnalyticsParams(params));
+    } catch (err) {
+      // Analytics must never interrupt playback or UI flows
+    }
   },
 
   getCurrentUser() {

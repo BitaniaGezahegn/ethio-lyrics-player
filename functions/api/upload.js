@@ -12,18 +12,174 @@ const R2_PUBLIC_BASE = 'https://pub-be2150892c704dc9b69b81b3d76f7984.r2.dev';
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;  // 5 MB
 
+const DEFAULT_BURST_LIMIT = 4;
+const DEFAULT_BURST_WINDOW_SEC = 60;
+const DEFAULT_HOURLY_LIMIT = 10;
+const DEFAULT_HOURLY_WINDOW_SEC = 3600;
+const ADMIN_HOURLY_LIMIT = 120;
+
+// Per-isolate fallback store when KV is not bound (and used in local/unit tests)
+const memoryRateLimitStore = new Map();
+
 // Cache Google public certs briefly per edge isolate
 let cachedCerts = null;
 let certsExpiresAt = 0;
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...extraHeaders
     }
   });
+}
+
+function getClientIp(request) {
+  const cfIp = request.headers.get('CF-Connecting-IP');
+  if (cfIp) return cfIp.trim();
+  const xff = request.headers.get('X-Forwarded-For');
+  if (xff) return xff.split(',')[0].trim();
+  return 'unknown';
+}
+
+function pruneMemoryRateLimits(nowMs) {
+  if (memoryRateLimitStore.size < 256) return;
+  for (const [k, entry] of memoryRateLimitStore.entries()) {
+    if (!entry || entry.resetAt <= nowMs) {
+      memoryRateLimitStore.delete(k);
+    }
+  }
+}
+
+async function readRateLimitEntry(bucketKey, env, nowMs) {
+  if (env && env.UPLOAD_RATE_LIMIT_KV && typeof env.UPLOAD_RATE_LIMIT_KV.get === 'function') {
+    try {
+      const raw = await env.UPLOAD_RATE_LIMIT_KV.get(bucketKey, 'json');
+      if (raw && typeof raw.count === 'number' && typeof raw.resetAt === 'number' && raw.resetAt > nowMs) {
+        return raw;
+      }
+      return null;
+    } catch { }
+  }
+
+  if (typeof caches !== 'undefined' && caches.default) {
+    try {
+      const cacheReq = new Request(`https://rate-limit.internal/upload/${encodeURIComponent(bucketKey)}`);
+      const cached = await caches.default.match(cacheReq);
+      if (cached) {
+        const data = await cached.json();
+        if (data && typeof data.count === 'number' && typeof data.resetAt === 'number' && data.resetAt > nowMs) {
+          return data;
+        }
+      }
+    } catch { }
+  }
+
+  const mem = memoryRateLimitStore.get(bucketKey);
+  if (mem && mem.resetAt > nowMs) {
+    return mem;
+  }
+  return null;
+}
+
+async function writeRateLimitEntry(bucketKey, entry, windowSec, env, nowMs) {
+  pruneMemoryRateLimits(nowMs);
+  memoryRateLimitStore.set(bucketKey, entry);
+
+  if (env && env.UPLOAD_RATE_LIMIT_KV && typeof env.UPLOAD_RATE_LIMIT_KV.put === 'function') {
+    try {
+      const ttl = Math.max(60, Math.ceil((entry.resetAt - nowMs) / 1000));
+      await env.UPLOAD_RATE_LIMIT_KV.put(bucketKey, JSON.stringify(entry), { expirationTtl: ttl });
+      return;
+    } catch { }
+  }
+
+  if (typeof caches !== 'undefined' && caches.default) {
+    try {
+      const ttl = Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+      const cacheReq = new Request(`https://rate-limit.internal/upload/${encodeURIComponent(bucketKey)}`);
+      const cacheRes = new Response(JSON.stringify(entry), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': `public, max-age=${ttl}`
+        }
+      });
+      await caches.default.put(cacheReq, cacheRes);
+    } catch { }
+  }
+}
+
+/**
+ * Fixed-window rate limit check for /api/upload.
+ * Supports Cloudflare KV (`UPLOAD_RATE_LIMIT_KV`), Edge Cache API, and in-memory fallback.
+ */
+export async function checkUploadRateLimit({ key, limit, windowSec, env = {}, nowMs = Date.now() }) {
+  const windowMs = Math.max(1000, Number(windowSec) * 1000);
+  const existing = await readRateLimitEntry(key, env, nowMs);
+  const entry = existing && existing.resetAt > nowMs
+    ? { count: existing.count + 1, resetAt: existing.resetAt }
+    : { count: 1, resetAt: nowMs + windowMs };
+
+  const allowed = entry.count <= limit;
+  if (allowed) {
+    await writeRateLimitEntry(key, entry, windowSec, env, nowMs);
+  }
+
+  const remaining = Math.max(0, limit - entry.count);
+  const retryAfterSec = allowed ? 0 : Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return {
+    allowed,
+    limit,
+    remaining,
+    resetAt: entry.resetAt,
+    retryAfterSec
+  };
+}
+
+export function resetUploadRateLimitForTests() {
+  memoryRateLimitStore.clear();
+}
+
+async function enforceUploadRateLimits(decodedUser, request, env = {}) {
+  const email = String(decodedUser?.email || '').trim().toLowerCase();
+  const isAdmin = email && email === ADMIN_EMAIL.toLowerCase();
+
+  const configuredHourly = Number(env.UPLOAD_RATE_LIMIT_MAX);
+  const configuredWindow = Number(env.UPLOAD_RATE_LIMIT_WINDOW_SEC);
+  const hourlyLimit = isAdmin
+    ? ADMIN_HOURLY_LIMIT
+    : (Number.isFinite(configuredHourly) && configuredHourly > 0 ? Math.floor(configuredHourly) : DEFAULT_HOURLY_LIMIT);
+  const hourlyWindowSec = Number.isFinite(configuredWindow) && configuredWindow > 0
+    ? Math.floor(configuredWindow)
+    : DEFAULT_HOURLY_WINDOW_SEC;
+
+  const userKey = `user:${decodedUser.sub}`;
+  const checks = [
+    { key: `hr:${userKey}`, limit: hourlyLimit, windowSec: hourlyWindowSec }
+  ];
+
+  if (!isAdmin) {
+    checks.unshift({ key: `burst:${userKey}`, limit: DEFAULT_BURST_LIMIT, windowSec: DEFAULT_BURST_WINDOW_SEC });
+    const ip = getClientIp(request);
+    if (ip && ip !== 'unknown') {
+      checks.push({ key: `hr:ip:${ip}`, limit: hourlyLimit * 2, windowSec: hourlyWindowSec });
+    }
+  }
+
+  let tightest = null;
+  for (const cfg of checks) {
+    const res = await checkUploadRateLimit({ ...cfg, env });
+    if (!res.allowed) {
+      return { blocked: true, result: res };
+    }
+    if (!tightest || res.remaining < tightest.remaining) {
+      tightest = res;
+    }
+  }
+
+  return { blocked: false, result: tightest };
 }
 
 function base64UrlToUint8Array(b64url) {
@@ -131,6 +287,29 @@ export async function onRequestPost(context) {
     } catch (e) {}
   }
 
+  // Enforce per-user & per-IP upload rate limits
+  const rateCheck = await enforceUploadRateLimits(decodedUser, request, env);
+  if (rateCheck.blocked) {
+    const r = rateCheck.result;
+    return jsonResponse({
+      error: `Upload rate limit exceeded. Please wait ${r.retryAfterSec}s before uploading again.`,
+      retryAfterSec: r.retryAfterSec,
+      limit: r.limit,
+      remaining: 0,
+      resetAt: r.resetAt
+    }, 429, {
+      'Retry-After': String(r.retryAfterSec),
+      'X-RateLimit-Limit': String(r.limit),
+      'X-RateLimit-Remaining': '0',
+      'X-RateLimit-Reset': String(Math.ceil(r.resetAt / 1000))
+    });
+  }
+  const rateHeaders = rateCheck.result ? {
+    'X-RateLimit-Limit': String(rateCheck.result.limit),
+    'X-RateLimit-Remaining': String(rateCheck.result.remaining),
+    'X-RateLimit-Reset': String(Math.ceil(rateCheck.result.resetAt / 1000))
+  } : {};
+
   let fileBuffer = null;
   let fileMime = 'audio/mpeg';
   let originalName = 'track.mp3';
@@ -196,7 +375,7 @@ export async function onRequestPost(context) {
     url: publicUrl,
     size: fileBuffer.byteLength,
     contentType: fileMime
-  }, 200);
+  }, 200, rateHeaders);
 }
 
 export async function onRequestDelete(context) {
