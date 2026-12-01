@@ -479,6 +479,15 @@
                   </svg>
                   <span>Shuffle</span>
                 </button>
+                <button id="btnEditArtist" class="btn-pill"
+                  style="padding:0.6rem 1.1rem; font-size:0.85rem; gap:0.45rem;" type="button"
+                  title="Edit Zemari / Choir Details">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                  <span>Edit Zemari</span>
+                </button>
               </div>
               <div id="artistAlbumsSection" style="display:flex; flex-direction:column; gap:0.75rem;">
                 <h3 class="entity-sub-heading">Collections &amp; Releases</h3>
@@ -535,6 +544,15 @@
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
                   <span>Save Offline</span>
+                </button>
+                <button id="btnEditAlbum" class="btn-pill"
+                  style="padding:0.6rem 1.1rem; font-size:0.85rem; gap:0.45rem;" type="button"
+                  title="Edit Collection Details">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                  <span>Edit Collection</span>
                 </button>
               </div>
               <div id="albumTracksList" style="display:flex; flex-direction:column; gap:0.6rem;"></div>
@@ -1437,14 +1455,14 @@
                   <div style="font-weight:600; font-size:0.86rem;">App Version</div>
                   <div style="font-size:0.75rem; color:var(--color-text-dim);">Release build version</div>
                 </div>
-                <span class="badge-status-active" id="appVersionBadge">v3.0.0</span>
+                <span class="badge-status-active" id="appVersionBadge">v3.1.0</span>
               </div>
 
               <div
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v51
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v55
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
@@ -1764,6 +1782,15 @@
               style="display:none;">
               <rect x="6" y="4" width="4" height="16" />
               <rect x="14" y="4" width="4" height="16" />
+            </svg>
+          </button>
+
+          <!-- Mini Player Next Mezmur button (Visible only when dock is collapsed) -->
+          <button id="btnDockMiniNext" class="ctrl-btn btn-dock-mini-next" title="Next Mezmur" type="button"
+            style="display:none;" aria-label="Next Mezmur">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5 4 15 12 5 20 5 4" />
+              <line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.5" />
             </svg>
           </button>
 
@@ -2778,6 +2805,111 @@
     <!-- ====================================================================
          MODALS & DRAWERS (Playlists, Queue, Sleep Timer)
          ==================================================================== -->
+
+    <!-- Modal: Edit Zemari (Artist) or Collection (Album) -->
+    <div id="editEntityModal" class="modal-overlay">
+      <div class="modal-card" style="max-width: 520px; width: 93%; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header">
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <div style="width:32px; height:32px; border-radius:9px; background:rgba(229,185,90,0.15); display:flex; align-items:center; justify-content:center; color:var(--color-gold);">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </div>
+            <div>
+              <h3 id="editEntityModalTitle" style="margin:0; font-size:1.1rem; font-weight:700; color:#fff;">Edit Zemari / Choir</h3>
+              <div id="editEntityModalSub" style="font-size:0.74rem; color:var(--color-gold);">Update profile &amp; linked Mezmurs</div>
+            </div>
+          </div>
+          <button class="modal-close-btn" data-close="editEntityModal">&times;</button>
+        </div>
+        <form id="formEditEntity" class="modal-body" style="padding:1.25rem; overflow-y:auto; display:flex; flex-direction:column; gap:1rem; flex:1;">
+          <!-- Cover Image Picker -->
+          <div class="form-group" style="margin:0;">
+            <label id="editEntityCoverLabel">Artwork / Photo <span class="optional-badge">(Optional)</span></label>
+            <div class="cover-picker-container">
+              <div class="cover-preview-box" id="editEntityCoverBox" title="Click to upload image">
+                <img id="editEntityCoverImg" src="brand/elm-default-cover.svg" alt="Preview" class="cover-preview-img" crossorigin="anonymous">
+                <div class="cover-preview-overlay"><span>Change</span></div>
+              </div>
+              <div class="cover-picker-info">
+                <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                  <button type="button" id="btnUploadEntityCover" class="btn-pill" style="font-size:0.75rem;">Upload Image</button>
+                  <button type="button" id="btnResetEntityCover" class="btn-pill" style="font-size:0.75rem; color:#ff7b7b;">Reset</button>
+                  <input type="file" id="inputEntityCoverFile" accept="image/*" style="display:none;">
+                </div>
+                <input type="url" id="inputEntityCoverUrl" class="form-input" style="margin-top:0.45rem; font-size:0.78rem; padding:0.42rem 0.65rem;" placeholder="Or paste image URL (https://...)">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin:0;">
+            <label for="inputEntityName" id="editEntityNameLabel">Zemari / Choir Name <span class="required-badge">* Required</span></label>
+            <input type="text" id="inputEntityName" class="form-input" required placeholder="e.g. ዘማሪ ይልማ ኃይሉ">
+          </div>
+
+          <!-- Artist-only fields -->
+          <div id="editEntityArtistFields" style="display:flex; flex-direction:column; gap:0.9rem;">
+            <div class="form-group" style="margin:0;">
+              <label for="inputEntityNameEn">English / Latin Name <span class="optional-badge">(Optional)</span></label>
+              <input type="text" id="inputEntityNameEn" class="form-input" placeholder="e.g. Zemari Yilma Hailu">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label for="inputEntityBio">Ministry Bio / Church Affiliation <span class="optional-badge">(Optional)</span></label>
+              <textarea id="inputEntityBio" class="form-input" rows="2" maxlength="180" style="resize:vertical;"
+                placeholder="e.g. Choir or Debir affiliation, notes..."></textarea>
+            </div>
+          </div>
+
+          <!-- Album/Collection-only fields -->
+          <div id="editEntityAlbumFields" style="display:none; flex-direction:column; gap:0.9rem;">
+            <div class="form-group" style="margin:0;">
+              <label for="selectEntityParentArtist">Zemari / Choir</label>
+              <select id="selectEntityParentArtist" class="form-input form-select">
+                <option value="">-- Select Zemari / Choir --</option>
+              </select>
+              <div id="editEntityNewArtistWrap" class="edit-review-grid-2col" style="display:none; grid-template-columns:1fr 1fr; gap:0.65rem; margin-top:0.5rem;">
+                <input type="text" id="inputEntityNewArtist" class="form-input" placeholder="New Zemari Name *">
+                <input type="text" id="inputEntityNewArtistEn" class="form-input" placeholder="English Name (Optional)">
+              </div>
+            </div>
+            <div class="edit-review-grid-2col" style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
+              <div class="form-group" style="margin:0;">
+                <label for="inputEntityYear">Release Year</label>
+                <input type="text" id="inputEntityYear" class="form-input" placeholder="e.g. 2016 E.C. / 2024">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label for="selectEntityGenre">Mezmur Category</label>
+                <select id="selectEntityGenre" class="form-input form-select">
+                  <option value="">Unspecified / Keep Existing</option>
+                  <option value="Misgana (Praise & Thanksgiving)">Misgana (Praise &amp; Thanksgiving)</option>
+                  <option value="Tselot & Limena (Prayer & Supplication)">Tselot &amp; Limena (Prayer &amp; Supplication)</option>
+                  <option value="Nisiha (Repentance & Mercy)">Nisiha (Repentance &amp; Mercy)</option>
+                  <option value="Be'alat (Feast & Holiday)">Be'alat (Feast &amp; Holiday)</option>
+                  <option value="Mariam (Kidist Dingil)">Mariam (Kidist Dingil)</option>
+                  <option value="Medhane Alem & Meskel">Medhane Alem &amp; Meskel</option>
+                  <option value="Qiddusan & Melaekt (Saints & Angels)">Qiddusan &amp; Melaekt (Saints &amp; Angels)</option>
+                  <option value="Werib & Mahlet (Liturgical Chant)">Werib &amp; Mahlet (Liturgical Chant)</option>
+                  <option value="Kidassie & Zema (Liturgy)">Kidassie &amp; Zema (Liturgy)</option>
+                  <option value="Wedding / Serg (የሠርግ)">Wedding / Serg (የሠርግ)</option>
+                  <option value="Sunday School / Kids (የሕጻናት)">Sunday School / Kids (የሕጻናት)</option>
+                  <option value="Instrumental / Begena">Instrumental / Begena</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div id="editEntityError" style="display:none; color:#fca5a5; font-size:0.8rem; padding:0.55rem 0.8rem; background:rgba(239,68,68,0.15); border-radius:9px;"></div>
+
+          <div style="display:flex; justify-content:flex-end; gap:0.65rem; padding-top:0.35rem;">
+            <button type="button" class="btn-pill" data-close="editEntityModal" style="padding:0.55rem 1.05rem;">Cancel</button>
+            <button type="submit" id="btnSaveEntityEdit" class="btn-primary" style="padding:0.55rem 1.35rem; font-weight:700;">Save Changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <!-- 1. Create / Edit Playlist Modal -->
     <div id="createPlaylistModal" class="modal-overlay">

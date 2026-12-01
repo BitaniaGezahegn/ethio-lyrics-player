@@ -379,8 +379,11 @@ async function run() {
     { id: 's2', title: 'Athijibegn', artist: 'አቢነት አጎናፍር', artistEn: 'Abinet Agonafir', album: 'Weleta', year: '2006', trackNumber: 1, genre: 'Tizita' },
     { id: 's3', title: 'Tikur Sew', artist: 'Teddy Afro', album: 'Tikur Sew', year: '2012', genre: 'Reggae' },
     { id: 's4', title: 'Freestyle', artist: 'Teddy Afro', album: 'Single', year: '2020' }
+  ], [
+    { id: abinetId, name: 'አቢነት አጎናፍር', nameEn: 'Abinet Agonafir', bio: 'Choir Leader' }
   ]);
   assert.equal(catalogIdx.artists.length, 2);
+  assert.equal(catalogIdx.getArtist(abinetId).bio, 'Choir Leader');
   assert.equal(catalogIdx.albums.length, 3);
   const abinetAlbums = catalogIdx.getAlbumsByArtist(abinetId);
   assert.equal(abinetAlbums.length, 1);

@@ -176,7 +176,8 @@ class CustomDropdownManager {
     const menu = document.createElement('div');
     menu.className = 'elm-dropdown-menu';
     menu.setAttribute('role', 'listbox');
-    document.body.appendChild(menu);
+    const portalRoot = document.getElementById('app') || document.body;
+    portalRoot.appendChild(menu);
 
     this._activeMenu = menu;
     this._activeInstance = instance;
@@ -271,8 +272,8 @@ class CustomDropdownManager {
     const vh = window.innerHeight;
     const pad = 10;
 
-    const minWidth = Math.max(rect.width, 190);
-    const maxWidth = Math.min(340, vw - pad * 2);
+    const minWidth = Math.max(rect.width, 200);
+    const maxWidth = Math.min(Math.max(rect.width, 360), vw - pad * 2);
     menu.style.minWidth = `${Math.min(minWidth, maxWidth)}px`;
     menu.style.maxWidth = `${maxWidth}px`;
 

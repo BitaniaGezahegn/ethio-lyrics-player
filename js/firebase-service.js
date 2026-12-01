@@ -229,7 +229,7 @@ export const FirebaseService = {
 
   async saveArtist(artistData) {
     if (!db || !artistData) return null;
-    const name = (artistData.name || 'Unknown Artist').trim();
+    const name = (artistData.name || 'Unknown Zemari').trim();
     const nameEn = (artistData.nameEn || name).trim();
     const id = artistData.id || makeArtistId(name, nameEn);
     try {
@@ -239,8 +239,11 @@ export const FirebaseService = {
         cover: artistData.cover || 'brand/elm-default-cover.svg',
         updatedAt: serverTimestamp()
       };
-      if (Array.isArray(artistData.genres) && artistData.genres.length > 0) {
-        payload.genres = artistData.genres;
+      if (typeof artistData.bio === 'string') {
+        payload.bio = artistData.bio.trim();
+      }
+      if (Array.isArray(artistData.genres)) {
+        payload.genres = artistData.genres.filter(Boolean);
       }
       await setDoc(doc(db, 'artists', id), payload, { merge: true });
       return { id, ...payload };
@@ -248,6 +251,86 @@ export const FirebaseService = {
       console.warn('saveArtist skipped (offline or rules):', e?.message || e);
       return null;
     }
+  },
+
+  async updateArtistCatalog(oldArtist = {}, updates = {}) {
+    if (!db) throw new Error('Firestore not initialized');
+    const oldId = oldArtist.id || makeArtistId(oldArtist.name || '', oldArtist.nameEn || '');
+    const oldName = (oldArtist.name || '').trim();
+    const oldCover = oldArtist.cover || 'brand/elm-default-cover.svg';
+
+    const newName = (updates.name || oldName || 'Unknown Zemari').trim();
+    const newNameEn = (updates.nameEn || newName).trim();
+    const newBio = typeof updates.bio === 'string' ? updates.bio.trim() : (oldArtist.bio || '');
+    const newCover = (updates.cover || oldCover || 'brand/elm-default-cover.svg').trim();
+    const newGenres = Array.isArray(updates.genres) ? updates.genres.filter(Boolean) : (oldArtist.genres || []);
+    const newId = makeArtistId(newName, newNameEn);
+
+    await setDoc(doc(db, 'artists', newId), {
+      name: newName,
+      nameEn: newNameEn,
+      bio: newBio,
+      cover: newCover,
+      genres: newGenres,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+
+    if (oldId && oldId !== newId) {
+      try {
+        await deleteDoc(doc(db, 'artists', oldId));
+      } catch (e) {
+        console.warn('Old artist doc delete skipped:', e?.message || e);
+      }
+    }
+
+    // Update matching albums belonging to this artist
+    const albSnap = await getDocs(collection(db, 'albums'));
+    const albumJobs = [];
+    const albumIdMap = new Map();
+    albSnap.forEach((docSnap) => {
+      const alb = docSnap.data() || {};
+      const matchesArtist = alb.artistId === oldId || (oldName && (alb.artistName || '').trim() === oldName);
+      if (!matchesArtist) return;
+      const targetAlbumId = makeAlbumId(newId, alb.title || 'Single');
+      albumIdMap.set(docSnap.id, targetAlbumId);
+      albumJobs.push(async () => {
+        await setDoc(doc(db, 'albums', targetAlbumId), {
+          ...alb,
+          artistId: newId,
+          artistName: newName,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        if (targetAlbumId !== docSnap.id) {
+          await deleteDoc(doc(db, 'albums', docSnap.id)).catch(() => {});
+        }
+      });
+    });
+    for (const job of albumJobs) await job();
+
+    // Update matching public_tracks
+    const tracksSnap = await getDocs(collection(db, 'public_tracks'));
+    const trackJobs = [];
+    tracksSnap.forEach((docSnap) => {
+      const tr = docSnap.data() || {};
+      const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+      if (derivedId !== oldId && (!oldName || (tr.artist || '').trim() !== oldName)) return;
+      const patch = {
+        artist: newName,
+        artistEn: newNameEn,
+        artistId: newId,
+        albumId: tr.albumId && albumIdMap.has(tr.albumId)
+          ? albumIdMap.get(tr.albumId)
+          : makeAlbumId(newId, tr.album || 'Single'),
+        updatedAt: serverTimestamp()
+      };
+      if (newCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+        patch.cover = newCover;
+        patch.discCenter = newCover;
+      }
+      trackJobs.push(setDoc(doc(db, 'public_tracks', docSnap.id), patch, { merge: true }));
+    });
+    await Promise.all(trackJobs);
+    return { id: newId, name: newName, nameEn: newNameEn, bio: newBio, cover: newCover, genres: newGenres };
   },
 
   async getAlbums() {
@@ -269,7 +352,7 @@ export const FirebaseService = {
     if (!db || !albumData) return null;
     const title = (albumData.title || 'Single').trim();
     if (isSingleAlbumName(title)) return null;
-    const artistName = (albumData.artistName || albumData.artist || 'Unknown Artist').trim();
+    const artistName = (albumData.artistName || albumData.artist || 'Unknown Zemari').trim();
     const artistId = albumData.artistId || makeArtistId(artistName, albumData.artistEn);
     const id = albumData.id || makeAlbumId(artistId, title);
     try {
@@ -289,6 +372,95 @@ export const FirebaseService = {
       console.warn('saveAlbum skipped (offline or rules):', e?.message || e);
       return null;
     }
+  },
+
+  async updateAlbumCatalog(oldAlbum = {}, updates = {}) {
+    if (!db) throw new Error('Firestore not initialized');
+    const oldArtistId = oldAlbum.artistId || makeArtistId(oldAlbum.artistName || '', '');
+    const oldTitle = (oldAlbum.title || 'Single').trim();
+    const oldId = oldAlbum.id || makeAlbumId(oldArtistId, oldTitle);
+    const oldCover = oldAlbum.cover || 'brand/elm-default-cover.svg';
+
+    const newTitle = (updates.title || oldTitle || 'Single').trim();
+    const newArtistName = (updates.artistName || oldAlbum.artistName || 'Unknown Zemari').trim();
+    const newArtistEn = (updates.artistEn || updates.artistName || newArtistName).trim();
+    const newArtistId = updates.artistId || makeArtistId(newArtistName, newArtistEn);
+    const newYear = updates.year !== undefined ? String(updates.year).trim() : (oldAlbum.year || '');
+    const newGenre = updates.genre !== undefined ? String(updates.genre).trim() : (oldAlbum.genre || '');
+    const newCover = (updates.cover || oldCover || 'brand/elm-default-cover.svg').trim();
+    const newIsSingle = isSingleAlbumName(newTitle);
+    const newId = makeAlbumId(newArtistId, newTitle);
+
+    if (!newIsSingle) {
+      await setDoc(doc(db, 'albums', newId), {
+        title: newTitle,
+        artistId: newArtistId,
+        artistName: newArtistName,
+        year: newYear,
+        cover: newCover,
+        genre: newGenre,
+        isSingle: false,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    }
+
+    if (oldId && oldId !== newId) {
+      try {
+        await deleteDoc(doc(db, 'albums', oldId));
+      } catch (e) {
+        console.warn('Old album doc delete skipped:', e?.message || e);
+      }
+    }
+
+    // Ensure target artist exists if changed
+    if (newArtistId && newArtistName) {
+      await this.saveArtist({
+        id: newArtistId,
+        name: newArtistName,
+        nameEn: newArtistEn,
+        cover: newCover,
+        genres: newGenre ? [newGenre] : []
+      });
+    }
+
+    const tracksSnap = await getDocs(collection(db, 'public_tracks'));
+    const jobs = [];
+    tracksSnap.forEach((docSnap) => {
+      const tr = docSnap.data() || {};
+      const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+      const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+      if (trAlbumId !== oldId) return;
+
+      const patch = {
+        album: newTitle,
+        albumId: newId,
+        artist: newArtistName,
+        artistEn: newArtistEn,
+        artistId: newArtistId,
+        updatedAt: serverTimestamp()
+      };
+      if (newYear) patch.year = newYear;
+      if (newGenre) {
+        patch.genre = newGenre;
+        patch.hymnCategory = newGenre;
+      }
+      if (newCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+        patch.cover = newCover;
+        patch.discCenter = newCover;
+      }
+      jobs.push(setDoc(doc(db, 'public_tracks', docSnap.id), patch, { merge: true }));
+    });
+    await Promise.all(jobs);
+    return {
+      id: newId,
+      title: newTitle,
+      artistId: newArtistId,
+      artistName: newArtistName,
+      year: newYear,
+      genre: newGenre,
+      cover: newCover,
+      isSingle: newIsSingle
+    };
   },
 
   // -------------------------------------------------------------
@@ -442,6 +614,10 @@ export const FirebaseService = {
     const payload = {
       type: submission.type || (submission.targetTrackId ? 'metadata_edit' : 'new_song'),
       targetTrackId: submission.targetTrackId || submission.originalTrackId || null,
+      targetArtistId: submission.targetArtistId || null,
+      targetAlbumId: submission.targetAlbumId || null,
+      originalArtistId: submission.originalArtistId || null,
+      originalCover: submission.originalCover || null,
       originalTitle: submission.originalTitle || null,
       originalArtist: submission.originalArtist || null,
       title: submission.title || 'Untitled',
@@ -451,6 +627,8 @@ export const FirebaseService = {
       artistId,
       album,
       albumId,
+      bio: submission.bio || '',
+      genres: Array.isArray(submission.genres) ? submission.genres : [],
       genre: submission.genre || hymnCategory || '',
       hymnCategory,
       liturgicalSeason: submission.liturgicalSeason || '',
@@ -506,6 +684,48 @@ export const FirebaseService = {
 
   async approveSubmission(submission, customAudioUrl = null) {
     if (!db) throw new Error('Firestore not initialized');
+
+    if (submission.type === 'artist_edit') {
+      const updated = await this.updateArtistCatalog(
+        {
+          id: submission.targetArtistId || submission.targetTrackId,
+          name: submission.originalArtist || submission.originalTitle || '',
+          cover: submission.originalCover || ''
+        },
+        {
+          name: submission.artist || submission.title,
+          nameEn: submission.artistEn || submission.titleEn || submission.artist || submission.title,
+          bio: submission.bio || '',
+          cover: submission.cover || 'brand/elm-default-cover.svg',
+          genres: Array.isArray(submission.genres) ? submission.genres : []
+        }
+      );
+      await deleteDoc(doc(db, 'submissions', submission.id));
+      return updated;
+    }
+
+    if (submission.type === 'album_edit') {
+      const updated = await this.updateAlbumCatalog(
+        {
+          id: submission.targetAlbumId || submission.targetTrackId,
+          title: submission.originalTitle || '',
+          artistId: submission.originalArtistId || '',
+          artistName: submission.originalArtist || '',
+          cover: submission.originalCover || ''
+        },
+        {
+          title: submission.album || submission.title,
+          artistId: submission.artistId || '',
+          artistName: submission.artist || '',
+          artistEn: submission.artistEn || submission.artist || '',
+          year: submission.year || '',
+          genre: submission.hymnCategory || submission.genre || '',
+          cover: submission.cover || 'brand/elm-default-cover.svg'
+        }
+      );
+      await deleteDoc(doc(db, 'submissions', submission.id));
+      return updated;
+    }
 
     // If this submission is an edit of an existing catalog track, update that track directly!
     const targetId = submission.targetTrackId || submission.originalTrackId;

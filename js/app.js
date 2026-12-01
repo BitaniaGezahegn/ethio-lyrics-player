@@ -161,8 +161,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.0.0';
-    this.cacheVersion = 'v51';
+    this.appVersion = 'v3.1.0';
+    this.cacheVersion = 'v55';
     // Safety fallback so splash never blocks offline or slow networks
     setTimeout(() => this.dismissSplashScreen(), 3500);
     const isNativeWebView = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -518,6 +518,7 @@ class LyricsApp {
     this.btnDockFavorite = document.getElementById('btnDockFavorite');
     this.btnDockCollapse = document.getElementById('btnDockCollapse');
     this.btnDockMiniPlay = document.getElementById('btnDockMiniPlay');
+    this.btnDockMiniNext = document.getElementById('btnDockMiniNext');
     this.dockMiniPlayIcon = document.getElementById('dockMiniPlayIcon');
     this.dockMiniPauseIcon = document.getElementById('dockMiniPauseIcon');
 
@@ -704,6 +705,7 @@ class LyricsApp {
     this.artistBannerMeta = document.getElementById('artistBannerMeta');
     this.btnArtistPlayAll = document.getElementById('btnArtistPlayAll');
     this.btnArtistShuffle = document.getElementById('btnArtistShuffle');
+    this.btnEditArtist = document.getElementById('btnEditArtist');
     this.artistAlbumsSection = document.getElementById('artistAlbumsSection');
     this.artistAlbumsGrid = document.getElementById('artistAlbumsGrid');
     this.artistTracksList = document.getElementById('artistTracksList');
@@ -718,9 +720,37 @@ class LyricsApp {
     this.albumBannerMeta = document.getElementById('albumBannerMeta');
     this.btnAlbumPlayAll = document.getElementById('btnAlbumPlayAll');
     this.btnAlbumShuffle = document.getElementById('btnAlbumShuffle');
+    this.btnEditAlbum = document.getElementById('btnEditAlbum');
     this.albumTracksList = document.getElementById('albumTracksList');
     this.localTracksList = document.getElementById('localTracksList');
     this.inputCatalogSearch = null;
+
+    // Unified Edit Zemari / Collection Modal
+    this.editEntityModal = document.getElementById('editEntityModal');
+    this.formEditEntity = document.getElementById('formEditEntity');
+    this.editEntityModalTitle = document.getElementById('editEntityModalTitle');
+    this.editEntityModalSub = document.getElementById('editEntityModalSub');
+    this.editEntityCoverLabel = document.getElementById('editEntityCoverLabel');
+    this.editEntityCoverBox = document.getElementById('editEntityCoverBox');
+    this.editEntityCoverImg = document.getElementById('editEntityCoverImg');
+    this.btnUploadEntityCover = document.getElementById('btnUploadEntityCover');
+    this.btnResetEntityCover = document.getElementById('btnResetEntityCover');
+    this.inputEntityCoverFile = document.getElementById('inputEntityCoverFile');
+    this.inputEntityCoverUrl = document.getElementById('inputEntityCoverUrl');
+    this.editEntityNameLabel = document.getElementById('editEntityNameLabel');
+    this.inputEntityName = document.getElementById('inputEntityName');
+    this.editEntityArtistFields = document.getElementById('editEntityArtistFields');
+    this.inputEntityNameEn = document.getElementById('inputEntityNameEn');
+    this.inputEntityBio = document.getElementById('inputEntityBio');
+    this.editEntityAlbumFields = document.getElementById('editEntityAlbumFields');
+    this.selectEntityParentArtist = document.getElementById('selectEntityParentArtist');
+    this.editEntityNewArtistWrap = document.getElementById('editEntityNewArtistWrap');
+    this.inputEntityNewArtist = document.getElementById('inputEntityNewArtist');
+    this.inputEntityNewArtistEn = document.getElementById('inputEntityNewArtistEn');
+    this.inputEntityYear = document.getElementById('inputEntityYear');
+    this.selectEntityGenre = document.getElementById('selectEntityGenre');
+    this.editEntityError = document.getElementById('editEntityError');
+    this.btnSaveEntityEdit = document.getElementById('btnSaveEntityEdit');
 
     // Cover Artwork Form Elements
     this.coverPreviewBox = document.getElementById('coverPreviewBox');
@@ -1223,6 +1253,13 @@ class LyricsApp {
         this.player.togglePlay();
       });
     }
+    if (this.btnDockMiniNext) {
+      this.btnDockMiniNext.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.isGuestLocked('tracks')) return;
+        this.playNextTrack();
+      });
+    }
     if (this.btnDockFavorite) {
       this.btnDockFavorite.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1291,7 +1328,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.0.0'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v3.1.0'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -2145,8 +2182,8 @@ class LyricsApp {
       });
     }
 
-    // Generic Modal Close Buttons
-    document.querySelectorAll('.modal-close-btn').forEach(btn => {
+    // Generic Modal Close Buttons (supports .modal-close-btn and Cancel buttons with data-close)
+    document.querySelectorAll('[data-close]').forEach(btn => {
       btn.addEventListener('click', () => {
         const modalId = btn.getAttribute('data-close');
         const modal = document.getElementById(modalId);
@@ -2160,6 +2197,7 @@ class LyricsApp {
       this.listenTogetherModal,
       this.songDetailsModal,
       this.editSongReviewModal,
+      this.editEntityModal,
       this.createPlaylistModal,
       this.addToPlaylistModal,
       this.queueDrawerModal,
@@ -2631,6 +2669,71 @@ class LyricsApp {
           this.playTrackList(this._activeDetailTracks, true);
         }
       });
+    }
+    if (this.btnEditArtist) {
+      this.btnEditArtist.addEventListener('click', () => {
+        if (this._activeArtistEntity) {
+          this.openEditEntityModal('artist', this._activeArtistEntity);
+        }
+      });
+    }
+    if (this.btnEditAlbum) {
+      this.btnEditAlbum.addEventListener('click', () => {
+        if (this._activeAlbumEntity) {
+          this.openEditEntityModal('album', this._activeAlbumEntity);
+        }
+      });
+    }
+    if (this.editEntityCoverBox && this.inputEntityCoverFile) {
+      this.editEntityCoverBox.addEventListener('click', () => this.inputEntityCoverFile.click());
+    }
+    if (this.btnUploadEntityCover && this.inputEntityCoverFile) {
+      this.btnUploadEntityCover.addEventListener('click', () => this.inputEntityCoverFile.click());
+    }
+    if (this.inputEntityCoverFile) {
+      this.inputEntityCoverFile.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        this._editEntityCoverFile = file;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          const dataUrl = evt.target?.result || '';
+          this._editEntityCoverUrl = dataUrl;
+          if (this.editEntityCoverImg) this.editEntityCoverImg.src = dataUrl || 'brand/elm-default-cover.svg';
+          if (this.inputEntityCoverUrl) this.inputEntityCoverUrl.value = '';
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+    if (this.btnResetEntityCover) {
+      this.btnResetEntityCover.addEventListener('click', () => {
+        this._editEntityCoverFile = null;
+        this._editEntityCoverUrl = 'brand/elm-default-cover.svg';
+        if (this.editEntityCoverImg) this.editEntityCoverImg.src = 'brand/elm-default-cover.svg';
+        if (this.inputEntityCoverFile) this.inputEntityCoverFile.value = '';
+        if (this.inputEntityCoverUrl) this.inputEntityCoverUrl.value = '';
+      });
+    }
+    if (this.inputEntityCoverUrl) {
+      this.inputEntityCoverUrl.addEventListener('input', () => {
+        const val = this.inputEntityCoverUrl.value.trim();
+        this._editEntityCoverFile = null;
+        if (val) {
+          this._editEntityCoverUrl = val;
+          if (this.editEntityCoverImg) this.editEntityCoverImg.src = val;
+        }
+      });
+    }
+    if (this.selectEntityParentArtist) {
+      this.selectEntityParentArtist.addEventListener('change', () => {
+        const isNew = this.selectEntityParentArtist.value === '__new__';
+        if (this.editEntityNewArtistWrap) {
+          this.editEntityNewArtistWrap.style.display = isNew ? 'grid' : 'none';
+        }
+      });
+    }
+    if (this.formEditEntity) {
+      this.formEditEntity.addEventListener('submit', (e) => this.handleSaveEntityEdit(e));
     }
     if (this.albumBannerArtist) {
       this.albumBannerArtist.addEventListener('click', () => {
@@ -4312,7 +4415,7 @@ class LyricsApp {
 
     this.artistsGrid.innerHTML = '';
     if (artists.length === 0) {
-      this.artistsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No artists found.</div>`;
+      this.artistsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No Zemariyan found.</div>`;
       return;
     }
 
@@ -4322,13 +4425,19 @@ class LyricsApp {
       card.className = 'catalog-entity-card';
       const safeName = escapeHtml(artist.name);
       const safeCover = sanitizeUrl(artist.cover);
-      const albLabel = artist.albumCount === 1 ? '1 album' : `${artist.albumCount} albums`;
-      const songLabel = artist.trackCount === 1 ? '1 song' : `${artist.trackCount} songs`;
+      const albLabel = artist.albumCount === 1 ? '1 collection' : `${artist.albumCount} collections`;
+      const songLabel = artist.trackCount === 1 ? '1 Mezmur' : `${artist.trackCount} Mezmurs`;
       const genreBadge = artist.genres && artist.genres.length > 0
         ? `<span class="entity-card-badge">${escapeHtml(artist.genres[0])}</span>`
         : '';
 
       card.innerHTML = `
+        <button class="entity-card-edit-btn" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+        </button>
         <div class="entity-card-art-wrap is-artist">
           <img src="${safeCover}" alt="${safeName}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
         </div>
@@ -4336,6 +4445,10 @@ class LyricsApp {
         <div class="entity-card-sub">${albLabel} • ${songLabel}</div>
         ${genreBadge}
       `;
+      card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openEditEntityModal('artist', artist);
+      });
       card.addEventListener('click', () => this.openArtistDetail(artist.id));
       frag.appendChild(card);
     }
@@ -4347,6 +4460,7 @@ class LyricsApp {
     const artist = index.getArtist(artistId);
     if (!artist || !this.singleArtistView) return;
 
+    this._activeArtistEntity = artist;
     if (this.artistsContainer) this.artistsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
     this.singleArtistView.style.display = 'flex';
@@ -4354,9 +4468,11 @@ class LyricsApp {
     if (this.artistBannerArt) this.artistBannerArt.src = sanitizeUrl(artist.cover);
     if (this.artistBannerTitle) this.artistBannerTitle.textContent = artist.name;
     if (this.artistBannerSubtitle) {
-      this.artistBannerSubtitle.textContent = (artist.nameEn && artist.nameEn !== artist.name)
-        ? artist.nameEn
-        : (artist.genres?.join(' • ') || 'Mezmur Zemari / Choir');
+      const subParts = [];
+      if (artist.nameEn && artist.nameEn !== artist.name) subParts.push(artist.nameEn);
+      if (artist.bio) subParts.push(artist.bio);
+      if (subParts.length === 0) subParts.push(artist.genres?.join(' • ') || 'Mezmur Zemari / Choir');
+      this.artistBannerSubtitle.textContent = subParts.join(' • ');
     }
     if (this.artistBannerMeta) {
       this.artistBannerMeta.textContent = `${artist.albumCount} collections • ${artist.trackCount} ${artist.trackCount === 1 ? 'Mezmur' : 'Mezmurs'}`;
@@ -4410,7 +4526,7 @@ class LyricsApp {
 
     this.albumsGrid.innerHTML = '';
     if (albums.length === 0) {
-      this.albumsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No albums found.</div>`;
+      this.albumsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No collections found.</div>`;
       return;
     }
 
@@ -4422,9 +4538,15 @@ class LyricsApp {
       const safeArtist = escapeHtml(alb.artistName);
       const safeCover = sanitizeUrl(alb.cover);
       const yearStr = alb.year ? ` • ${escapeHtml(alb.year)}` : '';
-      const countLabel = alb.trackCount === 1 ? '1 song' : `${alb.trackCount} songs`;
+      const countLabel = alb.trackCount === 1 ? '1 Mezmur' : `${alb.trackCount} Mezmurs`;
 
       card.innerHTML = `
+        <button class="entity-card-edit-btn" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+        </button>
         <div class="entity-card-art-wrap">
           <img src="${safeCover}" alt="${safeTitle}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
         </div>
@@ -4432,6 +4554,10 @@ class LyricsApp {
         <div class="entity-card-sub" title="${safeArtist}">${safeArtist}${yearStr}</div>
         <span class="entity-card-badge">${alb.isSingle ? 'Singles' : countLabel}</span>
       `;
+      card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openEditEntityModal('album', alb);
+      });
       card.addEventListener('click', () => this.openAlbumDetail(alb.id));
       frag.appendChild(card);
     }
@@ -4443,6 +4569,7 @@ class LyricsApp {
     const album = index.getAlbum(albumId);
     if (!album || !this.singleAlbumView) return;
 
+    this._activeAlbumEntity = album;
     if (this.albumsContainer) this.albumsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
     this.singleAlbumView.style.display = 'flex';
@@ -4451,19 +4578,399 @@ class LyricsApp {
     this._activeDetailTracks = album.tracks || [];
 
     if (this.albumBannerArt) this.albumBannerArt.src = sanitizeUrl(album.cover);
-    if (this.albumBannerType) this.albumBannerType.textContent = album.isSingle ? 'SINGLES COLLECTION' : 'ALBUM';
+    if (this.albumBannerType) this.albumBannerType.textContent = album.isSingle ? 'SINGLES COLLECTION' : 'COLLECTION';
     if (this.albumBannerTitle) this.albumBannerTitle.textContent = album.title;
     if (this.albumBannerArtist) this.albumBannerArtist.textContent = album.artistName;
     if (this.albumBannerMeta) {
       const parts = [];
       if (album.year) parts.push(album.year);
       if (album.genre) parts.push(album.genre);
-      parts.push(`${album.trackCount} ${album.trackCount === 1 ? 'song' : 'songs'}`);
+      parts.push(`${album.trackCount} ${album.trackCount === 1 ? 'Mezmur' : 'Mezmurs'}`);
       this.albumBannerMeta.textContent = parts.join(' • ');
     }
 
     if (this.albumTracksList) {
       this._renderEntityTrackList(this.albumTracksList, album.tracks || [], true);
+    }
+  }
+
+  openEditEntityModal(kind, entity) {
+    if (!this.editEntityModal || !entity) return;
+    this._editingEntityKind = kind;
+    this._editingEntityTarget = entity;
+    this._editEntityCoverFile = null;
+    this._editEntityCoverUrl = entity.cover || 'brand/elm-default-cover.svg';
+
+    if (this.editEntityError) {
+      this.editEntityError.style.display = 'none';
+      this.editEntityError.textContent = '';
+    }
+    if (this.inputEntityCoverFile) this.inputEntityCoverFile.value = '';
+    if (this.editEntityCoverImg) this.editEntityCoverImg.src = sanitizeUrl(this._editEntityCoverUrl);
+    if (this.inputEntityCoverUrl) {
+      const isHttp = /^https?:\/\//i.test(entity.cover || '');
+      this.inputEntityCoverUrl.value = isHttp ? entity.cover : '';
+    }
+
+    if (kind === 'artist') {
+      if (this.editEntityModalTitle) this.editEntityModalTitle.textContent = 'Edit Zemari / Choir';
+      if (this.editEntityModalSub) this.editEntityModalSub.textContent = 'Updates Zemari profile & all linked Mezmurs';
+      if (this.editEntityCoverLabel) this.editEntityCoverLabel.innerHTML = 'Zemari Photo / Artwork <span class="optional-badge">(Optional)</span>';
+      if (this.editEntityNameLabel) this.editEntityNameLabel.innerHTML = 'Zemari / Choir Name <span class="required-badge">* Required</span>';
+      if (this.inputEntityName) {
+        this.inputEntityName.value = entity.name || '';
+        this.inputEntityName.placeholder = 'e.g. ዘማሪ ይልማ ኃይሉ';
+      }
+      if (this.editEntityArtistFields) this.editEntityArtistFields.style.display = 'flex';
+      if (this.editEntityAlbumFields) this.editEntityAlbumFields.style.display = 'none';
+      if (this.inputEntityNameEn) this.inputEntityNameEn.value = entity.nameEn || '';
+      if (this.inputEntityBio) this.inputEntityBio.value = entity.bio || '';
+    } else {
+      if (this.editEntityModalTitle) this.editEntityModalTitle.textContent = 'Edit Collection';
+      if (this.editEntityModalSub) this.editEntityModalSub.textContent = 'Rename collection or update Zemari, year & artwork';
+      if (this.editEntityCoverLabel) this.editEntityCoverLabel.innerHTML = 'Collection Cover Artwork <span class="optional-badge">(Optional)</span>';
+      if (this.editEntityNameLabel) this.editEntityNameLabel.innerHTML = 'Collection Title <span class="required-badge">* Required</span>';
+      if (this.inputEntityName) {
+        this.inputEntityName.value = entity.title || '';
+        this.inputEntityName.placeholder = 'e.g. ምስጋና / Misgana Vol. 1';
+      }
+      if (this.editEntityArtistFields) this.editEntityArtistFields.style.display = 'none';
+      if (this.editEntityAlbumFields) this.editEntityAlbumFields.style.display = 'flex';
+
+      // Populate parent artist dropdown
+      const index = this.catalogIndex || this.rebuildCatalogIndex();
+      if (this.selectEntityParentArtist) {
+        this.selectEntityParentArtist.innerHTML = '';
+        let matched = false;
+        for (const art of (index.artists || [])) {
+          if (!art.id || art.id === 'art_unknown') continue;
+          const opt = document.createElement('option');
+          opt.value = art.id;
+          opt.textContent = `${art.name}${art.nameEn && art.nameEn !== art.name ? ` (${art.nameEn})` : ''}`;
+          if (entity.artistId && art.id === entity.artistId) {
+            opt.selected = true;
+            matched = true;
+          }
+          this.selectEntityParentArtist.appendChild(opt);
+        }
+        const newOpt = document.createElement('option');
+        newOpt.value = '__new__';
+        newOpt.textContent = '+ Add New Zemari / Choir...';
+        this.selectEntityParentArtist.appendChild(newOpt);
+        if (!matched && entity.artistName) {
+          newOpt.selected = true;
+          if (this.editEntityNewArtistWrap) this.editEntityNewArtistWrap.style.display = 'grid';
+          if (this.inputEntityNewArtist) this.inputEntityNewArtist.value = entity.artistName;
+          if (this.inputEntityNewArtistEn) this.inputEntityNewArtistEn.value = '';
+        } else {
+          if (this.editEntityNewArtistWrap) this.editEntityNewArtistWrap.style.display = 'none';
+          if (this.inputEntityNewArtist) this.inputEntityNewArtist.value = '';
+          if (this.inputEntityNewArtistEn) this.inputEntityNewArtistEn.value = '';
+        }
+      }
+      if (this.inputEntityYear) this.inputEntityYear.value = entity.year || '';
+      if (this.selectEntityGenre) this.selectEntityGenre.value = entity.genre || '';
+    }
+
+    this.editEntityModal.classList.add('active');
+    CustomDropdown.syncAll();
+  }
+
+  async handleSaveEntityEdit(e) {
+    if (e) e.preventDefault();
+    const kind = this._editingEntityKind;
+    const entity = this._editingEntityTarget;
+    if (!kind || !entity) return;
+
+    const showErr = (msg) => {
+      if (this.editEntityError) {
+        this.editEntityError.textContent = msg;
+        this.editEntityError.style.display = 'block';
+      }
+    };
+
+    const primaryName = this.inputEntityName ? this.inputEntityName.value.trim() : '';
+    if (!primaryName) {
+      showErr(kind === 'artist' ? 'Please enter the Zemari / Choir name.' : 'Please enter the Collection title.');
+      return;
+    }
+
+    if (this.btnSaveEntityEdit) {
+      this.btnSaveEntityEdit.disabled = true;
+      this.btnSaveEntityEdit.textContent = 'Saving...';
+    }
+
+    try {
+      let resolvedCover = (this.inputEntityCoverUrl && this.inputEntityCoverUrl.value.trim())
+        || this._editEntityCoverUrl
+        || entity.cover
+        || 'brand/elm-default-cover.svg';
+
+      if (this._editEntityCoverFile && this.currentUser) {
+        try {
+          resolvedCover = await FirebaseService.uploadMediaToR2(this._editEntityCoverFile, {
+            kind: 'cover',
+            fileName: this._editEntityCoverFile.name || 'entity-cover.jpg'
+          });
+        } catch (err) {
+          console.warn('Entity cover R2 upload warning, continuing with fallback cover:', err);
+        }
+      }
+
+      if (kind === 'artist') {
+        const nameEn = (this.inputEntityNameEn ? this.inputEntityNameEn.value.trim() : '') || primaryName;
+        const bio = this.inputEntityBio ? this.inputEntityBio.value.trim() : '';
+        const newArtistId = makeArtistId(primaryName, nameEn);
+        const oldCover = entity.cover || 'brand/elm-default-cover.svg';
+
+        // Update local IndexedDB tracks matching old artist
+        let localChanged = false;
+        for (const tr of this.tracks) {
+          const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+          if (derivedId === entity.id || (tr.artist || '').trim() === (entity.name || '').trim()) {
+            tr.artist = primaryName;
+            tr.artistEn = nameEn;
+            tr.artistId = newArtistId;
+            tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
+            if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+              tr.cover = resolvedCover;
+              tr.discCenter = resolvedCover;
+            }
+            await Storage.saveTrack(tr);
+            localChanged = true;
+          }
+        }
+        if (localChanged) this.tracks = await Storage.getAllTracks();
+
+        const hasCloudTracks = (entity.tracks || []).some(t => !t.isLocalOnly && this.publicTracks.some(p => p.id === t.id));
+        if (this.isAdmin && hasCloudTracks) {
+          await FirebaseService.updateArtistCatalog(entity, {
+            name: primaryName,
+            nameEn,
+            bio,
+            cover: resolvedCover,
+            genres: entity.genres || []
+          });
+          await this.loadPublicCatalog();
+        } else if (hasCloudTracks && this.currentUser) {
+          const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
+            ? (entity.cover || 'brand/elm-default-cover.svg')
+            : resolvedCover;
+          await FirebaseService.submitForReview({
+            type: 'artist_edit',
+            targetArtistId: entity.id,
+            originalTitle: entity.name,
+            originalArtist: entity.name,
+            originalCover: entity.cover || 'brand/elm-default-cover.svg',
+            title: primaryName,
+            titleEn: nameEn,
+            artist: primaryName,
+            artistEn: nameEn,
+            artistId: newArtistId,
+            bio,
+            genres: entity.genres || [],
+            cover: cloudCover
+          });
+        } else {
+          // Local / optimistic state update
+          this.firestoreArtists = (this.firestoreArtists || []).filter(a => a.id !== entity.id);
+          this.firestoreArtists.push({ id: newArtistId, name: primaryName, nameEn, bio, cover: resolvedCover, genres: entity.genres || [] });
+          this.publicTracks.forEach((tr) => {
+            const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+            if (derivedId === entity.id || (tr.artist || '').trim() === (entity.name || '').trim()) {
+              tr.artist = primaryName;
+              tr.artistEn = nameEn;
+              tr.artistId = newArtistId;
+              tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
+              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+                tr.cover = resolvedCover;
+              }
+            }
+          });
+          this.rebuildCatalogIndex();
+        }
+
+        if (this.currentTrack) {
+          const curArtistId = this.currentTrack.artistId || makeArtistId(this.currentTrack.artist || '', this.currentTrack.artistEn || '');
+          if (curArtistId === entity.id || (this.currentTrack.artist || '').trim() === (entity.name || '').trim()) {
+            this.currentTrack.artist = primaryName;
+            this.currentTrack.artistEn = nameEn;
+            this.currentTrack.artistId = newArtistId;
+            if (this.artistAmharic) this.artistAmharic.textContent = primaryName;
+            if (this.playerMiniArtist) this.playerMiniArtist.textContent = primaryName;
+          }
+        }
+
+        if (this.editEntityModal) this.editEntityModal.classList.remove('active');
+        this.renderArtistsDirectory();
+        this.renderAlbumsDirectory();
+        if (this.singleArtistView && this.singleArtistView.style.display !== 'none') {
+          this.openArtistDetail(newArtistId);
+        }
+        this.renderHomePage();
+        this.populateTracksModal();
+
+        if (this.isAdmin) {
+          this.showToast(`Updated Zemari "${primaryName}" & synced archive!`, 3200);
+        } else if (hasCloudTracks && this.currentUser) {
+          this.checkPendingSubmissionsCount();
+          this.showToast(`Submitted edits for "${primaryName}" to Admin Review!`, 3500);
+        } else {
+          this.showToast(hasCloudTracks ? 'Updated locally. Sign in to submit archive edits.' : `Updated Zemari "${primaryName}"!`, 3200);
+        }
+      } else {
+        // Collection / Album Edit
+        const index = this.catalogIndex || this.rebuildCatalogIndex();
+        const selArtistVal = this.selectEntityParentArtist ? this.selectEntityParentArtist.value : entity.artistId;
+        let targetArtistName = entity.artistName || 'Unknown Zemari';
+        let targetArtistEn = targetArtistName;
+        let targetArtistId = entity.artistId || '';
+
+        if (selArtistVal === '__new__') {
+          const typedArtist = this.inputEntityNewArtist ? this.inputEntityNewArtist.value.trim() : '';
+          if (!typedArtist) {
+            showErr('Please enter the new Zemari / Choir name.');
+            return;
+          }
+          targetArtistName = typedArtist;
+          targetArtistEn = (this.inputEntityNewArtistEn ? this.inputEntityNewArtistEn.value.trim() : '') || typedArtist;
+          targetArtistId = makeArtistId(targetArtistName, targetArtistEn);
+        } else if (selArtistVal) {
+          const artObj = index.getArtist(selArtistVal);
+          if (artObj) {
+            targetArtistName = artObj.name;
+            targetArtistEn = artObj.nameEn || artObj.name;
+            targetArtistId = artObj.id;
+          }
+        }
+
+        const year = this.inputEntityYear ? this.inputEntityYear.value.trim() : '';
+        const genre = this.selectEntityGenre ? this.selectEntityGenre.value.trim() : '';
+        const newAlbumId = makeAlbumId(targetArtistId, primaryName);
+        const oldCover = entity.cover || 'brand/elm-default-cover.svg';
+
+        let localChanged = false;
+        for (const tr of this.tracks) {
+          const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+          const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+          if (trAlbumId === entity.id) {
+            tr.album = primaryName;
+            tr.albumId = newAlbumId;
+            tr.artist = targetArtistName;
+            tr.artistEn = targetArtistEn;
+            tr.artistId = targetArtistId;
+            if (year) tr.year = year;
+            if (genre) {
+              tr.genre = genre;
+              tr.hymnCategory = genre;
+            }
+            if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+              tr.cover = resolvedCover;
+              tr.discCenter = resolvedCover;
+            }
+            await Storage.saveTrack(tr);
+            localChanged = true;
+          }
+        }
+        if (localChanged) this.tracks = await Storage.getAllTracks();
+
+        const hasCloudTracks = (entity.tracks || []).some(t => !t.isLocalOnly && this.publicTracks.some(p => p.id === t.id));
+        if (this.isAdmin && hasCloudTracks) {
+          await FirebaseService.updateAlbumCatalog(entity, {
+            title: primaryName,
+            artistId: targetArtistId,
+            artistName: targetArtistName,
+            artistEn: targetArtistEn,
+            year,
+            genre,
+            cover: resolvedCover
+          });
+          await this.loadPublicCatalog();
+        } else if (hasCloudTracks && this.currentUser) {
+          const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
+            ? (entity.cover || 'brand/elm-default-cover.svg')
+            : resolvedCover;
+          await FirebaseService.submitForReview({
+            type: 'album_edit',
+            targetAlbumId: entity.id,
+            originalTitle: entity.title,
+            originalArtistId: entity.artistId,
+            originalArtist: entity.artistName,
+            originalCover: entity.cover || 'brand/elm-default-cover.svg',
+            title: primaryName,
+            titleEn: primaryName,
+            artist: targetArtistName,
+            artistEn: targetArtistEn,
+            artistId: targetArtistId,
+            album: primaryName,
+            albumId: newAlbumId,
+            year,
+            genre,
+            hymnCategory: genre,
+            cover: cloudCover
+          });
+        } else {
+          this.firestoreAlbums = (this.firestoreAlbums || []).filter(a => a.id !== entity.id);
+          if (!isSingleAlbumName(primaryName)) {
+            this.firestoreAlbums.push({
+              id: newAlbumId,
+              title: primaryName,
+              artistId: targetArtistId,
+              artistName: targetArtistName,
+              year,
+              genre,
+              cover: resolvedCover,
+              isSingle: false
+            });
+          }
+          this.publicTracks.forEach((tr) => {
+            const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+            const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+            if (trAlbumId === entity.id) {
+              tr.album = primaryName;
+              tr.albumId = newAlbumId;
+              tr.artist = targetArtistName;
+              tr.artistEn = targetArtistEn;
+              tr.artistId = targetArtistId;
+              if (year) tr.year = year;
+              if (genre) {
+                tr.genre = genre;
+                tr.hymnCategory = genre;
+              }
+              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+                tr.cover = resolvedCover;
+              }
+            }
+          });
+          this.rebuildCatalogIndex();
+        }
+
+        if (this.editEntityModal) this.editEntityModal.classList.remove('active');
+        this.renderArtistsDirectory();
+        this.renderAlbumsDirectory();
+        if (this.singleAlbumView && this.singleAlbumView.style.display !== 'none') {
+          this.openAlbumDetail(newAlbumId);
+        }
+        this.renderHomePage();
+        this.populateTracksModal();
+
+        if (this.isAdmin) {
+          this.showToast(`Updated Collection "${primaryName}" & synced archive!`, 3200);
+        } else if (hasCloudTracks && this.currentUser) {
+          this.checkPendingSubmissionsCount();
+          this.showToast(`Submitted edits for "${primaryName}" to Admin Review!`, 3500);
+        } else {
+          this.showToast(hasCloudTracks ? 'Updated locally. Sign in to submit archive edits.' : `Updated Collection "${primaryName}"!`, 3200);
+        }
+      }
+    } catch (err) {
+      console.error('Entity edit error:', err);
+      showErr(err.message || 'Could not save changes.');
+    } finally {
+      if (this.btnSaveEntityEdit) {
+        this.btnSaveEntityEdit.disabled = false;
+        this.btnSaveEntityEdit.textContent = 'Save Changes';
+      }
     }
   }
 
@@ -5864,7 +6371,11 @@ class LyricsApp {
       }
 
       list.forEach(sub => {
-        const isMetadataEdit = sub.type === 'metadata_edit';
+        const isEntityEdit = sub.type === 'artist_edit' || sub.type === 'album_edit';
+        const isMetadataEdit = sub.type === 'metadata_edit' || isEntityEdit;
+        const badgeLabel = sub.type === 'artist_edit'
+          ? 'ZEMARI EDIT'
+          : (sub.type === 'album_edit' ? 'COLLECTION EDIT' : (sub.type === 'metadata_edit' ? 'COMMUNITY EDIT' : 'NEW MEZMUR'));
         const safeSubTitle = escapeHtml(sub.title || 'Untitled');
         const safeSubArtist = escapeHtml(sub.artist || 'Unknown Zemari');
         const safeOrigTitle = escapeHtml(sub.originalTitle || '');
@@ -5883,6 +6394,7 @@ class LyricsApp {
           sub.feastOrDedication,
           sub.zemaMode,
           sub.language,
+          sub.bio ? `Bio: ${sub.bio}` : '',
           sub.churchDebir ? `ደብር: ${sub.churchDebir}` : '',
           sub.scriptureReference ? `ጥቅስ: ${sub.scriptureReference}` : ''
         ].filter(Boolean).map(v => escapeHtml(v));
@@ -5894,28 +6406,28 @@ class LyricsApp {
             <img src="${safeSubCover}" class="submission-thumb" alt="${safeSubTitle}" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
             <div style="flex:1; min-width:0;">
               <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap; margin-bottom:2px;">
-                ${isMetadataEdit ? '<span style="background:rgba(229,185,90,0.2); color:var(--color-gold); font-size:0.68rem; padding:0.12rem 0.45rem; border-radius:4px; font-weight:700; border:1px solid rgba(229,185,90,0.4);">COMMUNITY EDIT</span>' : '<span style="background:rgba(59,130,246,0.2); color:#93c5fd; font-size:0.68rem; padding:0.12rem 0.45rem; border-radius:4px; font-weight:700;">NEW MEZMUR</span>'}
-                <span style="font-weight:700; font-size:0.95rem; color:#fff;">${safeSubTitle} - ${safeSubArtist}</span>
+                ${isMetadataEdit ? `<span style="background:rgba(229,185,90,0.2); color:var(--color-gold); font-size:0.68rem; padding:0.12rem 0.45rem; border-radius:4px; font-weight:700; border:1px solid rgba(229,185,90,0.4);">${badgeLabel}</span>` : `<span style="background:rgba(59,130,246,0.2); color:#93c5fd; font-size:0.68rem; padding:0.12rem 0.45rem; border-radius:4px; font-weight:700;">${badgeLabel}</span>`}
+                <span style="font-weight:700; font-size:0.95rem; color:#fff;">${safeSubTitle}${sub.type === 'artist_edit' ? '' : ` - ${safeSubArtist}`}</span>
               </div>
               <div style="font-size:0.75rem; color:var(--color-text-dim);">
-                ${isMetadataEdit && safeOrigTitle ? `Original: <span style="color:#d1d5db;">${safeOrigTitle} (${safeOrigArtist})</span> • ` : ''}
-                Collection: ${safeSubAlbum} (${safeSubYear}) • By: <b style="color:#fce7b2;">${safeSubEmail}</b>
+                ${isMetadataEdit && safeOrigTitle ? `Original: <span style="color:#d1d5db;">${safeOrigTitle}${safeOrigArtist && safeOrigArtist !== safeOrigTitle ? ` (${safeOrigArtist})` : ''}</span> • ` : ''}
+                ${sub.type === 'artist_edit' ? '' : `Collection: ${safeSubAlbum} (${safeSubYear}) • `}By: <b style="color:#fce7b2;">${safeSubEmail}</b>
               </div>
               ${extraMetaBits.length > 0 ? `<div style="font-size:0.72rem; color:#d1d5db; margin-top:3px;">${extraMetaBits.join(' • ')}</div>` : ''}
               ${safeSubNote ? `<div style="font-size:0.73rem; color:#fce7b2; background:rgba(255,255,255,0.04); padding:0.3rem 0.55rem; border-radius:6px; margin-top:4px; border-left:2px solid var(--color-gold);"><b>Contributor Note:</b> ${safeSubNote}</div>` : ''}
-              <div style="font-size:0.72rem; color:var(--color-accent); margin-top:3px;">
+              ${isEntityEdit ? '' : `<div style="font-size:0.72rem; color:var(--color-accent); margin-top:3px;">
                 ${sub.lrc ? '✓ Timed LRC Lyrics Included' : 'No Lyrics'} • Audio: ${isMetadataEdit ? 'Retains Original Audio Stream' : (sub.audioUrl ? 'Direct Link' : safeAudioFileName)}
-              </div>
+              </div>`}
             </div>
           </div>
 
-          <div style="display:flex; flex-direction:column; gap:0.4rem;">
+          <div style="${isEntityEdit ? 'display:none;' : 'display:flex; flex-direction:column; gap:0.4rem;'}">
             <label style="font-size:0.75rem; color:var(--color-gold);">${isMetadataEdit ? 'Audio URL (Optional Override - Leave empty to keep catalog audio):' : 'Cloudflare R2 Audio URL:'}</label>
             <input type="text" class="form-input r2-url-input" value="${safeAudioInputVal}" placeholder="${isMetadataEdit ? 'Leave blank to preserve existing audio file' : `${R2_PUBLIC_BASE}/song.mp3`}" style="font-size:0.8rem; padding:0.4rem 0.6rem;">
           </div>
 
           <div class="submission-actions-row">
-            <div style="display:flex; gap:0.4rem;">
+            <div style="${isEntityEdit ? 'display:none;' : 'display:flex; gap:0.4rem;'}">
               <button class="btn-pill btn-sub-preview-audio" style="font-size:0.75rem; padding:0.3rem 0.65rem;">
                 Play Preview
               </button>

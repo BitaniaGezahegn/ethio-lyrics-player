@@ -816,3 +816,42 @@
   filter: none !important;
   pointer-events: auto !important;
 }
+
+/* ==========================================================================
+   Universal Translucent Liquid Glass Media Bar Across Every Theme
+   ========================================================================== */
+#app.theme-artwork-ambient {
+  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.13) 0%, rgba(20, 14, 24, 0.56) 100%);
+  --liquid-glass-bar-border: rgba(255, 255, 255, 0.22);
+}
+
+#app.theme-ethio-classic {
+  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(229, 185, 90, 0.12) 0%, rgba(36, 12, 16, 0.56) 100%);
+  --liquid-glass-bar-border: rgba(229, 185, 90, 0.28);
+}
+
+#app.theme-apple-kinetic {
+  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.15) 0%, rgba(18, 16, 30, 0.52) 100%);
+  --liquid-glass-bar-border: rgba(255, 255, 255, 0.25);
+}
+
+#app.theme-cinema-horizon {
+  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(229, 185, 90, 0.11) 0%, rgba(12, 12, 16, 0.58) 100%);
+  --liquid-glass-bar-border: rgba(229, 185, 90, 0.24);
+}
+
+#app.theme-karaoke-neon {
+  --liquid-glass-bar-bg: linear-gradient(155deg, rgba(0, 242, 254, 0.11) 0%, rgba(12, 16, 30, 0.56) 100%);
+  --liquid-glass-bar-border: rgba(0, 242, 254, 0.28);
+}
+
+#app[class*="theme-"] .player-bar-dock,
+#app[class*="theme-"] .desktop-nav-tabs,
+#app[class*="theme-"] .mobile-bottom-nav,
+#app[class*="theme-"] .volume-popup-tray,
+#app[class*="theme-"] .active-room-floating-bar {
+  background: var(--liquid-glass-bar-bg);
+  border-color: var(--liquid-glass-bar-border);
+  backdrop-filter: var(--liquid-glass-blur);
+  -webkit-backdrop-filter: var(--liquid-glass-blur);
+}
