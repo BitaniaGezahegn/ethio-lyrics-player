@@ -88,11 +88,17 @@ export class AmbientParticles {
     this.renderMode = Boolean(active);
     if (this.renderMode) {
       this.stop();
+      this.numParticles = 78;
       this.resize();
+      this.particles = [];
+      for (let i = 0; i < this.numParticles; i++) {
+        this.particles.push(this.createParticle(true));
+      }
       this.stageActive = true;
       this.playing = true;
       this.drawParticles(false);
     } else {
+      this.numParticles = 22;
       this.syncState();
     }
   }
@@ -106,9 +112,16 @@ export class AmbientParticles {
 
   resize() {
     if (!this.canvas) return;
-    // Cap at 1x CSS pixels (no DPR scaling) to keep software rasterization cheap
-    this.width = this.canvas.width = this.canvas.offsetWidth || window.innerWidth;
-    this.height = this.canvas.height = this.canvas.offsetHeight || window.innerHeight;
+    const cssW = this.canvas.offsetWidth || window.innerWidth;
+    const cssH = this.canvas.offsetHeight || window.innerHeight;
+    const dpr = this.renderMode ? Math.min(3, window.devicePixelRatio || 1) : 1;
+    this.width = cssW;
+    this.height = cssH;
+    this.canvas.width = Math.max(1, Math.round(cssW * dpr));
+    this.canvas.height = Math.max(1, Math.round(cssH * dpr));
+    if (this.ctx) {
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
 
   clear() {
@@ -117,11 +130,14 @@ export class AmbientParticles {
   }
 
   createParticle(randomY = false) {
+    const isBokeh = this.renderMode && Math.random() < 0.18;
     return {
       x: Math.random() * (this.width || 1000),
       y: randomY ? Math.random() * (this.height || 800) : -10,
-      size: Math.random() * 1.8 + 1.2,
-      bucket: Math.random() < 0.5 ? 0 : 1, // 2 opacity buckets to batch fillStyle changes
+      size: this.renderMode
+        ? (isBokeh ? (Math.random() * 1.4 + 2.2) : (Math.random() * 1.3 + 0.9))
+        : (Math.random() * 1.8 + 1.2),
+      bucket: this.renderMode ? (isBokeh ? 2 : (Math.random() < 0.5 ? 0 : 1)) : (Math.random() < 0.5 ? 0 : 1),
       vy: Math.random() * 0.65 + 0.3,
       vx: (Math.random() - 0.5) * 0.35,
       sway: Math.random() * Math.PI * 2,
@@ -155,22 +171,48 @@ export class AmbientParticles {
     const h = this.height;
     ctx.clearRect(0, 0, w, h);
 
+    if (advance) {
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        p.sway += p.swaySpeed * stepScale;
+        p.y += p.vy * stepScale;
+        p.x += (p.vx + Math.sin(p.sway) * 0.35) * stepScale;
+        if (p.y > h + 15) {
+          p.y = -10;
+          p.x = ((p.x + w * 0.37) % w + w) % w;
+        }
+        if (p.x < -15) p.x = w + 10;
+        else if (p.x > w + 15) p.x = -10;
+      }
+    }
+
+    if (this.renderMode) {
+      const renderStyles = [
+        'rgba(255, 255, 255, 0.20)',
+        'rgba(255, 255, 255, 0.36)',
+        'rgba(255, 255, 255, 0.14)'
+      ];
+      for (let bucket = 0; bucket < 3; bucket++) {
+        ctx.fillStyle = renderStyles[bucket];
+        ctx.beginPath();
+        for (let i = 0; i < this.particles.length; i++) {
+          const p = this.particles[i];
+          if (p.bucket === bucket) {
+            const radius = bucket === 2 ? p.size * 1.45 : p.size * 0.68;
+            ctx.moveTo(p.x + radius, p.y);
+            ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          }
+        }
+        ctx.fill();
+      }
+      return;
+    }
+
     const styles = ['rgba(255, 255, 255, 0.16)', 'rgba(255, 255, 255, 0.30)'];
     for (let bucket = 0; bucket < 2; bucket++) {
       ctx.fillStyle = styles[bucket];
       for (let i = 0; i < this.particles.length; i++) {
         const p = this.particles[i];
-        if (advance && bucket === 0) {
-          p.sway += p.swaySpeed * stepScale;
-          p.y += p.vy * stepScale;
-          p.x += (p.vx + Math.sin(p.sway) * 0.35) * stepScale;
-          if (p.y > h + 15) {
-            p.y = -10;
-            p.x = ((p.x + w * 0.37) % w + w) % w;
-          }
-          if (p.x < -15) p.x = w + 10;
-          else if (p.x > w + 15) p.x = -10;
-        }
         if (p.bucket === bucket) {
           ctx.fillRect(p.x | 0, p.y | 0, p.size, p.size);
         }

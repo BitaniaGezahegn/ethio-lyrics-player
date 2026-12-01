@@ -553,8 +553,12 @@ async function run() {
 
   console.log('15. Testing Cloud Video Render mode CSS, script syntax & /api/render auth guard...');
   execFileSync(process.execPath, ['--check', path.join(ROOT, 'scripts/render-video.mjs')], { stdio: 'pipe' });
+  const renderScriptSrc = fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8');
+  assert.ok(renderScriptSrc.includes('afade=t=in') && renderScriptSrc.includes('afade=t=out'), 'render-video.mjs must apply smooth audio fade-in/out');
+  assert.ok(appJs.includes('lyricsPrefs') && appJs.includes('translate3d(0, ${(-this._renderScrollTop)'), 'app.js must sync lyricsPrefs and use subpixel translate3d scrolling in renderMode');
   assert.ok(css.includes('#app.render-mode.render-vertical .tiktok-watermark-overlay'), 'Missing vertical safe-zone watermark CSS');
   assert.ok(css.includes('#app.render-mode.render-vertical .stage-split'), 'Missing vertical safe-zone stage padding CSS');
+  assert.ok(css.includes('#app.render-mode .lyrics-container'), 'Missing render-mode overflow hidden CSS');
   assert.ok(fs.existsSync(path.join(ROOT, '.github/workflows/render-video.yml')), 'Missing GitHub Actions render workflow');
 
   const unauthPost = await renderPostHandler({

@@ -181,6 +181,14 @@ export async function onRequestPost(context) {
     fps,
     startSec,
     endSec,
+    lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
+      bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),
+      viewMode: body.lyricsPrefs.viewMode === 'sheet' ? 'sheet' : 'synced',
+      fontSize: ['compact', 'standard', 'large', 'xlarge'].includes(body.lyricsPrefs.fontSize)
+        ? body.lyricsPrefs.fontSize
+        : 'standard',
+      showTimestamps: Boolean(body.lyricsPrefs.showTimestamps)
+    } : null,
     createdAt: new Date().toISOString(),
     requestedBy: auth.user.email
   };

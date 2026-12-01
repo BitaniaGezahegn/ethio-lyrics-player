@@ -184,8 +184,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.3';
-    this.cacheVersion = 'v59';
+    this.appVersion = 'v3.1.5';
+    this.cacheVersion = 'v61';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -777,7 +777,6 @@ class LyricsApp {
     this.inputEntityNewArtist = document.getElementById('inputEntityNewArtist');
     this.inputEntityNewArtistEn = document.getElementById('inputEntityNewArtistEn');
     this.inputEntityYear = document.getElementById('inputEntityYear');
-    this.selectEntityGenre = document.getElementById('selectEntityGenre');
     this.editEntityError = document.getElementById('editEntityError');
     this.btnSaveEntityEdit = document.getElementById('btnSaveEntityEdit');
 
@@ -3635,7 +3634,11 @@ class LyricsApp {
         } else if (actionId === 'song-details') {
           this.openSongDetails(targetTrack);
         } else if (actionId === 'edit-song') {
-          this.openEditSongReviewModal(targetTrack);
+          if (isOfflineSaved && !isPublic) {
+            this.showTrackForm(targetTrack);
+          } else {
+            this.openEditSongReviewModal(targetTrack);
+          }
         } else if (actionId === 'delete-track') {
           if (isPublic && this.isAdmin && !isOfflineSaved) {
             const confirmed = await AppDialog.confirm({
@@ -3921,7 +3924,7 @@ class LyricsApp {
   }
 
   _bindLyricsManualBrowse() {
-    if (!this.lyricsViewport || !this.lyricsScrollWrap) return;
+    if (this.isRenderMode || !this.lyricsViewport || !this.lyricsScrollWrap) return;
 
     const enterManualBrowse = () => {
       if (!this.parsedLyrics || this.parsedLyrics.length === 0) return;
@@ -4206,8 +4209,8 @@ class LyricsApp {
       }
     });
 
-    if (this._manualScrollActive) {
-      this._updateBrowseCenterHighlight();
+    if (this.isRenderMode || this._manualScrollActive) {
+      if (this._manualScrollActive) this._updateBrowseCenterHighlight();
       return;
     }
 
@@ -4790,7 +4793,6 @@ class LyricsApp {
         }
       }
       if (this.inputEntityYear) this.inputEntityYear.value = entity.year || '';
-      if (this.selectEntityGenre) this.selectEntityGenre.value = entity.genre || '';
     }
 
     this.editEntityModal.classList.add('active');
@@ -4974,7 +4976,7 @@ class LyricsApp {
         }
 
         const year = this.inputEntityYear ? this.inputEntityYear.value.trim() : '';
-        const genre = this.selectEntityGenre ? this.selectEntityGenre.value.trim() : '';
+        const genre = entity.genre || '';
         const newAlbumId = makeAlbumId(targetArtistId, primaryName);
         const oldCover = entity.cover || 'brand/elm-default-cover.svg';
 
@@ -5128,12 +5130,17 @@ class LyricsApp {
             </div>
           </div>
         </div>
-        <button class="btn-track-icon btn-play-track" title="Play" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-        </button>
+        <div class="track-card-actions">
+          <button class="btn-pill btn-track-icon btn-play-track" data-play-track-id="${escapeHtml(song.id)}" title="Play" aria-label="Play" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+          </button>
+          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </button>
+        </div>
       `;
       const playHandler = () => {
-        if (isCurrent) {
+        if (this.currentTrack && this.currentTrack.id === song.id) {
           this.player.togglePlay();
         } else {
           this.setQueue(tracks, idx);
@@ -5144,6 +5151,18 @@ class LyricsApp {
       row.querySelector('.btn-play-track').addEventListener('click', (e) => {
         e.stopPropagation();
         playHandler();
+      });
+      const menuBtn = row.querySelector('.btn-track-menu');
+      if (menuBtn) {
+        menuBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openTrackMenu(song, menuBtn);
+        });
+      }
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openTrackMenu(song, null, e);
       });
       frag.appendChild(row);
     });
@@ -5189,9 +5208,6 @@ class LyricsApp {
       const isSongPlaying = isCurrent && this.player.isPlaying;
       const playIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
       const pauseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-      const downloadIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
-      const savedIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>';
-      const spinnerIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 
       const card = document.createElement('div');
       card.className = `theme-card-option ${isCurrent ? 'active' : ''}`;
@@ -5204,7 +5220,7 @@ class LyricsApp {
               ${safeTitle} - ${safeArtist}
             </div>
             <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${safeAlbum} (${safeYear}) • ${song.lrc ? 'Synced Lyrics' : 'No Lyrics'}
+              ${safeAlbum} (${safeYear}) • ${song.lrc ? 'Synced Lyrics' : 'No Lyrics'}${isOfflineReady ? ' • Saved Offline' : ''}
             </div>
           </div>
         </div>
@@ -5212,16 +5228,9 @@ class LyricsApp {
           <button class="btn-pill btn-track-icon btn-play-public ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}" title="${isSongPlaying ? 'Pause' : 'Play'}" aria-label="${isSongPlaying ? 'Pause' : 'Play'}" type="button">
             ${isSongPlaying ? pauseIconSvg : playIconSvg}
           </button>
-          <button class="btn-pill btn-track-icon btn-track-queue" title="Add to Queue" aria-label="Add to Queue" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="19" y1="15" x2="19" y2="21"/><line x1="16" y1="18" x2="22" y2="18"/></svg>
+          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           </button>
-          <button class="btn-pill btn-track-icon btn-track-info" title="Mezmur Details" aria-label="Mezmur Details" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          </button>
-          <button class="btn-pill btn-track-icon btn-download-offline ${isOfflineReady ? 'downloaded' : ''}" data-id="${safeId}" title="${isOfflineReady ? 'Saved Offline' : 'Download for Offline'}" aria-label="${isOfflineReady ? 'Saved Offline' : 'Download for Offline'}" type="button">
-            ${isOfflineReady ? savedIconSvg : downloadIconSvg}
-          </button>
-          ${this.isAdmin ? `<button class="btn-pill btn-track-icon btn-delete-public" style="color:#ff6b6b;" title="Delete from Public Archive" aria-label="Delete from Public Archive" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>` : ''}
         </div>
       `;
 
@@ -5229,22 +5238,6 @@ class LyricsApp {
         e.stopPropagation();
         this.openSongDetails(song);
       });
-
-      const queueBtn = card.querySelector('.btn-track-queue');
-      if (queueBtn) {
-        queueBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.addToQueue(song, false);
-        });
-      }
-
-      const infoBtn = card.querySelector('.btn-track-info');
-      if (infoBtn) {
-        infoBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openSongDetails(song);
-        });
-      }
 
       card.querySelector('.btn-play-public').addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -5257,78 +5250,19 @@ class LyricsApp {
         this.syncDynamicPlayButtons();
       });
 
+      const menuBtn = card.querySelector('.btn-track-menu');
+      if (menuBtn) {
+        menuBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openTrackMenu(song, menuBtn);
+        });
+      }
+
       card.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.openTrackMenu(song, null, e);
       });
-
-      const dlBtn = card.querySelector('.btn-download-offline');
-      dlBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (dlBtn.classList.contains('downloaded')) return;
-        dlBtn.classList.add('is-loading');
-        dlBtn.innerHTML = spinnerIconSvg;
-        dlBtn.title = 'Saving Offline...';
-        try {
-          await Storage.downloadTrackForOffline(song);
-          dlBtn.classList.remove('is-loading');
-          dlBtn.classList.add('downloaded');
-          dlBtn.innerHTML = savedIconSvg;
-          dlBtn.title = 'Saved Offline';
-          dlBtn.setAttribute('aria-label', 'Saved Offline');
-          this.tracks = await Storage.getAllTracks();
-          this._homeDirty = true;
-          this.showToast(`Saved "${song.title}" for offline playback.`);
-        } catch (err) {
-          dlBtn.classList.remove('is-loading');
-          dlBtn.innerHTML = downloadIconSvg;
-          dlBtn.title = 'Download Failed — Tap to retry';
-        }
-      });
-
-      if (this.isAdmin) {
-        const delBtn = card.querySelector('.btn-delete-public');
-        if (delBtn) {
-          delBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const confirmed = await AppDialog.confirm({
-              title: 'Delete From Global Catalog',
-              message: `Remove "${song.title}" from Global Cloud Catalog? This will permanently delete the song from Firestore and its audio file from Cloudflare R2.`,
-              confirmText: 'Delete Permanently',
-              danger: true
-            });
-            if (confirmed) {
-              delBtn.disabled = true;
-              delBtn.style.opacity = '0.5';
-              try {
-                await FirebaseService.deletePublicTrack(song);
-                await this.loadPublicCatalog();
-                this.renderPublicCatalog();
-                this._homeDirty = true;
-                this.showToast(`Deleted "${song.title}" and its Cloudflare R2 audio.`, 3500);
-
-                if (this.currentTrack && this.currentTrack.id === song.id) {
-                  const remaining = [...this.publicTracks, ...this.tracks];
-                  if (remaining.length > 0) {
-                    await this.loadTrack(remaining[0], false);
-                  } else {
-                    this.renderEmptyLibraryState();
-                  }
-                }
-              } catch (delErr) {
-                console.error('Delete public track error:', delErr);
-                AppDialog.alert({
-                  title: 'Delete Failed',
-                  message: delErr.message || 'Please check your connection and try again.'
-                });
-                delBtn.disabled = false;
-                delBtn.style.opacity = '1';
-              }
-            }
-          });
-        }
-      }
 
       card.addEventListener('click', () => {
         this.openSongDetails(song);
@@ -5402,17 +5336,8 @@ class LyricsApp {
           <button class="btn-pill btn-track-icon btn-play-custom ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}" title="${isSongPlaying ? 'Pause' : 'Play'}" aria-label="${isSongPlaying ? 'Pause' : 'Play'}" type="button">
             ${isSongPlaying ? pauseIconSvg : playIconSvg}
           </button>
-          <button class="btn-pill btn-track-icon btn-track-queue" title="Add to Queue" aria-label="Add to Queue" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="19" y1="15" x2="19" y2="21"/><line x1="16" y1="18" x2="22" y2="18"/></svg>
-          </button>
-          <button class="btn-pill btn-track-icon btn-track-info" title="Mezmur Details" aria-label="Mezmur Details" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          </button>
-          <button class="btn-pill btn-track-icon btn-edit-custom" title="Edit Metadata & Artwork" aria-label="Edit Mezmur" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-          </button>
-          <button class="btn-pill btn-track-icon btn-delete-custom" style="color:#ff6b6b;" title="Delete Mezmur" aria-label="Delete Mezmur" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           </button>
         </div>
       `;
@@ -5421,22 +5346,6 @@ class LyricsApp {
         e.stopPropagation();
         this.openSongDetails(song);
       });
-
-      const queueBtn = card.querySelector('.btn-track-queue');
-      if (queueBtn) {
-        queueBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.addToQueue(song, false);
-        });
-      }
-
-      const infoBtn = card.querySelector('.btn-track-info');
-      if (infoBtn) {
-        infoBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openSongDetails(song);
-        });
-      }
 
       card.querySelector('.btn-play-custom').addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -5449,20 +5358,18 @@ class LyricsApp {
         this.syncDynamicPlayButtons();
       });
 
+      const menuBtn = card.querySelector('.btn-track-menu');
+      if (menuBtn) {
+        menuBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openTrackMenu(song, menuBtn);
+        });
+      }
+
       card.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.openTrackMenu(song, null, e);
-      });
-
-      card.querySelector('.btn-edit-custom').addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.showTrackForm(song);
-      });
-
-      card.querySelector('.btn-delete-custom').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await this.deleteTrack(song.id);
       });
 
       card.addEventListener('click', () => {
@@ -10048,6 +9955,15 @@ class LyricsApp {
       loadTrackData: async (trackData) => {
         if (!trackData) return false;
         this._renderScrollTop = null;
+        if (trackData.lyricsPrefs && typeof trackData.lyricsPrefs === 'object') {
+          const lp = trackData.lyricsPrefs;
+          if (typeof lp.bulletEnabled === 'boolean') this.applyLyricsBulletSetting(lp.bulletEnabled, false);
+          if (lp.viewMode) this.setLyricsViewMode(lp.viewMode, false);
+          if (lp.fontSize) this.setLyricsFontSize(lp.fontSize, false);
+          if (typeof lp.showTimestamps === 'boolean') this.applyLyricsTimestampsSetting(lp.showTimestamps, false);
+        } else {
+          this.applyLyricsBulletSetting(false, false);
+        }
         await this.loadTrack(trackData, false);
         this.switchTab('lyrics');
         if (this.tiktokWatermark) this.tiktokWatermark.style.display = 'block';
@@ -10065,10 +9981,12 @@ class LyricsApp {
         const t = Math.max(0, Number(timeSec) || 0);
         if (this.player) this.player.currentTime = t;
 
-        // Synchronous lyric highlight without rAF async scroll
-        this._manualScrollActive = true;
+        // Synchronous lyric highlight without triggering manual-browse box
         this.syncLyrics(t, true, false);
-        this._manualScrollActive = false;
+        if (this.lyricsScrollWrap) {
+          // Force style recalculation so newly activated CSS transitions register before scrubbing
+          void this.lyricsScrollWrap.offsetWidth;
+        }
 
         if (this.lyricsViewport && this.lyricsScrollWrap) {
           const lines = this.lyricsScrollWrap.children;
@@ -10081,16 +9999,18 @@ class LyricsApp {
             top: lines[targetIdx] ? lines[targetIdx].offsetTop : 0,
             height: lines[targetIdx] ? (lines[targetIdx].offsetHeight || 48) : 48
           };
-          const maxScrollTop = Math.max(0, (this.lyricsViewport.scrollHeight || 0) - wrapHeight);
+          const totalHeight = this.lyricsScrollWrap.scrollHeight || this.lyricsViewport.scrollHeight || 0;
+          const maxScrollTop = Math.max(0, totalHeight - wrapHeight);
           const targetTop = Math.max(0, Math.min(maxScrollTop, pos.top - (wrapHeight / 2) + (pos.height / 2)));
 
           if (this._renderScrollTop === null) {
             this._renderScrollTop = targetTop;
           } else {
-            const alpha = 1 - Math.exp(-Math.max(1, deltaMs) / 140);
+            const alpha = 1 - Math.exp(-Math.max(1, deltaMs) / 165);
             this._renderScrollTop += (targetTop - this._renderScrollTop) * alpha;
           }
-          this.lyricsViewport.scrollTop = this._renderScrollTop;
+          this.lyricsViewport.scrollTop = 0;
+          this.lyricsScrollWrap.style.transform = `translate3d(0, ${(-this._renderScrollTop).toFixed(3)}px, 0)`;
         }
 
         if (this.ambientParticles && this.ambientParticles.stepDeterministic) {
@@ -10160,6 +10080,7 @@ class LyricsApp {
       this.videoStudioEndInput.value = this._formatTimelineSec(Math.min(dur, 45));
     }
     this._syncVideoStudioRangeVisibility();
+    CustomDropdown.syncAll();
   }
 
   switchAdminTab(tab) {
@@ -10242,9 +10163,15 @@ class LyricsApp {
         duration: totalDur,
         format: this.videoStudioFormat ? this.videoStudioFormat.value : '9x16',
         theme: this.videoStudioTheme ? this.videoStudioTheme.value : 'theme-artwork-ambient',
-        fps: Number(this.videoStudioFps ? this.videoStudioFps.value : 30) || 30,
+        fps: Number(this.videoStudioFps ? this.videoStudioFps.value : 60) || 60,
         startSec,
-        endSec
+        endSec,
+        lyricsPrefs: {
+          bulletEnabled: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : false,
+          viewMode: this.selectLyricsViewMode ? this.selectLyricsViewMode.value : 'synced',
+          fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard',
+          showTimestamps: this.appEl ? this.appEl.classList.contains('lyrics-show-timestamps') : false
+        }
       };
 
       const res = await fetch('/api/render', {

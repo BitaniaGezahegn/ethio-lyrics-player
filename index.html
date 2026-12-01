@@ -1474,14 +1474,14 @@
                   <div style="font-weight:600; font-size:0.86rem;">App Version</div>
                   <div style="font-size:0.75rem; color:var(--color-text-dim);">Release build version</div>
                 </div>
-                <span class="badge-status-active" id="appVersionBadge">v3.1.1</span>
+                <span class="badge-status-active" id="appVersionBadge">v3.1.4</span>
               </div>
 
               <div
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v57
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v60
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
@@ -1957,8 +1957,8 @@
                 <div class="video-studio-field">
                   <label for="videoStudioFps">Frame Rate</label>
                   <select id="videoStudioFps" class="form-input">
-                    <option value="30">30 FPS (Standard &amp; Fast)</option>
-                    <option value="60">60 FPS (Ultra Smooth)</option>
+                    <option value="60" selected>60 FPS (Ultra Smooth - Recommended)</option>
+                    <option value="30">30 FPS (Faster Cloud Render)</option>
                   </select>
                 </div>
 
@@ -2991,30 +2991,9 @@
                 <input type="text" id="inputEntityNewArtistEn" class="form-input" placeholder="English Name (Optional)">
               </div>
             </div>
-            <div class="edit-review-grid-2col" style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem;">
-              <div class="form-group" style="margin:0;">
-                <label for="inputEntityYear">Release Year</label>
-                <input type="text" id="inputEntityYear" class="form-input" placeholder="e.g. 2016 E.C. / 2024">
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label for="selectEntityGenre">Mezmur Category</label>
-                <select id="selectEntityGenre" class="form-input form-select">
-                  <option value="">Unspecified / Keep Existing</option>
-                  <option value="Misgana (Praise & Thanksgiving)">Misgana (Praise &amp; Thanksgiving)</option>
-                  <option value="Tselot & Limena (Prayer & Supplication)">Tselot &amp; Limena (Prayer &amp; Supplication)</option>
-                  <option value="Nisiha (Repentance & Mercy)">Nisiha (Repentance &amp; Mercy)</option>
-                  <option value="Be'alat (Feast & Holiday)">Be'alat (Feast &amp; Holiday)</option>
-                  <option value="Mariam (Kidist Dingil)">Mariam (Kidist Dingil)</option>
-                  <option value="Medhane Alem & Meskel">Medhane Alem &amp; Meskel</option>
-                  <option value="Qiddusan & Melaekt (Saints & Angels)">Qiddusan &amp; Melaekt (Saints &amp; Angels)</option>
-                  <option value="Werib & Mahlet (Liturgical Chant)">Werib &amp; Mahlet (Liturgical Chant)</option>
-                  <option value="Kidassie & Zema (Liturgy)">Kidassie &amp; Zema (Liturgy)</option>
-                  <option value="Wedding / Serg (የሠርግ)">Wedding / Serg (የሠርግ)</option>
-                  <option value="Sunday School / Kids (የሕጻናት)">Sunday School / Kids (የሕጻናት)</option>
-                  <option value="Instrumental / Begena">Instrumental / Begena</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
+            <div class="form-group" style="margin:0;">
+              <label for="inputEntityYear">Release Year</label>
+              <input type="text" id="inputEntityYear" class="form-input" placeholder="e.g. 2016 E.C. / 2024">
             </div>
           </div>
 

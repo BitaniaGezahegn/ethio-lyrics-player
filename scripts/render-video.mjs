@@ -72,10 +72,10 @@ function decodeFirestoreField(field) {
 }
 
 async function fetchTrackFromFirestore(trackId) {
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/tracks/${encodeURIComponent(trackId)}`;
+  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/public_tracks/${encodeURIComponent(trackId)}`;
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Firestore track lookup failed (${res.status}) for trackId=${trackId}`);
+    throw new Error(`Firestore public_tracks lookup failed (${res.status}) for trackId=${trackId}`);
   }
   const doc = await res.json();
   const fields = doc.fields || {};
@@ -186,6 +186,11 @@ async function renderFormat({
     page.on('pageerror', (err) => {
       console.error('[Browser pageerror]', err.message || err);
     });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        console.error('[Browser console error]', msg.text());
+      }
+    });
 
     const targetUrl = `${baseUrl}/index.html?renderMode=1&format=${encodeURIComponent(format)}&theme=${encodeURIComponent(theme)}&fps=${fps}`;
     await page.goto(targetUrl, { waitUntil: 'load', timeout: 60000 });
@@ -214,6 +219,13 @@ async function renderFormat({
     await page.evaluate(([t, dt]) => window.__RENDER_API__.seekFrame(t, dt), [startSec, deltaMs]);
     await page.waitForTimeout(100);
 
+    const fadeInSec = startSec > 0.5
+      ? Math.min(1.5, clipDurationSec * 0.15)
+      : Math.min(0.4, clipDurationSec * 0.05);
+    const fadeOutSec = Math.min(2.2, clipDurationSec * 0.2);
+    const fadeOutStart = Math.max(0, clipDurationSec - fadeOutSec);
+    const audioFilter = `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`;
+
     const ffmpegArgs = [
       '-y',
       '-f', 'image2pipe',
@@ -225,9 +237,11 @@ async function renderFormat({
       '-i', audioPath,
       '-map', '0:v:0',
       '-map', '1:a:0',
+      '-af', audioFilter,
       '-c:v', 'libx264',
       '-preset', 'medium',
       '-crf', '18',
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
       '-b:a', '192k',
@@ -238,6 +252,7 @@ async function renderFormat({
     ];
 
     const ffmpegProc = spawn('ffmpeg', ffmpegArgs, { stdio: ['pipe', 'inherit', 'pipe'] });
+    ffmpegProc.stdin.on('error', () => {});
     let ffmpegStderr = '';
     ffmpegProc.stderr.on('data', (chunk) => {
       ffmpegStderr += chunk.toString();
@@ -362,7 +377,8 @@ async function main() {
     audio: audioUrl,
     cover: localCoverUrl,
     lrc: jobSpec.lrc || '',
-    duration: probedDuration
+    duration: probedDuration,
+    lyricsPrefs: jobSpec.lyricsPrefs || null
   };
 
   try {
