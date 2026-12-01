@@ -176,6 +176,15 @@
           </div>
         </div>
 
+        <button id="btnTopBarVideoStudio" class="btn-pill btn-icon-only" style="display:none;"
+          title="Cloud Video Studio (Admin)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="14" height="12" rx="2" />
+            <path d="m16 10 6-3v10l-6-3Z" />
+          </svg>
+        </button>
+
         <button id="btnToggleFullscreen" class="btn-pill btn-icon-only" title="Toggle Fullscreen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -1223,14 +1232,24 @@
                     <div style="font-size:0.78rem; color:var(--color-text-dim);">Review community submissions and
                       publish tracks to R2</div>
                   </div>
-                  <button id="btnOpenAdminStudioFromSettings" class="btn-pill btn-admin-badge"
-                    style="font-size:0.82rem; padding:0.45rem 1rem;">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>
-                    <span>Admin Studio</span>
-                    <span id="settingsAdminPendingBadge" class="badge-counter" style="display:none;">0</span>
-                  </button>
+                  <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
+                    <button id="btnOpenVideoStudioFromSettings" class="btn-pill"
+                      style="font-size:0.82rem; padding:0.45rem 0.9rem; border-color:rgba(229,185,90,0.4); color:#fce7b2;">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="6" width="14" height="12" rx="2" />
+                        <path d="m16 10 6-3v10l-6-3Z" />
+                      </svg>
+                      <span>Video Studio</span>
+                    </button>
+                    <button id="btnOpenAdminStudioFromSettings" class="btn-pill btn-admin-badge"
+                      style="font-size:0.82rem; padding:0.45rem 1rem;">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      </svg>
+                      <span>Admin Studio</span>
+                      <span id="settingsAdminPendingBadge" class="badge-counter" style="display:none;">0</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1877,14 +1896,112 @@
           </div>
 
           <div class="library-tabs-nav">
-            <button id="adminTabSubmissions" class="library-tab active">
+            <button id="adminTabSubmissions" class="library-tab active" type="button">
               <span>Pending Submissions</span>
               <span id="adminSubmissionsBadge" class="badge-counter" style="display:none;">0</span>
+            </button>
+            <button id="adminTabVideoStudio" class="library-tab" type="button">
+              <span>Cloud Video Studio</span>
             </button>
           </div>
 
           <div id="adminSubmissionsSection">
             <div id="adminSubmissionsList" style="display:flex; flex-direction:column; gap:0.8rem;"></div>
+          </div>
+
+          <div id="adminVideoStudioSection" style="display:none;">
+            <div class="video-studio-panel">
+              <div class="video-studio-track-card">
+                <img id="videoStudioCover" class="video-studio-track-cover" src="brand/elm-default-cover.svg" alt="Cover"
+                  onerror="this.src='brand/elm-default-cover.svg'">
+                <div style="min-width:0; flex:1;">
+                  <div id="videoStudioTitle" style="font-weight:700; font-size:0.92rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    Select a Mezmur to export
+                  </div>
+                  <div id="videoStudioArtist" style="font-size:0.78rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    Play any track from the catalog first
+                  </div>
+                </div>
+                <span id="videoStudioDurationBadge" class="render-status-pill queued" style="display:none;">0:00</span>
+              </div>
+
+              <div class="video-studio-grid">
+                <div class="video-studio-field">
+                  <label for="videoStudioFormat">Target Format</label>
+                  <select id="videoStudioFormat" class="form-input">
+                    <option value="9x16">TikTok / Shorts (9:16 Vertical)</option>
+                    <option value="16x9">YouTube (16:9 Landscape)</option>
+                    <option value="both">Both (9:16 + 16:9)</option>
+                  </select>
+                </div>
+
+                <div class="video-studio-field">
+                  <label for="videoStudioTheme">Visual Theme</label>
+                  <select id="videoStudioTheme" class="form-input">
+                    <option value="theme-artwork-ambient">Dynamic Ambient</option>
+                    <option value="theme-ethio-classic">1999 Classic</option>
+                    <option value="theme-apple-kinetic">Kinetic Canvas</option>
+                    <option value="theme-cinema-horizon">Cinema Horizon</option>
+                    <option value="theme-karaoke-neon">Cyber Neon</option>
+                  </select>
+                </div>
+
+                <div class="video-studio-field">
+                  <label for="videoStudioRangeMode">Timeline Mode</label>
+                  <select id="videoStudioRangeMode" class="form-input">
+                    <option value="full">Full Mezmur Release</option>
+                    <option value="clip">Custom Short Clip (Start &amp; End)</option>
+                  </select>
+                </div>
+
+                <div class="video-studio-field">
+                  <label for="videoStudioFps">Frame Rate</label>
+                  <select id="videoStudioFps" class="form-input">
+                    <option value="30">30 FPS (Standard &amp; Fast)</option>
+                    <option value="60">60 FPS (Ultra Smooth)</option>
+                  </select>
+                </div>
+
+                <div class="video-studio-field" id="videoStudioStartField" style="display:none;">
+                  <label for="videoStudioStartInput">Start Time (mm:ss or sec)</label>
+                  <div class="video-studio-timeline-row">
+                    <input id="videoStudioStartInput" type="text" class="form-input" value="0:00" placeholder="0:00">
+                    <button id="btnVideoStudioSetStartNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
+                  </div>
+                </div>
+
+                <div class="video-studio-field" id="videoStudioEndField" style="display:none;">
+                  <label for="videoStudioEndInput">End Time (mm:ss or sec)</label>
+                  <div class="video-studio-timeline-row">
+                    <input id="videoStudioEndInput" type="text" class="form-input" value="0:45" placeholder="0:45">
+                    <button id="btnVideoStudioSetEndNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="video-studio-actions">
+                <span id="videoStudioStatusMsg" style="font-size:0.78rem; color:var(--color-text-dim);">
+                  Renders run in GitHub Actions (0% load on your PC).
+                </span>
+                <div style="display:flex; gap:0.5rem;">
+                  <button id="btnRefreshCloudRenders" type="button" class="btn-pill" style="font-size:0.8rem;">
+                    Refresh
+                  </button>
+                  <button id="btnStartCloudRender" type="button" class="btn-primary" style="font-size:0.82rem; padding:0.5rem 1.05rem;">
+                    Render in Cloud
+                  </button>
+                </div>
+              </div>
+
+              <div style="font-size:0.76rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--color-gold); margin-top:0.2rem;">
+                Recent Cloud Renders
+              </div>
+              <div id="videoStudioJobsList" class="render-jobs-list">
+                <div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.5rem 0;">
+                  No cloud render jobs loaded yet. Click Refresh to check status.
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

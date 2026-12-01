@@ -122,6 +122,20 @@ class LyricsApp {
     this.perfModeSetting = 'auto';
     this.isPerfLite = false;
     this._perfAutoInfo = { isLite: false, reason: '' };
+    this.isRenderMode = false;
+    this.renderParams = {};
+    try {
+      const rp = new URLSearchParams(window.location.search);
+      if (rp.get('renderMode') === '1') {
+        this.isRenderMode = true;
+        this.renderParams = {
+          trackId: rp.get('trackId') || '',
+          theme: rp.get('theme') || 'theme-artwork-ambient',
+          format: rp.get('format') || '9x16',
+          fps: Math.max(15, Math.min(60, Number(rp.get('fps')) || 30))
+        };
+      }
+    } catch (e) { }
 
     this.initDOMElements();
 
@@ -158,11 +172,18 @@ class LyricsApp {
     this.initServiceWorker();
     this.initLibrary();
     this.initDebugOverlay();
+    if (this.isRenderMode) {
+      this.initRenderMode();
+    }
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.1';
-    this.cacheVersion = 'v57';
+    this.appVersion = 'v3.1.2';
+    this.cacheVersion = 'v58';
+    if (this.isRenderMode) {
+      this.dismissSplashScreen();
+      return;
+    }
     // Safety fallback so splash never blocks offline or slow networks
     setTimeout(() => this.dismissSplashScreen(), 3500);
     const isNativeWebView = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -333,7 +354,9 @@ class LyricsApp {
     this.settingsUserName = document.getElementById('settingsUserName');
     this.settingsUserEmail = document.getElementById('settingsUserEmail');
     this.settingsAdminRow = document.getElementById('settingsAdminRow');
+    this.btnOpenVideoStudioFromSettings = document.getElementById('btnOpenVideoStudioFromSettings');
     this.btnOpenAdminStudioFromSettings = document.getElementById('btnOpenAdminStudioFromSettings');
+    this.btnTopBarVideoStudio = document.getElementById('btnTopBarVideoStudio');
     this.settingsAdminPendingBadge = document.getElementById('settingsAdminPendingBadge');
     this.btnOpenLrcEditorFromSettings = document.getElementById('btnOpenLrcEditorFromSettings');
     this.btnManualSyncNow = document.getElementById('btnManualSyncNow');
@@ -803,9 +826,31 @@ class LyricsApp {
     // Admin Modal Elements
     this.adminModal = document.getElementById('adminModal');
     this.adminTabSubmissions = document.getElementById('adminTabSubmissions');
+    this.adminTabVideoStudio = document.getElementById('adminTabVideoStudio');
     this.adminSubmissionsSection = document.getElementById('adminSubmissionsSection');
+    this.adminVideoStudioSection = document.getElementById('adminVideoStudioSection');
     this.adminSubmissionsList = document.getElementById('adminSubmissionsList');
     this.adminSubmissionsBadge = document.getElementById('adminSubmissionsBadge');
+
+    // Cloud Video Studio Elements
+    this.videoStudioCover = document.getElementById('videoStudioCover');
+    this.videoStudioTitle = document.getElementById('videoStudioTitle');
+    this.videoStudioArtist = document.getElementById('videoStudioArtist');
+    this.videoStudioDurationBadge = document.getElementById('videoStudioDurationBadge');
+    this.videoStudioFormat = document.getElementById('videoStudioFormat');
+    this.videoStudioTheme = document.getElementById('videoStudioTheme');
+    this.videoStudioRangeMode = document.getElementById('videoStudioRangeMode');
+    this.videoStudioFps = document.getElementById('videoStudioFps');
+    this.videoStudioStartField = document.getElementById('videoStudioStartField');
+    this.videoStudioEndField = document.getElementById('videoStudioEndField');
+    this.videoStudioStartInput = document.getElementById('videoStudioStartInput');
+    this.videoStudioEndInput = document.getElementById('videoStudioEndInput');
+    this.btnVideoStudioSetStartNow = document.getElementById('btnVideoStudioSetStartNow');
+    this.btnVideoStudioSetEndNow = document.getElementById('btnVideoStudioSetEndNow');
+    this.videoStudioStatusMsg = document.getElementById('videoStudioStatusMsg');
+    this.btnRefreshCloudRenders = document.getElementById('btnRefreshCloudRenders');
+    this.btnStartCloudRender = document.getElementById('btnStartCloudRender');
+    this.videoStudioJobsList = document.getElementById('videoStudioJobsList');
 
     // Mezmur Details Modal Elements
     this.songDetailsModal = document.getElementById('songDetailsModal');
@@ -920,6 +965,9 @@ class LyricsApp {
       if (this.settingsAdminRow) {
         this.settingsAdminRow.style.display = isAdmin ? 'flex' : 'none';
       }
+      if (this.btnTopBarVideoStudio) {
+        this.btnTopBarVideoStudio.style.display = isAdmin ? 'inline-flex' : 'none';
+      }
       this.initCloudSync(user.uid);
       this.myParticipant = Storage.getParticipant(user);
       if (this.currentParticipantNameLabel) {
@@ -931,6 +979,7 @@ class LyricsApp {
       if (this.settingsAuthSignedOut) this.settingsAuthSignedOut.style.display = 'flex';
       if (this.settingsAuthSignedIn) this.settingsAuthSignedIn.style.display = 'none';
       if (this.settingsAdminRow) this.settingsAdminRow.style.display = 'none';
+      if (this.btnTopBarVideoStudio) this.btnTopBarVideoStudio.style.display = 'none';
       if (this.userSyncUnsubscribe) {
         this.userSyncUnsubscribe();
         this.userSyncUnsubscribe = null;
@@ -1144,6 +1193,7 @@ class LyricsApp {
       if (this.settingsAuthSignedOut) this.settingsAuthSignedOut.style.display = 'flex';
       if (this.settingsAuthSignedIn) this.settingsAuthSignedIn.style.display = 'none';
       if (this.settingsAdminRow) this.settingsAdminRow.style.display = 'none';
+      if (this.btnTopBarVideoStudio) this.btnTopBarVideoStudio.style.display = 'none';
     }
 
     this.initThemeSystem();
@@ -1187,9 +1237,10 @@ class LyricsApp {
     }
   }
 
-  openAdminModal() {
+  openAdminModal(defaultTab = 'submissions') {
     if (this.adminModal) {
       this.adminModal.classList.add('active');
+      this.switchAdminTab(defaultTab);
       this.loadAdminSubmissions();
     }
   }
@@ -1299,8 +1350,47 @@ class LyricsApp {
     }
     if (this.btnOpenAdminStudioFromSettings) {
       this.btnOpenAdminStudioFromSettings.addEventListener('click', () => {
-        this.openAdminModal();
+        this.openAdminModal('submissions');
       });
+    }
+    if (this.btnOpenVideoStudioFromSettings) {
+      this.btnOpenVideoStudioFromSettings.addEventListener('click', () => {
+        this.openVideoStudioModal();
+      });
+    }
+    if (this.btnTopBarVideoStudio) {
+      this.btnTopBarVideoStudio.addEventListener('click', () => {
+        this.openVideoStudioModal();
+      });
+    }
+    if (this.adminTabSubmissions) {
+      this.adminTabSubmissions.addEventListener('click', () => this.switchAdminTab('submissions'));
+    }
+    if (this.adminTabVideoStudio) {
+      this.adminTabVideoStudio.addEventListener('click', () => this.switchAdminTab('video'));
+    }
+    if (this.videoStudioRangeMode) {
+      this.videoStudioRangeMode.addEventListener('change', () => this._syncVideoStudioRangeVisibility());
+    }
+    if (this.btnVideoStudioSetStartNow) {
+      this.btnVideoStudioSetStartNow.addEventListener('click', () => {
+        if (this.videoStudioStartInput && this.player) {
+          this.videoStudioStartInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+        }
+      });
+    }
+    if (this.btnVideoStudioSetEndNow) {
+      this.btnVideoStudioSetEndNow.addEventListener('click', () => {
+        if (this.videoStudioEndInput && this.player) {
+          this.videoStudioEndInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+        }
+      });
+    }
+    if (this.btnStartCloudRender) {
+      this.btnStartCloudRender.addEventListener('click', () => this.triggerCloudRender());
+    }
+    if (this.btnRefreshCloudRenders) {
+      this.btnRefreshCloudRenders.addEventListener('click', () => this.refreshVideoStudioJobs());
     }
     if (this.btnOpenLrcEditorFromSettings) {
       this.btnOpenLrcEditorFromSettings.addEventListener('click', () => {
@@ -6887,7 +6977,9 @@ class LyricsApp {
 
   applyPerformanceMode() {
     let resolvedLite = false;
-    if (this.perfModeSetting === 'lite') {
+    if (this.isRenderMode) {
+      resolvedLite = false;
+    } else if (this.perfModeSetting === 'lite') {
       resolvedLite = true;
     } else if (this.perfModeSetting === 'high') {
       resolvedLite = false;
@@ -9909,6 +10001,401 @@ class LyricsApp {
   // Backwards compatibility alias
   copyRoomInviteLink(buttonEl, labelEl) {
     return this.shareRoomInvite(buttonEl, labelEl);
+  }
+
+  // --------------------------------------------------------------------------
+  // Deterministic Render Mode (?renderMode=1) & Admin Cloud Video Studio
+  // --------------------------------------------------------------------------
+  initRenderMode() {
+    if (!this.appEl) return;
+    const format = (this.renderParams && this.renderParams.format) || '9x16';
+    const theme = (this.renderParams && this.renderParams.theme) || 'theme-artwork-ambient';
+
+    this.appEl.classList.add('render-mode', 'is-fullscreen', 'creator-recording-mode', 'is-playing');
+    this.appEl.classList.toggle('render-vertical', format === '9x16');
+    this.appEl.classList.toggle('render-landscape', format !== '9x16');
+    document.body.classList.add('is-fullscreen');
+
+    if (this.themeManager) {
+      this.themeManager.applyTheme(theme);
+    }
+    this.applyPerformanceMode();
+    this.switchTab('lyrics');
+
+    if (this.tiktokWatermark) {
+      this.tiktokWatermark.style.display = 'block';
+    }
+    if (this.vinylDisc) {
+      this.vinylDisc.classList.remove('paused');
+      this.vinylDisc.classList.add('spinning');
+    }
+    if (this.ambientParticles && this.ambientParticles.setRenderMode) {
+      this.ambientParticles.setRenderMode(true);
+    }
+
+    this._renderScrollTop = null;
+    window.__RENDER_API__ = {
+      loadTrackData: async (trackData) => {
+        if (!trackData) return false;
+        this._renderScrollTop = null;
+        await this.loadTrack(trackData, false);
+        this.switchTab('lyrics');
+        if (this.tiktokWatermark) this.tiktokWatermark.style.display = 'block';
+        if (this.vinylDisc) {
+          this.vinylDisc.classList.remove('paused');
+          this.vinylDisc.classList.add('spinning');
+        }
+        try {
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        } catch (e) { }
+        this._measureLyricPositions();
+        return true;
+      },
+      seekFrame: (timeSec, deltaMs = 33.33) => {
+        const t = Math.max(0, Number(timeSec) || 0);
+        if (this.player) this.player.currentTime = t;
+
+        // Synchronous lyric highlight without rAF async scroll
+        this._manualScrollActive = true;
+        this.syncLyrics(t, true, false);
+        this._manualScrollActive = false;
+
+        if (this.lyricsViewport && this.lyricsScrollWrap) {
+          const lines = this.lyricsScrollWrap.children;
+          if (!this._lyricPositions || this._lyricPositions.length !== lines.length) {
+            this._measureLyricPositions();
+          }
+          const wrapHeight = this.lyricsViewport.clientHeight || 420;
+          const targetIdx = this.activeLyricIndex >= 0 ? this.activeLyricIndex : 0;
+          const pos = (this._lyricPositions && this._lyricPositions[targetIdx]) || {
+            top: lines[targetIdx] ? lines[targetIdx].offsetTop : 0,
+            height: lines[targetIdx] ? (lines[targetIdx].offsetHeight || 48) : 48
+          };
+          const maxScrollTop = Math.max(0, (this.lyricsViewport.scrollHeight || 0) - wrapHeight);
+          const targetTop = Math.max(0, Math.min(maxScrollTop, pos.top - (wrapHeight / 2) + (pos.height / 2)));
+
+          if (this._renderScrollTop === null) {
+            this._renderScrollTop = targetTop;
+          } else {
+            const alpha = 1 - Math.exp(-Math.max(1, deltaMs) / 140);
+            this._renderScrollTop += (targetTop - this._renderScrollTop) * alpha;
+          }
+          this.lyricsViewport.scrollTop = this._renderScrollTop;
+        }
+
+        if (this.ambientParticles && this.ambientParticles.stepDeterministic) {
+          this.ambientParticles.stepDeterministic(deltaMs);
+        }
+
+        try {
+          const anims = document.getAnimations();
+          for (const anim of anims) {
+            if (anim.playState === 'running') anim.pause();
+            if (typeof CSSAnimation !== 'undefined' && anim instanceof CSSAnimation) {
+              anim.currentTime = t * 1000;
+            } else {
+              anim.currentTime = (Number(anim.currentTime) || 0) + deltaMs;
+            }
+          }
+        } catch (e) { }
+      }
+    };
+  }
+
+  _parseTimelineSec(val) {
+    const raw = String(val || '').trim();
+    if (!raw) return 0;
+    if (/^\d+(\.\d+)?$/.test(raw)) return Math.max(0, Number(raw));
+    const parts = raw.split(':').map(Number);
+    if (parts.some((n) => !isFinite(n) || n < 0)) return NaN;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return NaN;
+  }
+
+  _formatTimelineSec(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+  }
+
+  _syncVideoStudioRangeVisibility() {
+    const isClip = this.videoStudioRangeMode && this.videoStudioRangeMode.value === 'clip';
+    if (this.videoStudioStartField) this.videoStudioStartField.style.display = isClip ? 'flex' : 'none';
+    if (this.videoStudioEndField) this.videoStudioEndField.style.display = isClip ? 'flex' : 'none';
+  }
+
+  _populateVideoStudioTrack() {
+    const track = this.currentTrack;
+    if (!track) {
+      if (this.videoStudioTitle) this.videoStudioTitle.textContent = 'No Mezmur selected';
+      if (this.videoStudioArtist) this.videoStudioArtist.textContent = 'Play any R2 catalog track first';
+      if (this.videoStudioCover) this.videoStudioCover.src = 'brand/elm-default-cover.svg';
+      if (this.videoStudioDurationBadge) this.videoStudioDurationBadge.style.display = 'none';
+      return;
+    }
+    const dur = Math.round(this.getTrackDuration(track) || 0);
+    if (this.videoStudioTitle) this.videoStudioTitle.textContent = track.title || 'Untitled Mezmur';
+    if (this.videoStudioArtist) this.videoStudioArtist.textContent = track.artist || 'Unknown Zemari';
+    if (this.videoStudioCover) this.videoStudioCover.src = sanitizeUrl(track.cover);
+    if (this.videoStudioDurationBadge) {
+      this.videoStudioDurationBadge.textContent = dur > 0 ? this._formatTimelineSec(dur) : '--:--';
+      this.videoStudioDurationBadge.style.display = 'inline-block';
+    }
+    if (this.videoStudioTheme && this.themeManager && this.themeManager.currentTheme) {
+      this.videoStudioTheme.value = this.themeManager.currentTheme;
+    }
+    if (this.videoStudioEndInput && dur > 0 && (!this.videoStudioEndInput.value || this.videoStudioEndInput.value === '0:45')) {
+      this.videoStudioEndInput.value = this._formatTimelineSec(Math.min(dur, 45));
+    }
+    this._syncVideoStudioRangeVisibility();
+  }
+
+  switchAdminTab(tab) {
+    const isVideo = tab === 'video';
+    if (this.adminTabSubmissions) this.adminTabSubmissions.classList.toggle('active', !isVideo);
+    if (this.adminTabVideoStudio) this.adminTabVideoStudio.classList.toggle('active', isVideo);
+    if (this.adminSubmissionsSection) this.adminSubmissionsSection.style.display = isVideo ? 'none' : 'block';
+    if (this.adminVideoStudioSection) this.adminVideoStudioSection.style.display = isVideo ? 'block' : 'none';
+    if (isVideo) {
+      this._populateVideoStudioTrack();
+      this.refreshVideoStudioJobs();
+    }
+  }
+
+  openVideoStudioModal() {
+    if (!this.isAdmin) {
+      this.showToast('Cloud Video Studio is available to Admin only.');
+      return;
+    }
+    this.openAdminModal('video');
+  }
+
+  async _getAdminBearerToken() {
+    const user = FirebaseService.getCurrentUser();
+    if (!user) throw new Error('Please sign in with Google first.');
+    return user.getIdToken();
+  }
+
+  async triggerCloudRender() {
+    if (!this.isAdmin) return;
+    const track = this.currentTrack;
+    if (!track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    const audioUrl = track.audio || track.audioUrl || '';
+    if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) {
+      AppDialog.alert({
+        title: 'Cloud R2 Audio Required',
+        message: 'Cloud Video Studio requires a track hosted on R2 (public HTTPS audio URL). Publish or select a catalog track first.'
+      });
+      return;
+    }
+
+    const totalDur = Math.max(1, Math.round(this.getTrackDuration(track) || 180));
+    const rangeMode = this.videoStudioRangeMode ? this.videoStudioRangeMode.value : 'full';
+    let startSec = 0;
+    let endSec = totalDur;
+
+    if (rangeMode === 'clip') {
+      startSec = this._parseTimelineSec(this.videoStudioStartInput ? this.videoStudioStartInput.value : '0');
+      endSec = this._parseTimelineSec(this.videoStudioEndInput ? this.videoStudioEndInput.value : String(totalDur));
+      if (!isFinite(startSec) || !isFinite(endSec) || endSec <= startSec) {
+        this.showToast('End time must be greater than Start time.');
+        return;
+      }
+      endSec = Math.min(totalDur, endSec);
+    }
+
+    if (this.btnStartCloudRender) {
+      this.btnStartCloudRender.disabled = true;
+      this.btnStartCloudRender.textContent = 'Dispatching...';
+    }
+    if (this.videoStudioStatusMsg) {
+      this.videoStudioStatusMsg.textContent = 'Sending render job to GitHub Actions...';
+    }
+
+    try {
+      const token = await this._getAdminBearerToken();
+      const payload = {
+        trackId: track.id || '',
+        title: track.title || 'Untitled Mezmur',
+        artist: track.artist || '',
+        artistEn: track.artistEn || '',
+        album: track.album || '',
+        year: track.year || '',
+        audioUrl,
+        coverUrl: track.cover || '',
+        lrc: track.lrc || '',
+        duration: totalDur,
+        format: this.videoStudioFormat ? this.videoStudioFormat.value : '9x16',
+        theme: this.videoStudioTheme ? this.videoStudioTheme.value : 'theme-artwork-ambient',
+        fps: Number(this.videoStudioFps ? this.videoStudioFps.value : 30) || 30,
+        startSec,
+        endSec
+      };
+
+      const res = await fetch('/api/render', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Render dispatch failed (${res.status})`);
+      }
+
+      if (this.videoStudioStatusMsg) {
+        this.videoStudioStatusMsg.textContent = `Queued job ${data.jobId || ''}! Rendering in the cloud...`;
+      }
+      this.showToast('Cloud video render queued! Check status below in ~2–5 mins.', 3800);
+      setTimeout(() => this.refreshVideoStudioJobs(), 2500);
+    } catch (err) {
+      if (this.videoStudioStatusMsg) {
+        this.videoStudioStatusMsg.textContent = err.message || 'Failed to dispatch render.';
+      }
+      this.showToast(err.message || 'Render trigger failed.', 3500);
+    } finally {
+      if (this.btnStartCloudRender) {
+        this.btnStartCloudRender.disabled = false;
+        this.btnStartCloudRender.textContent = 'Render in Cloud';
+      }
+    }
+  }
+
+  async refreshVideoStudioJobs() {
+    if (!this.isAdmin || !this.videoStudioJobsList) return;
+    try {
+      const token = await this._getAdminBearerToken();
+      const res = await fetch('/api/render?action=status', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Status check failed (${res.status})`);
+      }
+
+      const runs = Array.isArray(data.runs) ? data.runs : [];
+      const r2Files = Array.isArray(data.r2Files) ? data.r2Files : [];
+
+      if (runs.length === 0 && r2Files.length === 0) {
+        this.videoStudioJobsList.innerHTML = '<div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.5rem 0;">No cloud renders yet.</div>';
+        return;
+      }
+
+      this.videoStudioJobsList.innerHTML = '';
+
+      // Render ready MP4 files from R2 first (direct 1-click MP4 download + delete)
+      r2Files.forEach((file) => {
+        const card = document.createElement('div');
+        card.className = 'render-job-card';
+        const mb = file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : '';
+        card.innerHTML = `
+          <div class="render-job-meta">
+            <div class="render-job-title">${escapeHtml(file.name || file.key)}</div>
+            <div class="render-job-sub">R2 Ready MP4 ${mb ? `• ${mb}` : ''}</div>
+          </div>
+          <div class="render-job-controls">
+            <span class="render-status-pill completed">Ready</span>
+            <a class="btn-pill" style="font-size:0.75rem; padding:0.35rem 0.7rem; text-decoration:none;" href="${escapeHtml(file.url)}" download>Download MP4</a>
+            <button type="button" class="btn-pill btn-delete-r2-render" data-key="${escapeHtml(file.key)}" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#fca5a5;">Delete</button>
+          </div>
+        `;
+        const delBtn = card.querySelector('.btn-delete-r2-render');
+        if (delBtn) {
+          delBtn.addEventListener('click', () => this.deleteRenderedVideo(file.key));
+        }
+        this.videoStudioJobsList.appendChild(card);
+      });
+
+      // Render GitHub Actions workflow runs
+      runs.forEach((run) => {
+        const card = document.createElement('div');
+        card.className = 'render-job-card';
+        const state = run.status === 'completed'
+          ? (run.conclusion === 'success' ? 'completed' : 'failed')
+          : (run.status || 'queued');
+        const created = run.createdAt ? new Date(run.createdAt).toLocaleString() : '';
+        const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
+
+        const controlsHtml = artifacts.length > 0
+          ? artifacts.map((art) => `<button type="button" class="btn-pill btn-download-artifact" data-artifact-id="${escapeHtml(String(art.id))}" data-artifact-name="${escapeHtml(art.name || 'render')}.zip" style="font-size:0.75rem; padding:0.35rem 0.7rem;">Download ZIP</button>`).join('')
+          : '';
+
+        card.innerHTML = `
+          <div class="render-job-meta">
+            <div class="render-job-title">${escapeHtml(run.displayTitle || `Run #${run.runNumber || run.id}`)}</div>
+            <div class="render-job-sub">${escapeHtml(created)}</div>
+          </div>
+          <div class="render-job-controls">
+            <span class="render-status-pill ${escapeHtml(state)}">${escapeHtml(state.replace('_', ' '))}</span>
+            ${controlsHtml}
+          </div>
+        `;
+        card.querySelectorAll('.btn-download-artifact').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.downloadRenderArtifact(btn.getAttribute('data-artifact-id'), btn.getAttribute('data-artifact-name'));
+          });
+        });
+        this.videoStudioJobsList.appendChild(card);
+      });
+
+      const hasPending = runs.some((r) => r.status !== 'completed');
+      if (this._renderPollTimer) clearTimeout(this._renderPollTimer);
+      if (hasPending && this.adminModal && this.adminModal.classList.contains('active')) {
+        this._renderPollTimer = setTimeout(() => this.refreshVideoStudioJobs(), 12000);
+      }
+    } catch (err) {
+      this.videoStudioJobsList.innerHTML = `<div style="font-size:0.8rem; color:#fca5a5; padding:0.5rem 0;">${escapeHtml(err.message || 'Unable to load cloud render jobs.')}</div>`;
+    }
+  }
+
+  async downloadRenderArtifact(artifactId, filename = 'mezmur-render.zip') {
+    if (!artifactId) return;
+    try {
+      this.showToast('Preparing artifact download...');
+      const token = await this._getAdminBearerToken();
+      const res = await fetch(`/api/render?action=download&artifactId=${encodeURIComponent(artifactId)}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    } catch (err) {
+      this.showToast(err.message || 'Artifact download failed.', 3500);
+    }
+  }
+
+  async deleteRenderedVideo(key) {
+    if (!key) return;
+    try {
+      const token = await this._getAdminBearerToken();
+      const res = await fetch(`/api/render?key=${encodeURIComponent(key)}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      this.showToast('Rendered video deleted from R2.');
+      this.refreshVideoStudioJobs();
+    } catch (err) {
+      this.showToast(err.message || 'Failed to delete video.', 3200);
+    }
   }
 }
 

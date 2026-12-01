@@ -1,0 +1,117 @@
+name: Cloud Mezmur Video Renderer
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Unique render job ID
+        required: false
+        default: ''
+      job_url:
+        description: Public R2 job spec JSON URL
+        required: false
+        default: ''
+      track_id:
+        description: Firestore track ID (optional if job_url is provided)
+        required: false
+        default: ''
+      format:
+        description: Video aspect ratio (9x16, 16x9, or both)
+        required: true
+        default: '9x16'
+        type: choice
+        options:
+          - 9x16
+          - 16x9
+          - both
+      theme:
+        description: Visual theme class
+        required: true
+        default: 'theme-artwork-ambient'
+        type: choice
+        options:
+          - theme-artwork-ambient
+          - theme-ethio-classic
+          - theme-apple-kinetic
+          - theme-cinema-horizon
+          - theme-karaoke-neon
+      fps:
+        description: Frame rate (30 or 60)
+        required: true
+        default: '30'
+        type: choice
+        options:
+          - '30'
+          - '60'
+      start_sec:
+        description: Start time in seconds
+        required: false
+        default: '0'
+      end_sec:
+        description: End time in seconds (blank for full track)
+        required: false
+        default: ''
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg & Ethiopic Fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+
+      - name: Install Playwright & Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Render Mezmur Video(s)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          JOB_URL: ${{ github.event.inputs.job_url }}
+          TRACK_ID: ${{ github.event.inputs.track_id }}
+          FORMAT: ${{ github.event.inputs.format }}
+          THEME: ${{ github.event.inputs.theme }}
+          FPS: ${{ github.event.inputs.fps }}
+          START_SEC: ${{ github.event.inputs.start_sec }}
+          END_SEC: ${{ github.event.inputs.end_sec }}
+        run: |
+          node scripts/render-video.mjs --out-dir ./render-output
+
+      - name: Upload MP4 to Cloudflare R2 (Direct In-App Download)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$R2_ACCOUNT_ID" ]; then
+            echo "R2 S3 secrets not configured; skipping direct R2 upload (artifact ZIP still available)."
+            exit 0
+          fi
+          BUCKET="${R2_BUCKET_NAME:-ethio-lyrics-media}"
+          for file in ./render-output/*.mp4; do
+            [ -e "$file" ] || continue
+            base=$(basename "$file")
+            aws s3 cp "$file" "s3://${BUCKET}/renders/${base}" \
+              --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+              --content-type "video/mp4"
+          done
+
+      - name: Upload Rendered Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mezmur-video-${{ github.run_number }}
+          path: ./render-output/*.mp4
+          retention-days: 7

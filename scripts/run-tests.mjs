@@ -13,6 +13,11 @@ import { searchCatalog } from '../js/utils/search.js';
 import { PaletteExtractor } from '../js/palette.js';
 import { EQ_PRESETS } from '../js/utils/audio-eq.js';
 import { onRequestPost as uploadPostHandler, onRequestDelete as uploadDeleteHandler } from '../functions/api/upload.js';
+import {
+  onRequestPost as renderPostHandler,
+  onRequestGet as renderGetHandler,
+  onRequestDelete as renderDeleteHandler
+} from '../functions/api/render.js';
 
 const ROOT = process.cwd();
 
@@ -544,6 +549,31 @@ async function run() {
   assert.equal(mezmurRecs.length, 3);
   const related = RecommendationEngine.getBecauseYouListenedShelf(mezmurPool, { currentTrack: normMezmur });
   assert.ok(related && related.tracks[0].id === 'm3');
+  console.log('   OK');
+
+  console.log('15. Testing Cloud Video Render mode CSS, script syntax & /api/render auth guard...');
+  execFileSync(process.execPath, ['--check', path.join(ROOT, 'scripts/render-video.mjs')], { stdio: 'pipe' });
+  assert.ok(css.includes('#app.render-mode.render-vertical .tiktok-watermark-overlay'), 'Missing vertical safe-zone watermark CSS');
+  assert.ok(css.includes('#app.render-mode.render-vertical .stage-split'), 'Missing vertical safe-zone stage padding CSS');
+  assert.ok(fs.existsSync(path.join(ROOT, '.github/workflows/render-video.yml')), 'Missing GitHub Actions render workflow');
+
+  const unauthPost = await renderPostHandler({
+    request: new Request('https://example.com/api/render', { method: 'POST', body: '{}' }),
+    env: { GITHUB_PAT: 'test' }
+  });
+  assert.equal(unauthPost.status, 401);
+
+  const unauthGet = await renderGetHandler({
+    request: new Request('https://example.com/api/render?action=status', { method: 'GET' }),
+    env: { GITHUB_PAT: 'test' }
+  });
+  assert.equal(unauthGet.status, 401);
+
+  const unauthDel = await renderDeleteHandler({
+    request: new Request('https://example.com/api/render?key=renders/test.mp4', { method: 'DELETE' }),
+    env: {}
+  });
+  assert.equal(unauthDel.status, 401);
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

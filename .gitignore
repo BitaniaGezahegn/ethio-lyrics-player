@@ -18,3 +18,8 @@ yarn-debug.log*
 # Node modules (if any tooling added later)
 node_modules/
 .npm/
+
+# Local video render outputs & env secrets
+render-output/
+.env
+.env.*

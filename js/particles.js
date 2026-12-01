@@ -13,6 +13,7 @@ export class AmbientParticles {
     this.particles = [];
     this.numParticles = 22;
     this.isRunning = false;
+    this.renderMode = false;
     this.enabled = true;
     this.stageActive = false;
     this.playing = false;
@@ -66,6 +67,10 @@ export class AmbientParticles {
 
   syncState() {
     if (!this.canvas) return;
+    if (this.renderMode) {
+      this.stop();
+      return;
+    }
     if (!this.enabled || document.hidden || !this.stageActive) {
       this.stop();
       this.clear();
@@ -77,6 +82,26 @@ export class AmbientParticles {
       this.stop();
       this.renderStaticFrame();
     }
+  }
+
+  setRenderMode(active) {
+    this.renderMode = Boolean(active);
+    if (this.renderMode) {
+      this.stop();
+      this.resize();
+      this.stageActive = true;
+      this.playing = true;
+      this.drawParticles(false);
+    } else {
+      this.syncState();
+    }
+  }
+
+  stepDeterministic(deltaMs = 33.33) {
+    if (!this.ctx || !this.canvas || !this.enabled) return;
+    if (!this.width || !this.height) this.resize();
+    const scale = Math.max(0.05, Number(deltaMs) / 42);
+    this.drawParticles(true, scale);
   }
 
   resize() {
@@ -124,7 +149,7 @@ export class AmbientParticles {
     this.drawParticles(false);
   }
 
-  drawParticles(advance) {
+  drawParticles(advance, stepScale = 1) {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -136,12 +161,12 @@ export class AmbientParticles {
       for (let i = 0; i < this.particles.length; i++) {
         const p = this.particles[i];
         if (advance && bucket === 0) {
-          p.sway += p.swaySpeed;
-          p.y += p.vy;
-          p.x += p.vx + Math.sin(p.sway) * 0.35;
+          p.sway += p.swaySpeed * stepScale;
+          p.y += p.vy * stepScale;
+          p.x += (p.vx + Math.sin(p.sway) * 0.35) * stepScale;
           if (p.y > h + 15) {
             p.y = -10;
-            p.x = Math.random() * w;
+            p.x = ((p.x + w * 0.37) % w + w) % w;
           }
           if (p.x < -15) p.x = w + 10;
           else if (p.x > w + 15) p.x = -10;
