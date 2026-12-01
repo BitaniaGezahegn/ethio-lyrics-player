@@ -86,12 +86,22 @@ async function fetchTrackFromFirestore(trackId) {
   return out;
 }
 
-function startStaticServer(rootDir) {
+function startStaticServer(rootDir, extraFiles = {}) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       let relPath = decodeURIComponent(reqUrl.pathname);
       if (relPath === '/') relPath = '/index.html';
+
+      if (extraFiles[relPath] && fs.existsSync(extraFiles[relPath].path)) {
+        res.writeHead(200, {
+          'Content-Type': extraFiles[relPath].contentType || 'image/jpeg',
+          'Access-Control-Allow-Origin': '*'
+        });
+        fs.createReadStream(extraFiles[relPath].path).pipe(res);
+        return;
+      }
+
       const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
       const fullPath = path.join(rootDir, safePath);
 
@@ -173,14 +183,32 @@ async function renderFormat({
       deviceScaleFactor
     });
     const page = await context.newPage();
+    page.on('pageerror', (err) => {
+      console.error('[Browser pageerror]', err.message || err);
+    });
 
     const targetUrl = `${baseUrl}/index.html?renderMode=1&format=${encodeURIComponent(format)}&theme=${encodeURIComponent(theme)}&fps=${fps}`;
-    await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 60000 });
+    await page.goto(targetUrl, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => Boolean(window.__RENDER_API__), { timeout: 30000 });
     await page.evaluate((trackPayload) => window.__RENDER_API__.loadTrackData(trackPayload), track);
 
-    // Wait briefly for cover image & dynamic palette extraction to settle
-    await page.waitForTimeout(750);
+    // Wait for Ethiopic/web fonts, cover images, and dynamic palette extraction to settle
+    await page.evaluate(async () => {
+      try {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      } catch {}
+      const imgs = ['discArtwork', 'kineticSleeveArt', 'stageMobileCoverImg']
+        .map((id) => document.getElementById(id))
+        .filter(Boolean);
+      await Promise.race([
+        Promise.all(imgs.map((img) => img.complete ? Promise.resolve() : new Promise((r) => {
+          img.addEventListener('load', r, { once: true });
+          img.addEventListener('error', r, { once: true });
+        }))),
+        new Promise((r) => setTimeout(r, 4000))
+      ]);
+    });
+    await page.waitForTimeout(500);
 
     // Pre-warm scroll position at startSec
     await page.evaluate(([t, dt]) => window.__RENDER_API__.seekFrame(t, dt), [startSec, deltaMs]);
@@ -298,6 +326,32 @@ async function main() {
   const requestedEnd = Number(args['end-sec'] ?? process.env.END_SEC ?? jobSpec.endSec ?? probedDuration);
   const endSec = Math.min(probedDuration, isFinite(requestedEnd) && requestedEnd > startSec ? requestedEnd : probedDuration);
 
+  const rawCoverUrl = jobSpec.coverUrl || jobSpec.cover || '';
+  const extraFiles = {};
+  let localCoverUrl = rawCoverUrl;
+  if (/^https?:\/\//i.test(rawCoverUrl)) {
+    try {
+      const coverRes = await fetch(rawCoverUrl);
+      if (coverRes.ok) {
+        const contentType = coverRes.headers.get('content-type') || 'image/jpeg';
+        const coverBuf = Buffer.from(await coverRes.arrayBuffer());
+        const coverPath = path.join(tmpDir, 'cover.bin');
+        fs.writeFileSync(coverPath, coverBuf);
+        extraFiles['/__render_cover'] = { path: coverPath, contentType };
+        console.log(`Pre-fetched cover artwork locally (${coverBuf.length} bytes)`);
+      }
+    } catch (coverErr) {
+      console.warn('Cover pre-fetch failed, using original URL:', coverErr.message);
+    }
+  }
+
+  const { chromium } = await import('playwright');
+  const { server, port } = await startStaticServer(ROOT, extraFiles);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  if (extraFiles['/__render_cover']) {
+    localCoverUrl = `${baseUrl}/__render_cover`;
+  }
+
   const trackPayload = {
     id: jobSpec.trackId || trackId || jobId,
     title: jobSpec.title || 'Untitled Mezmur',
@@ -306,14 +360,10 @@ async function main() {
     album: jobSpec.album || '',
     year: jobSpec.year || '',
     audio: audioUrl,
-    cover: jobSpec.coverUrl || jobSpec.cover || '',
+    cover: localCoverUrl,
     lrc: jobSpec.lrc || '',
     duration: probedDuration
   };
-
-  const { chromium } = await import('playwright');
-  const { server, port } = await startStaticServer(ROOT);
-  const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
     const slug = sanitizeFileSlug(jobSpec.title || trackPayload.id, 'mezmur');

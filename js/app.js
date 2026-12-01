@@ -166,11 +166,17 @@ class LyricsApp {
     this.initLyricsViewPreferences();
     this.initPerformanceMode();
     CustomDropdown.enhanceAll();
-    this.initAuth();
+    if (!this.isRenderMode) {
+      this.initAuth();
+    }
     this.initEvents();
-    this.initPullToRefresh();
+    if (!this.isRenderMode) {
+      this.initPullToRefresh();
+    }
     this.initServiceWorker();
-    this.initLibrary();
+    if (!this.isRenderMode) {
+      this.initLibrary();
+    }
     this.initDebugOverlay();
     if (this.isRenderMode) {
       this.initRenderMode();
@@ -178,8 +184,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v3.1.2';
-    this.cacheVersion = 'v58';
+    this.appVersion = 'v3.1.3';
+    this.cacheVersion = 'v59';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -3761,7 +3767,9 @@ class LyricsApp {
       }
     }
     this.currentTrack = resolvedTrack;
-    Storage.setLastTrackId(resolvedTrack.id);
+    if (!this.isRenderMode) {
+      Storage.setLastTrackId(resolvedTrack.id);
+    }
 
     // Update Header Display on Lyrics Stage (Fix duplicate artist names)
     if (this.artistAmharic) this.artistAmharic.textContent = resolvedTrack.artist || 'Unknown Artist';
@@ -3793,31 +3801,33 @@ class LyricsApp {
     if (this.playerMiniTitle) this.playerMiniTitle.textContent = resolvedTrack.title;
     if (this.playerMiniArtist) this.playerMiniArtist.textContent = resolvedTrack.artist;
 
-    // Load Audio in Engine
+    // Load Audio in Engine (skipped in headless renderMode because FFmpeg muxes audio directly)
     this._lastBufferPct = -1;
     if (this.scrubberBuffered) this.scrubberBuffered.style.transform = 'scaleX(0)';
-    this.player.loadTrack(resolvedTrack);
-    this.player.updateMediaSession(resolvedTrack, {
-      onPlay: () => { if (!this.isGuestLocked('playback')) this.player.play(); },
-      onPause: () => { if (!this.isGuestLocked('playback')) this.player.pause(); },
-      onPrevioustrack: () => { if (!this.isGuestLocked('tracks')) this.playPrevTrack(); },
-      onNexttrack: () => { if (!this.isGuestLocked('tracks')) this.playNextTrack(); },
-      onSeekTo: (seekTime) => {
-        if (this.isGuestLocked('seeking')) return;
-        this.player.seek(seekTime);
-        Storage.setLastPositionSec(seekTime);
-      },
-      onSeekBackward: (offset) => {
-        if (this.isGuestLocked('seeking')) return;
-        this.player.seek(this.player.currentTime - (offset || 10));
-      },
-      onSeekForward: (offset) => {
-        if (this.isGuestLocked('seeking')) return;
-        this.player.seek(this.player.currentTime + (offset || 10));
-      }
-    });
-    const estDur = this.getTrackDuration(resolvedTrack);
-    this.player.updateMediaSessionPosition(0, estDur, this.player.getEffectivePlaybackRate(), true);
+    if (!this.isRenderMode) {
+      this.player.loadTrack(resolvedTrack);
+      this.player.updateMediaSession(resolvedTrack, {
+        onPlay: () => { if (!this.isGuestLocked('playback')) this.player.play(); },
+        onPause: () => { if (!this.isGuestLocked('playback')) this.player.pause(); },
+        onPrevioustrack: () => { if (!this.isGuestLocked('tracks')) this.playPrevTrack(); },
+        onNexttrack: () => { if (!this.isGuestLocked('tracks')) this.playNextTrack(); },
+        onSeekTo: (seekTime) => {
+          if (this.isGuestLocked('seeking')) return;
+          this.player.seek(seekTime);
+          Storage.setLastPositionSec(seekTime);
+        },
+        onSeekBackward: (offset) => {
+          if (this.isGuestLocked('seeking')) return;
+          this.player.seek(this.player.currentTime - (offset || 10));
+        },
+        onSeekForward: (offset) => {
+          if (this.isGuestLocked('seeking')) return;
+          this.player.seek(this.player.currentTime + (offset || 10));
+        }
+      });
+      const estDur = this.getTrackDuration(resolvedTrack);
+      this.player.updateMediaSessionPosition(0, estDur, this.player.getEffectivePlaybackRate(), true);
+    }
 
     // Dynamic color extraction with race guard so fast skipping never applies stale colors
     const targetTrackId = resolvedTrack.id;
@@ -10326,6 +10336,9 @@ class LyricsApp {
         const controlsHtml = artifacts.length > 0
           ? artifacts.map((art) => `<button type="button" class="btn-pill btn-download-artifact" data-artifact-id="${escapeHtml(String(art.id))}" data-artifact-name="${escapeHtml(art.name || 'render')}.zip" style="font-size:0.75rem; padding:0.35rem 0.7rem;">Download ZIP</button>`).join('')
           : '';
+        const logsLinkHtml = run.htmlUrl
+          ? `<a class="btn-pill" href="${escapeHtml(run.htmlUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem; padding:0.3rem 0.55rem; text-decoration:none;">Logs</a>`
+          : '';
 
         card.innerHTML = `
           <div class="render-job-meta">
@@ -10335,6 +10348,7 @@ class LyricsApp {
           <div class="render-job-controls">
             <span class="render-status-pill ${escapeHtml(state)}">${escapeHtml(state.replace('_', ' '))}</span>
             ${controlsHtml}
+            ${logsLinkHtml}
           </div>
         `;
         card.querySelectorAll('.btn-download-artifact').forEach((btn) => {
