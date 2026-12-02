@@ -152,7 +152,8 @@ export async function onRequestPost(context) {
 
   const allowedFormats = new Set(['9x16', '16x9', 'both']);
   const format = allowedFormats.has(body.format) ? body.format : '9x16';
-  const theme = String(body.theme || 'theme-artwork-ambient').trim();
+  const allowedThemes = new Set(['theme-apple-kinetic', 'theme-ethio-classic']);
+  const theme = allowedThemes.has(body.theme) ? body.theme : 'theme-apple-kinetic';
   const fps = Number(body.fps) === 60 ? 60 : 30;
   const startSec = Math.max(0, Number(body.startSec) || 0);
   const duration = Math.max(1, Number(body.duration) || 180);

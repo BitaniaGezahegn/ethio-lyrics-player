@@ -185,8 +185,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.0';
-    this.cacheVersion = 'v63';
+    this.appVersion = 'v1.0.1';
+    this.cacheVersion = 'v64';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -10130,8 +10130,11 @@ class LyricsApp {
       this.videoStudioDurationBadge.textContent = dur > 0 ? this._formatTimelineSec(dur) : '--:--';
       this.videoStudioDurationBadge.style.display = 'inline-block';
     }
-    if (this.videoStudioTheme && this.themeManager && this.themeManager.currentTheme) {
-      this.videoStudioTheme.value = this.themeManager.currentTheme;
+    if (this.videoStudioTheme) {
+      const currentTheme = this.themeManager ? this.themeManager.currentTheme : '';
+      this.videoStudioTheme.value = currentTheme === 'theme-ethio-classic'
+        ? 'theme-ethio-classic'
+        : 'theme-apple-kinetic';
     }
     if (this.videoStudioEndInput && dur > 0 && (!this.videoStudioEndInput.value || this.videoStudioEndInput.value === '0:45')) {
       this.videoStudioEndInput.value = this._formatTimelineSec(Math.min(dur, 45));

@@ -25,24 +25,21 @@ on:
           - 16x9
           - both
       theme:
-        description: Visual theme class
+        description: Visual theme (Kinetic Canvas or 1999 Classic)
         required: true
-        default: 'theme-artwork-ambient'
+        default: 'theme-apple-kinetic'
         type: choice
         options:
-          - theme-artwork-ambient
-          - theme-ethio-classic
           - theme-apple-kinetic
-          - theme-cinema-horizon
-          - theme-karaoke-neon
+          - theme-ethio-classic
       fps:
         description: Frame rate (30 or 60)
         required: true
-        default: '30'
+        default: '60'
         type: choice
         options:
-          - '30'
           - '60'
+          - '30'
       start_sec:
         description: Start time in seconds
         required: false
@@ -81,33 +78,16 @@ jobs:
         if: steps.npm-cache.outputs.cache-hit != 'true'
         run: npm install --no-audit --no-fund
 
-      - name: Cache Playwright Chromium browser
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
-      - name: Install Playwright & Chromium (Cache Miss)
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: Install Playwright system deps only (Cache Hit)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Cache FFmpeg & Ethiopic Fonts
+      - name: Cache FFmpeg & Fonts
         id: tools-cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.local/ffmpeg
             ~/.local/share/fonts
-          key: ${{ runner.os }}-ffmpeg-ethiopic-fonts-v1
+          key: ${{ runner.os }}-ffmpeg-fonts-v2
 
-      - name: Download Static FFmpeg & Ethiopic Fonts (Cache Miss)
+      - name: Download Static FFmpeg & Fonts (Cache Miss)
         if: steps.tools-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/.local/ffmpeg/bin ~/.local/share/fonts
@@ -115,17 +95,17 @@ jobs:
           tar -xJf /tmp/ffmpeg.tar.xz --strip-components=2 -C ~/.local/ffmpeg/bin --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
           chmod +x ~/.local/ffmpeg/bin/ffmpeg ~/.local/ffmpeg/bin/ffprobe
           rm -f /tmp/ffmpeg.tar.xz
-          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansethiopic/NotoSansEthiopic%5Bwdth%2Cwght%5D.ttf" -o ~/.local/share/fonts/NotoSansEthiopic.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-400-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-Regular.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-700-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-Bold.ttf
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/abyssinicasil/AbyssinicaSIL-Regular.ttf" -o ~/.local/share/fonts/AbyssinicaSIL-Regular.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.ttf" -o ~/.local/share/fonts/Inter-Regular.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.ttf" -o ~/.local/share/fonts/Inter-Bold.ttf
 
-      - name: Configure FFmpeg PATH & Verify Ethiopic Fonts
+      - name: Configure FFmpeg PATH & Verify Tools
         run: |
           echo "${HOME}/.local/ffmpeg/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/ffmpeg/bin:${PATH}"
-          if command -v fc-cache >/dev/null 2>&1; then
-            fc-cache -f ~/.local/share/fonts
-            fc-list | grep -iE 'Ethiopic|Abyssinica'
-          fi
+          ls -lh ~/.local/share/fonts
           ffmpeg -version | head -n 2
           ffprobe -version | head -n 2
 

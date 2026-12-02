@@ -581,6 +581,8 @@ async function run() {
   console.log('15. Testing Cloud Video Render mode CSS, script syntax & /api/render auth guard...');
   execFileSync(process.execPath, ['--check', path.join(ROOT, 'scripts/render-video.mjs')], { stdio: 'pipe' });
   const renderScriptSrc = fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8');
+  assert.ok(renderScriptSrc.includes('@napi-rs/canvas') && renderScriptSrc.includes('rawvideo'), 'render-video.mjs must use native @napi-rs/canvas rawvideo pipe');
+  assert.ok(renderScriptSrc.includes('theme-apple-kinetic') && renderScriptSrc.includes('theme-ethio-classic'), 'render-video.mjs must support Kinetic Canvas and 1999 Classic themes');
   assert.ok(renderScriptSrc.includes('afade=t=in') && renderScriptSrc.includes('afade=t=out'), 'render-video.mjs must apply smooth audio fade-in/out');
   assert.ok(appJs.includes('lyricsPrefs') && appJs.includes('translate3d(0, ${(-this._renderScrollTop)'), 'app.js must sync lyricsPrefs and use subpixel translate3d scrolling in renderMode');
   assert.ok(css.includes('#app.render-mode.render-vertical .tiktok-watermark-overlay'), 'Missing vertical safe-zone watermark CSS');
