@@ -12,11 +12,16 @@ import { CatalogSchema, makeArtistId, makeAlbumId } from '../js/catalog-schema.j
 import { searchCatalog } from '../js/utils/search.js';
 import { PaletteExtractor } from '../js/palette.js';
 import { EQ_PRESETS } from '../js/utils/audio-eq.js';
+import { shouldCompressAudio, chooseTargetBitrateKbps } from '../js/utils/media-compressor.js';
+import { Mp3Encoder } from '../js/libs/lamejs.esm.js';
 import {
   onRequestPost as uploadPostHandler,
+  onRequestGet as uploadGetHandler,
   onRequestDelete as uploadDeleteHandler,
   checkUploadRateLimit,
-  resetUploadRateLimitForTests
+  resetUploadRateLimitForTests,
+  buildR2ObjectKey,
+  deriveLiveKeyFromPending
 } from '../functions/api/upload.js';
 import {
   onRequestPost as renderPostHandler,
@@ -394,9 +399,43 @@ async function run() {
 
   const fbSvcSrc = fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8');
   assert.ok(fbSvcSrc.includes('firebase-analytics.js') && fbSvcSrc.includes('trackEvent('), 'firebase-service.js must wire Firebase Analytics');
+  assert.ok(fbSvcSrc.includes('promotePendingMediaToR2'), 'firebase-service.js must support promoting pending R2 uploads on approval');
   for (const evt of ['play_mezmur', 'create_listen_room', 'join_listen_room', 'leave_listen_room', 'room_reaction']) {
     assert.ok(appJs.includes(`'${evt}'`), `app.js must track analytics event: ${evt}`);
   }
+
+  // Test R2 pending staging key derivation, audit guardrails, and compression heuristics
+  const noBucketAudit = await uploadGetHandler({
+    request: new Request('https://example.com/api/upload?action=list', { method: 'GET' }),
+    env: {}
+  });
+  assert.equal(noBucketAudit.status, 503);
+  const noAuthAudit = await uploadGetHandler({
+    request: new Request('https://example.com/api/upload?action=list', { method: 'GET' }),
+    env: { MEDIA_BUCKET: { list: async () => ({ objects: [] }) } }
+  });
+  assert.equal(noAuthAudit.status, 401);
+
+  const pendingKey = buildR2ObjectKey({
+    folder: 'tracks',
+    hashHex: '0123456789abcdef',
+    safeName: 'mezmur.mp3',
+    scope: 'pending',
+    userHash: 'deadbeef'
+  });
+  assert.equal(pendingKey, 'pending/tracks/0123456789abcdef_deadbeef_mezmur.mp3');
+  assert.equal(deriveLiveKeyFromPending(pendingKey), 'tracks/0123456789abcdef_mezmur.mp3');
+
+  assert.equal(shouldCompressAudio({ bytes: 25 * 1024 * 1024, durationSec: 200, mimeType: 'audio/wav', fileName: 'a.wav' }).compress, true);
+  assert.equal(shouldCompressAudio({ bytes: 8 * 1024 * 1024, durationSec: 200, mimeType: 'audio/mpeg', fileName: 'hi.mp3' }).compress, true);
+  assert.equal(shouldCompressAudio({ bytes: 3 * 1024 * 1024, durationSec: 200, mimeType: 'audio/mpeg', fileName: 'ok.mp3' }).compress, false);
+  assert.equal(chooseTargetBitrateKbps(240), 128);
+  assert.equal(chooseTargetBitrateKbps(500), 96);
+
+  const enc = new Mp3Encoder(1, 44100, 128);
+  const mp3Frame = enc.encodeBuffer(new Int16Array(1152));
+  const mp3Tail = enc.flush();
+  assert.ok((mp3Frame.length + mp3Tail.length) > 100, 'lamejs Mp3Encoder must encode PCM frames');
   console.log('   OK');
 
   console.log('10. Testing CatalogSchema normalization & grouping...');

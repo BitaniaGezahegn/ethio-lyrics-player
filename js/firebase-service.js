@@ -208,7 +208,7 @@ export const FirebaseService = {
   // -------------------------------------------------------------
   // Cloudflare R2 Direct Media Upload (via Pages Function /api/upload)
   // -------------------------------------------------------------
-  async uploadMediaToR2(fileOrBlob, { kind = 'audio', fileName = 'media.bin', onProgress = null } = {}) {
+  async uploadMediaToR2(fileOrBlob, { kind = 'audio', fileName = 'media.bin', scope = '', onProgress = null } = {}) {
     if (!fileOrBlob) throw new Error('No file provided for upload.');
     const user = this.getCurrentUser();
     if (!user) {
@@ -226,6 +226,9 @@ export const FirebaseService = {
       xhr.setRequestHeader('Content-Type', mimeType);
       xhr.setRequestHeader('X-Upload-Kind', kind);
       xhr.setRequestHeader('X-File-Name', encodeURIComponent(resolvedName));
+      if (scope) {
+        xhr.setRequestHeader('X-Upload-Scope', scope);
+      }
 
       xhr.upload.onprogress = (evt) => {
         if (evt.lengthComputable && typeof onProgress === 'function') {
@@ -250,12 +253,63 @@ export const FirebaseService = {
     });
   },
 
+  isR2Url(val) {
+    return typeof val === 'string' && (
+      val.includes('r2.dev') ||
+      val.includes('.r2.') ||
+      val.startsWith('tracks/') ||
+      val.startsWith('covers/') ||
+      val.startsWith('pending/') ||
+      val.startsWith('renders/') ||
+      val.startsWith('render-jobs/')
+    );
+  },
+
+  async promotePendingMediaToR2(urlsOrKeys) {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('Must be signed in as Admin to promote media in R2.');
+    const items = (Array.isArray(urlsOrKeys) ? urlsOrKeys : [urlsOrKeys]).filter((u) => this.isR2Url(u) && u.includes('pending/'));
+    if (items.length === 0) return {};
+
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`
+      },
+      body: JSON.stringify({ action: 'promote', urls: items })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `R2 promote failed (${res.status})`);
+    }
+    const data = await res.json();
+    return data.promoted || {};
+  },
+
+  async listR2Media() {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('Must be signed in as Admin to inspect R2 storage.');
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/upload?action=list', {
+      headers: {
+        'Authorization': `Bearer ${idToken}`
+      }
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `R2 audit failed (${res.status})`);
+    }
+    return await res.json();
+  },
+
   async deleteMediaFromR2(urlsOrKeys) {
     const user = this.getCurrentUser();
     if (!user) throw new Error('Must be signed in to delete media from R2.');
     const idToken = await user.getIdToken();
     const items = (Array.isArray(urlsOrKeys) ? urlsOrKeys : [urlsOrKeys]).filter(Boolean);
-    const r2Items = items.filter(u => typeof u === 'string' && (u.includes('r2.dev') || u.includes('.r2.') || u.startsWith('tracks/') || u.startsWith('covers/')));
+    const r2Items = items.filter((u) => this.isR2Url(u));
     if (r2Items.length === 0) return { ok: true, deleted: [] };
 
     const res = await fetch('/api/upload', {
@@ -640,19 +694,43 @@ export const FirebaseService = {
       }
     }
 
-    // Delete associated R2 audio and custom cover from Cloudflare R2
+    // Delete associated R2 audio and custom cover only if no other catalog item references them
     if (trackObj) {
-      const toDelete = [];
-      if (trackObj.audioUrl && (trackObj.audioUrl.includes('r2.dev') || trackObj.audioUrl.includes('.r2.'))) {
-        toDelete.push(trackObj.audioUrl);
+      const candidates = [];
+      if (this.isR2Url(trackObj.audioUrl)) {
+        candidates.push(trackObj.audioUrl);
       }
-      if (trackObj.cover && trackObj.cover.includes('r2.dev') && !trackObj.cover.includes('weleta_cover')) {
-        toDelete.push(trackObj.cover);
+      if (this.isR2Url(trackObj.cover) && !trackObj.cover.includes('weleta_cover')) {
+        candidates.push(trackObj.cover);
       }
-      if (toDelete.length > 0) {
+      if (candidates.length > 0) {
         try {
-          await this.deleteMediaFromR2(toDelete);
-          console.info('Deleted R2 assets for public track:', toDelete);
+          const [tracksSnap, artistsSnap, albumsSnap] = await Promise.all([
+            getDocs(collection(db, 'public_tracks')),
+            getDocs(collection(db, 'artists')),
+            getDocs(collection(db, 'albums'))
+          ]);
+          const stillReferenced = new Set();
+          tracksSnap.forEach((d) => {
+            if (d.id === trackId) return;
+            const tr = d.data() || {};
+            if (tr.audioUrl) stillReferenced.add(tr.audioUrl);
+            if (tr.cover) stillReferenced.add(tr.cover);
+            if (tr.discCenter) stillReferenced.add(tr.discCenter);
+          });
+          artistsSnap.forEach((d) => {
+            const a = d.data() || {};
+            if (a.cover) stillReferenced.add(a.cover);
+          });
+          albumsSnap.forEach((d) => {
+            const al = d.data() || {};
+            if (al.cover) stillReferenced.add(al.cover);
+          });
+          const toDelete = candidates.filter((u) => !stillReferenced.has(u));
+          if (toDelete.length > 0) {
+            await this.deleteMediaFromR2(toDelete);
+            console.info('Deleted R2 assets for public track:', toDelete);
+          }
         } catch (r2Err) {
           console.warn('R2 media deletion warning (will continue Firestore deletion):', r2Err);
         }
@@ -755,6 +833,28 @@ export const FirebaseService = {
   async approveSubmission(submission, customAudioUrl = null) {
     if (!db) throw new Error('Firestore not initialized');
 
+    // Promote any pending/ R2 files to permanent tracks/ or covers/ storage on approval
+    const pendingToPromote = [];
+    if (!customAudioUrl && this.isR2Url(submission.audioUrl) && submission.audioUrl.includes('pending/')) {
+      pendingToPromote.push(submission.audioUrl);
+    }
+    if (this.isR2Url(submission.cover) && submission.cover.includes('pending/')) {
+      pendingToPromote.push(submission.cover);
+    }
+    let promotedMap = {};
+    if (pendingToPromote.length > 0) {
+      promotedMap = await this.promotePendingMediaToR2(pendingToPromote);
+    }
+    const resolvedCover = promotedMap[submission.cover] || submission.cover || 'brand/elm-default-cover.svg';
+    const resolvedAudioUrl = customAudioUrl || promotedMap[submission.audioUrl] || submission.audioUrl || '';
+
+    // If Admin replaced a user-uploaded R2 audio file with a custom URL, delete the unused R2 upload
+    if (customAudioUrl && submission.audioUrl && customAudioUrl !== submission.audioUrl && this.isR2Url(submission.audioUrl)) {
+      await this.deleteMediaFromR2([submission.audioUrl]).catch((e) => {
+        console.warn('Could not clean up replaced pending R2 audio:', e);
+      });
+    }
+
     if (submission.type === 'artist_edit') {
       const updated = await this.updateArtistCatalog(
         {
@@ -766,7 +866,7 @@ export const FirebaseService = {
           name: submission.artist || submission.title,
           nameEn: submission.artistEn || submission.titleEn || submission.artist || submission.title,
           bio: submission.bio || '',
-          cover: submission.cover || 'brand/elm-default-cover.svg',
+          cover: resolvedCover,
           genres: Array.isArray(submission.genres) ? submission.genres : []
         }
       );
@@ -790,7 +890,7 @@ export const FirebaseService = {
           artistEn: submission.artistEn || submission.artist || '',
           year: submission.year || '',
           genre: submission.hymnCategory || submission.genre || '',
-          cover: submission.cover || 'brand/elm-default-cover.svg'
+          cover: resolvedCover
         }
       );
       await deleteDoc(doc(db, 'submissions', submission.id));
@@ -832,11 +932,13 @@ export const FirebaseService = {
         lrc: submission.lrc || '',
         updatedAt: serverTimestamp()
       };
-      if (submission.cover && submission.cover !== 'brand/elm-default-cover.svg') {
-        updateData.cover = submission.cover;
-        updateData.discCenter = submission.cover;
+      if (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') {
+        updateData.cover = resolvedCover;
+        updateData.discCenter = resolvedCover;
       }
-      if (customAudioUrl) {
+      if (resolvedAudioUrl && resolvedAudioUrl !== submission.audioUrl) {
+        updateData.audioUrl = resolvedAudioUrl;
+      } else if (customAudioUrl) {
         updateData.audioUrl = customAudioUrl;
       }
       await setDoc(docRef, updateData, { merge: true });
@@ -869,11 +971,11 @@ export const FirebaseService = {
       tags: Array.isArray(submission.tags) ? submission.tags : [],
       trackNumber: submission.trackNumber || null,
       year: submission.year || '2024',
-      cover: submission.cover || 'brand/elm-default-cover.svg',
-      discCenter: submission.discCenter || submission.cover || 'brand/elm-default-cover.svg',
+      cover: resolvedCover,
+      discCenter: (submission.discCenter && !submission.discCenter.includes('pending/')) ? submission.discCenter : resolvedCover,
       duration: submission.duration || 180,
       lrc: submission.lrc || '',
-      audioUrl: customAudioUrl || submission.audioUrl || '',
+      audioUrl: resolvedAudioUrl,
       localSourceTrackId: submission.localSourceTrackId || null,
       publishedBy: `Approved from ${submission.submittedByEmail || 'Community'}`
     };
@@ -890,28 +992,25 @@ export const FirebaseService = {
     let subObj = typeof submissionOrId === 'object' && submissionOrId !== null ? submissionOrId : null;
 
     if (!subObj && submissionId) {
-      try {
-        const snap = await getDoc(doc(db, 'submissions', submissionId));
-        if (snap.exists()) subObj = snap.data();
-      } catch (e) { }
+      const snap = await getDoc(doc(db, 'submissions', submissionId));
+      if (snap.exists()) subObj = snap.data();
     }
 
     if (subObj) {
       const isEditSubmission = ['metadata_edit', 'artist_edit', 'album_edit'].includes(subObj.type);
       const toDelete = [];
-      if (!isEditSubmission && subObj.audioUrl && (subObj.audioUrl.includes('r2.dev') || subObj.audioUrl.includes('.r2.'))) {
+      if (this.isR2Url(subObj.audioUrl) && (!isEditSubmission || subObj.audioUrl.includes('pending/'))) {
         toDelete.push(subObj.audioUrl);
       }
-      const coverIsNewUpload = !isEditSubmission || (subObj.originalCover && subObj.cover && subObj.cover !== subObj.originalCover);
-      if (coverIsNewUpload && subObj.cover && subObj.cover.includes('r2.dev') && !subObj.cover.includes('weleta_cover')) {
+      const coverIsNewUpload = !isEditSubmission ||
+        (subObj.cover && subObj.cover.includes('pending/')) ||
+        (subObj.originalCover && subObj.cover && subObj.cover !== subObj.originalCover);
+      if (coverIsNewUpload && this.isR2Url(subObj.cover) && !subObj.cover.includes('weleta_cover')) {
         toDelete.push(subObj.cover);
       }
       if (toDelete.length > 0) {
-        try {
-          await this.deleteMediaFromR2(toDelete);
-        } catch (e) {
-          console.warn('R2 deletion warning during submission rejection:', e);
-        }
+        // Strictly ensure rejected R2 media is deleted before removing the submission record
+        await this.deleteMediaFromR2(toDelete);
       }
     }
 

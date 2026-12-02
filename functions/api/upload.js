@@ -1,16 +1,19 @@
 /**
- * Cloudflare Pages Function: Authenticated Media Upload to R2
- * Route: POST /api/upload
+ * Cloudflare Pages Function: Authenticated Media Upload & Lifecycle Manager for R2
+ * Routes:
+ *   POST   /api/upload            -> Upload audio/cover to R2 (pending/ for users, live for Admin)
+ *                                    or JSON { action: 'promote', urls/keys } (Admin) / { action: 'delete', ... }
+ *   GET    /api/upload?action=list -> Admin-only R2 storage audit & usage breakdown
+ *   DELETE /api/upload            -> Delete R2 media (Admin: any key; Owner: own pending/ key only)
  *
- * Requires Cloudflare Pages R2 bucket binding named `MEDIA_BUCKET`
- * (Cloudflare Dashboard -> Pages -> ethio-lyrics-player -> Settings -> Functions -> R2 bucket bindings).
+ * Requires Cloudflare Pages R2 bucket binding named `MEDIA_BUCKET`.
  */
 
 const FIREBASE_PROJECT_ID = 'ethio-lyrics-player';
 const ADMIN_EMAIL = 'bitaniagezahegn3@gmail.com';
 const R2_PUBLIC_BASE = 'https://pub-be2150892c704dc9b69b81b3d76f7984.r2.dev';
-const MAX_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;  // 5 MB
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB (after client-side MP3 compression)
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;  // 2 MB (after client-side WebP/JPEG compression)
 
 const DEFAULT_BURST_LIMIT = 4;
 const DEFAULT_BURST_WINDOW_SEC = 60;
@@ -243,6 +246,17 @@ async function verifyFirebaseIdToken(idToken) {
   return valid ? payload : null;
 }
 
+async function sha256Hex(bufferOrString, len = 16) {
+  const bytes = typeof bufferOrString === 'string'
+    ? new TextEncoder().encode(bufferOrString)
+    : bufferOrString;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return hex.slice(0, len);
+}
+
 function sanitizeFileName(name, fallbackExt = 'mp3') {
   const cleaned = String(name || `track.${fallbackExt}`)
     .normalize('NFKD')
@@ -252,8 +266,194 @@ function sanitizeFileName(name, fallbackExt = 'mp3') {
   return cleaned || `upload_${Date.now()}.${fallbackExt}`;
 }
 
+function isAdminUser(decodedUser) {
+  const email = String(decodedUser?.email || '').trim().toLowerCase();
+  return Boolean(email && email === ADMIN_EMAIL.toLowerCase());
+}
+
+function extractKeyFromUrlOrKey(item) {
+  if (!item || typeof item !== 'string') return '';
+  let clean = item.trim();
+  if (clean.startsWith('http://') || clean.startsWith('https://')) {
+    try {
+      const parsed = new URL(clean);
+      clean = parsed.pathname.replace(/^\/+/, '');
+    } catch {
+      return '';
+    }
+  }
+  try {
+    clean = decodeURIComponent(clean);
+  } catch { }
+  return clean.replace(/^\/+/, '');
+}
+
+function buildPublicUrl(key) {
+  return `${R2_PUBLIC_BASE}/${encodeURIComponent(key).replace(/%2F/g, '/')}`;
+}
+
+export function buildR2ObjectKey({ folder, hashHex, safeName, scope = 'pending', userHash = '' }) {
+  const cleanFolder = folder === 'covers' ? 'covers' : 'tracks';
+  if (scope === 'live') {
+    return `${cleanFolder}/${hashHex}_${safeName}`;
+  }
+  const ownerTag = userHash ? `${userHash}_` : '';
+  return `pending/${cleanFolder}/${hashHex}_${ownerTag}${safeName}`;
+}
+
+export function deriveLiveKeyFromPending(pendingKey) {
+  if (!pendingKey || !pendingKey.startsWith('pending/')) return pendingKey;
+  const rest = pendingKey.slice('pending/'.length);
+  // pending/tracks/<hash16>_<userHash8>_<safeName> -> tracks/<hash16>_<safeName>
+  const match = rest.match(/^(tracks|covers)\/([0-9a-f]{16})_[0-9a-f]{8}_(.+)$/i);
+  if (match) {
+    return `${match[1]}/${match[2]}_${match[3]}`;
+  }
+  return rest;
+}
+
+async function authenticateRequest(request) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    return { errorResponse: jsonResponse({ error: 'Please sign in with Google first.' }, 401) };
+  }
+  try {
+    const decodedUser = await verifyFirebaseIdToken(token);
+    if (!decodedUser) {
+      return { errorResponse: jsonResponse({ error: 'Invalid or expired authentication token.' }, 401) };
+    }
+    return { user: decodedUser };
+  } catch (err) {
+    return { errorResponse: jsonResponse({ error: 'Authentication verification failed: ' + err.message }, 401) };
+  }
+}
+
+async function handlePromotePending(body, decodedUser, env) {
+  if (!isAdminUser(decodedUser)) {
+    return jsonResponse({ error: 'Unauthorized: Only the admin can approve/promote pending media in R2.' }, 403);
+  }
+
+  const rawItems = [];
+  if (Array.isArray(body.urls)) rawItems.push(...body.urls);
+  if (Array.isArray(body.keys)) rawItems.push(...body.keys);
+  if (typeof body.url === 'string') rawItems.push(body.url);
+  if (typeof body.key === 'string') rawItems.push(body.key);
+
+  const promoted = {};
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'string') continue;
+    const pendingKey = extractKeyFromUrlOrKey(item);
+    if (!pendingKey || !pendingKey.startsWith('pending/')) continue;
+
+    const liveKey = deriveLiveKeyFromPending(pendingKey);
+    const liveUrl = buildPublicUrl(liveKey);
+
+    try {
+      const existingLive = typeof env.MEDIA_BUCKET.head === 'function'
+        ? await env.MEDIA_BUCKET.head(liveKey)
+        : null;
+
+      if (!existingLive) {
+        const pendingObj = await env.MEDIA_BUCKET.get(pendingKey);
+        if (!pendingObj) continue;
+        const buf = await pendingObj.arrayBuffer();
+        await env.MEDIA_BUCKET.put(liveKey, buf, {
+          httpMetadata: pendingObj.httpMetadata || { cacheControl: 'public, max-age=31536000' },
+          customMetadata: {
+            ...(pendingObj.customMetadata || {}),
+            promotedBy: decodedUser.email || 'admin',
+            promotedAt: new Date().toISOString()
+          }
+        });
+      }
+
+      await env.MEDIA_BUCKET.delete(pendingKey);
+      promoted[item] = liveUrl;
+      if (item !== buildPublicUrl(pendingKey)) {
+        promoted[buildPublicUrl(pendingKey)] = liveUrl;
+      }
+    } catch (err) {
+      console.warn('Failed to promote pending key', pendingKey, err);
+    }
+  }
+
+  return jsonResponse({ ok: true, promoted }, 200);
+}
+
+export async function onRequestGet(context) {
+  const { request, env = {} } = context;
+  if (!env || !env.MEDIA_BUCKET) {
+    return jsonResponse({
+      error: 'R2 bucket binding "MEDIA_BUCKET" is not configured on Cloudflare Pages.'
+    }, 503);
+  }
+
+  const auth = await authenticateRequest(request);
+  if (auth.errorResponse) return auth.errorResponse;
+  if (!isAdminUser(auth.user)) {
+    return jsonResponse({ error: 'Forbidden: Only Admin can inspect R2 storage.' }, 403);
+  }
+
+  const objects = [];
+  const byPrefix = {
+    tracks: { count: 0, bytes: 0 },
+    covers: { count: 0, bytes: 0 },
+    pending: { count: 0, bytes: 0 },
+    renders: { count: 0, bytes: 0 },
+    renderJobs: { count: 0, bytes: 0 },
+    other: { count: 0, bytes: 0 }
+  };
+
+  let cursor = undefined;
+  let truncated = true;
+  let pages = 0;
+
+  while (truncated && pages < 5) {
+    pages++;
+    const listed = await env.MEDIA_BUCKET.list({ cursor, limit: 500 });
+    const batch = Array.isArray(listed.objects) ? listed.objects : [];
+    for (const obj of batch) {
+      const key = obj.key || '';
+      const size = Number(obj.size) || 0;
+      let bucketGroup = 'other';
+      if (key.startsWith('pending/')) bucketGroup = 'pending';
+      else if (key.startsWith('tracks/')) bucketGroup = 'tracks';
+      else if (key.startsWith('covers/')) bucketGroup = 'covers';
+      else if (key.startsWith('renders/')) bucketGroup = 'renders';
+      else if (key.startsWith('render-jobs/')) bucketGroup = 'renderJobs';
+
+      byPrefix[bucketGroup].count++;
+      byPrefix[bucketGroup].bytes += size;
+
+      objects.push({
+        key,
+        url: buildPublicUrl(key),
+        size,
+        uploaded: obj.uploaded || null,
+        group: bucketGroup
+      });
+    }
+    truncated = Boolean(listed.truncated);
+    cursor = listed.cursor;
+    if (!cursor) break;
+  }
+
+  const totalBytes = objects.reduce((acc, o) => acc + o.size, 0);
+  objects.sort((a, b) => new Date(b.uploaded || 0) - new Date(a.uploaded || 0));
+
+  return jsonResponse({
+    ok: true,
+    totalCount: objects.length,
+    totalBytes,
+    truncated,
+    byPrefix,
+    objects
+  }, 200);
+}
+
 export async function onRequestPost(context) {
-  const { request, env } = context;
+  const { request, env = {} } = context;
 
   if (!env || !env.MEDIA_BUCKET) {
     return jsonResponse({
@@ -261,28 +461,22 @@ export async function onRequestPost(context) {
     }, 503);
   }
 
-  // Verify Firebase Auth Bearer token
-  const authHeader = request.headers.get('Authorization') || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  let decodedUser = null;
-  try {
-    decodedUser = await verifyFirebaseIdToken(token);
-  } catch (err) {
-    return jsonResponse({ error: 'Authentication verification failed: ' + err.message }, 401);
-  }
-  if (!decodedUser) {
-    return jsonResponse({ error: 'Please sign in with Google before uploading to the Global Catalog.' }, 401);
-  }
+  const auth = await authenticateRequest(request);
+  if (auth.errorResponse) return auth.errorResponse;
+  const decodedUser = auth.user;
 
   const contentType = request.headers.get('Content-Type') || '';
 
-  // Optional POST delete action fallback
+  // Optional POST action routing (delete / promote)
   if (contentType.includes('application/json')) {
     try {
       const cloned = request.clone();
       const body = await cloned.json();
       if (body && body.action === 'delete') {
         return onRequestDelete(context);
+      }
+      if (body && body.action === 'promote') {
+        return handlePromotePending(body, decodedUser, env);
       }
     } catch (e) {}
   }
@@ -343,7 +537,7 @@ export async function onRequestPost(context) {
   const maxBytes = isCover ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES;
   if (fileBuffer.byteLength > maxBytes) {
     return jsonResponse({
-      error: `File too large (${Math.round(fileBuffer.byteLength / (1024 * 1024))}MB). Max allowed is ${Math.round(maxBytes / (1024 * 1024))}MB.`
+      error: `File too large (${(fileBuffer.byteLength / (1024 * 1024)).toFixed(1)}MB). Max allowed is ${Math.round(maxBytes / (1024 * 1024))}MB.`
     }, 413);
   }
 
@@ -356,30 +550,54 @@ export async function onRequestPost(context) {
 
   const folder = isCover ? 'covers' : 'tracks';
   const safeName = sanitizeFileName(originalName, isCover ? 'jpg' : 'mp3');
-  const key = `${folder}/${Date.now()}_${safeName}`;
+  const hashHex = await sha256Hex(fileBuffer, 16);
+  const admin = isAdminUser(decodedUser);
+  const requestedScope = (request.headers.get('X-Upload-Scope') || '').toLowerCase();
+  const scope = admin && requestedScope !== 'pending' ? 'live' : 'pending';
+  const userHash = scope === 'pending' ? await sha256Hex(String(decodedUser.sub), 8) : '';
 
-  await env.MEDIA_BUCKET.put(key, fileBuffer, {
-    httpMetadata: {
-      contentType: fileMime,
-      cacheControl: 'public, max-age=31536000'
-    },
-    customMetadata: {
-      uploadedBy: decodedUser.email || decodedUser.sub || 'user'
-    }
-  });
+  const key = buildR2ObjectKey({ folder, hashHex, safeName, scope, userHash });
 
-  const publicUrl = `${R2_PUBLIC_BASE}/${encodeURIComponent(key).replace(/%2F/g, '/')}`;
+  // Content-hash deduplication: reuse identical existing object instead of writing a duplicate
+  let deduplicated = false;
+  if (typeof env.MEDIA_BUCKET.head === 'function') {
+    try {
+      const existing = await env.MEDIA_BUCKET.head(key);
+      if (existing) {
+        deduplicated = true;
+      }
+    } catch { }
+  }
+
+  if (!deduplicated) {
+    await env.MEDIA_BUCKET.put(key, fileBuffer, {
+      httpMetadata: {
+        contentType: fileMime,
+        cacheControl: scope === 'live' ? 'public, max-age=31536000' : 'public, max-age=86400'
+      },
+      customMetadata: {
+        uploadedBy: decodedUser.email || decodedUser.sub || 'user',
+        uploadedBySub: String(decodedUser.sub || ''),
+        scope,
+        sha256: hashHex
+      }
+    });
+  }
+
+  const publicUrl = buildPublicUrl(key);
   return jsonResponse({
     ok: true,
     key,
     url: publicUrl,
+    scope,
+    deduplicated,
     size: fileBuffer.byteLength,
     contentType: fileMime
   }, 200, rateHeaders);
 }
 
 export async function onRequestDelete(context) {
-  const { request, env } = context;
+  const { request, env = {} } = context;
 
   if (!env || !env.MEDIA_BUCKET) {
     return jsonResponse({
@@ -387,23 +605,10 @@ export async function onRequestDelete(context) {
     }, 503);
   }
 
-  // Verify Firebase Auth Bearer token
-  const authHeader = request.headers.get('Authorization') || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  let decodedUser = null;
-  try {
-    decodedUser = await verifyFirebaseIdToken(token);
-  } catch (err) {
-    return jsonResponse({ error: 'Authentication verification failed: ' + err.message }, 401);
-  }
-  if (!decodedUser || !decodedUser.email) {
-    return jsonResponse({ error: 'Please sign in with Google before deleting media from R2.' }, 401);
-  }
-
-  const userEmail = String(decodedUser.email).trim().toLowerCase();
-  if (userEmail !== ADMIN_EMAIL.toLowerCase()) {
-    return jsonResponse({ error: 'Unauthorized: Only the admin can delete media from Cloudflare R2.' }, 403);
-  }
+  const auth = await authenticateRequest(request);
+  if (auth.errorResponse) return auth.errorResponse;
+  const decodedUser = auth.user;
+  const admin = isAdminUser(decodedUser);
 
   let items = [];
   try {
@@ -439,7 +644,7 @@ export async function onRequestDelete(context) {
       try {
         const parsed = new URL(clean);
         clean = parsed.pathname.replace(/^\/+/, '');
-      } catch (e) {
+      } catch {
         continue;
       }
     }
@@ -448,7 +653,22 @@ export async function onRequestDelete(context) {
       try {
         const decoded = decodeURIComponent(clean);
         if (decoded) keysToDelete.add(decoded);
-      } catch (e) {}
+      } catch { }
+    }
+  }
+
+  if (!admin) {
+    // Non-admin users may only roll back their own pending/ uploads
+    for (const k of keysToDelete) {
+      if (!k.startsWith('pending/')) {
+        return jsonResponse({ error: 'Unauthorized: Only the admin can delete live media from Cloudflare R2.' }, 403);
+      }
+      if (typeof env.MEDIA_BUCKET.head === 'function') {
+        const headObj = await env.MEDIA_BUCKET.head(k);
+        if (headObj && headObj.customMetadata?.uploadedBySub && headObj.customMetadata.uploadedBySub !== String(decodedUser.sub)) {
+          return jsonResponse({ error: 'Unauthorized: Cannot delete another user’s pending upload.' }, 403);
+        }
+      }
     }
   }
 

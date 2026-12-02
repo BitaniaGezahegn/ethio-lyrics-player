@@ -16,6 +16,7 @@ import { CustomDropdown } from './components/custom-dropdown.js';
 import { TrackActionMenu } from './components/track-menu.js';
 import { LyricShareCard } from './components/lyric-share-card.js';
 import { searchCatalog } from './utils/search.js';
+import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import './components/elm-logo.js';
 
 let _qrCodeModulePromise = null;
@@ -837,6 +838,9 @@ class LyricsApp {
     this.adminVideoStudioSection = document.getElementById('adminVideoStudioSection');
     this.adminSubmissionsList = document.getElementById('adminSubmissionsList');
     this.adminSubmissionsBadge = document.getElementById('adminSubmissionsBadge');
+    this.r2StorageUsageText = document.getElementById('r2StorageUsageText');
+    this.btnRefreshR2Stats = document.getElementById('btnRefreshR2Stats');
+    this.btnCleanR2Orphans = document.getElementById('btnCleanR2Orphans');
 
     // Cloud Video Studio Elements
     this.videoStudioCover = document.getElementById('videoStudioCover');
@@ -1255,6 +1259,7 @@ class LyricsApp {
       this.adminModal.classList.add('active');
       this.switchAdminTab(defaultTab);
       this.loadAdminSubmissions();
+      this.refreshR2StorageAudit(false);
     }
   }
 
@@ -1382,6 +1387,12 @@ class LyricsApp {
     if (this.adminTabVideoStudio) {
       this.adminTabVideoStudio.addEventListener('click', () => this.switchAdminTab('video'));
     }
+    if (this.btnRefreshR2Stats) {
+      this.btnRefreshR2Stats.addEventListener('click', () => this.refreshR2StorageAudit(true));
+    }
+    if (this.btnCleanR2Orphans) {
+      this.btnCleanR2Orphans.addEventListener('click', () => this.cleanOrphanedR2Files());
+    }
     if (this.videoStudioRangeMode) {
       this.videoStudioRangeMode.addEventListener('change', () => this._syncVideoStudioRangeVisibility());
     }
@@ -1431,7 +1442,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.0'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.1'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -2899,12 +2910,6 @@ class LyricsApp {
     if (this.checkSubmitToPublic) {
       this.checkSubmitToPublic.addEventListener('change', () => {
         this.updatePublicSubmitButtonState();
-        if (this.checkSubmitToPublic.checked && !this.uploadedR2AudioUrl && !this.isUploadingToR2) {
-          const audioSource = this.getEffectiveUploadAudioFile();
-          if (audioSource && this.currentUser) {
-            this.startBackgroundR2AudioUpload(audioSource);
-          }
-        }
       });
     }
 
@@ -2945,16 +2950,16 @@ class LyricsApp {
       if (!file) return;
       this.selectedAudioFile = file;
       this.uploadedR2AudioUrl = null;
+      this._uploadedAudioDurationSec = null;
       this._r2UploadPromise = null;
-      if (this.audioDropzoneLabel) this.audioDropzoneLabel.textContent = `Selected: ${file.name}`;
+      if (this.audioDropzoneLabel) {
+        this.audioDropzoneLabel.textContent = `Selected: ${file.name} (${formatBytesCompact(file.size)})`;
+      }
       if (this.inputCustomTitle && !this.inputCustomTitle.value) {
         const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
         this.inputCustomTitle.value = nameWithoutExt;
       }
       this.updatePublicSubmitButtonState();
-      if (this.checkSubmitToPublic && this.checkSubmitToPublic.checked && this.currentUser) {
-        this.startBackgroundR2AudioUpload(file);
-      }
     };
 
     // Audio Dropzone & File Pick
@@ -4855,9 +4860,15 @@ class LyricsApp {
 
       if (this._editEntityCoverFile && this.currentUser) {
         try {
-          resolvedCover = await FirebaseService.uploadMediaToR2(this._editEntityCoverFile, {
+          const compCover = await compressCoverImage(this._editEntityCoverFile, {
+            fileName: this._editEntityCoverFile.name || 'entity-cover.jpg',
+            maxSize: 800,
+            quality: 0.82
+          });
+          resolvedCover = await FirebaseService.uploadMediaToR2(compCover.blob, {
             kind: 'cover',
-            fileName: this._editEntityCoverFile.name || 'entity-cover.jpg'
+            fileName: compCover.fileName,
+            scope: this.isAdmin ? 'live' : 'pending'
           });
         } catch (err) {
           console.warn('Entity cover R2 upload warning, continuing with fallback cover:', err);
@@ -5462,26 +5473,50 @@ class LyricsApp {
     }
 
     const fallbackTitle = (this.inputCustomTitle && this.inputCustomTitle.value.trim()) || 'song';
-    const fileName = (file && file.name) ? file.name : `${fallbackTitle}.mp3`;
+    const rawFileName = (file && file.name) ? file.name : `${fallbackTitle}.mp3`;
+    const scope = this.isAdmin ? 'live' : 'pending';
 
     this.isUploadingToR2 = true;
-    this.setR2UploadStatus(`Uploading audio to Cloudflare R2 (0%)...`, { percent: 0, state: 'uploading' });
+    this.setR2UploadStatus('Optimizing & compressing audio before upload...', { percent: 5, state: 'uploading' });
     this.updatePublicSubmitButtonState();
 
     this._r2UploadPromise = (async () => {
       try {
-        const publicUrl = await FirebaseService.uploadMediaToR2(file, {
-          kind: 'audio',
-          fileName,
+        const comp = await compressAudioForUpload(file, {
+          fileName: rawFileName,
           onProgress: (pct) => {
-            this.setR2UploadStatus(`Uploading audio to Cloudflare R2 (${pct}%)...`, { percent: pct, state: 'uploading' });
+            this.setR2UploadStatus(`Compressing audio (${pct}%)...`, { percent: Math.round(pct * 0.45), state: 'uploading' });
+          }
+        });
+        if (comp.durationSec) {
+          this._uploadedAudioDurationSec = Math.round(comp.durationSec);
+        }
+        const uploadTarget = comp.blob || file;
+        const uploadName = comp.fileName || rawFileName;
+        const savingsLabel = comp.compressed
+          ? ` (${formatBytesCompact(comp.originalBytes)} → ${formatBytesCompact(comp.compressedBytes)})`
+          : ` (${formatBytesCompact(uploadTarget.size || 0)})`;
+
+        this.setR2UploadStatus(`Uploading${savingsLabel} to R2 ${scope === 'pending' ? 'staging' : 'storage'} (0%)...`, { percent: 45, state: 'uploading' });
+        const publicUrl = await FirebaseService.uploadMediaToR2(uploadTarget, {
+          kind: 'audio',
+          fileName: uploadName,
+          scope,
+          onProgress: (pct) => {
+            const totalPct = 45 + Math.round(pct * 0.55);
+            this.setR2UploadStatus(`Uploading${savingsLabel} (${pct}%)...`, { percent: totalPct, state: 'uploading' });
           }
         });
         this.uploadedR2AudioUrl = publicUrl;
-        this.setR2UploadStatus('Audio uploaded to Cloudflare R2 & ready.', { percent: 100, state: 'ready' });
+        this.setR2UploadStatus(
+          comp.compressed
+            ? `Compressed & uploaded${savingsLabel} — ready!`
+            : `Uploaded${savingsLabel} to Cloudflare R2 — ready!`,
+          { percent: 100, state: 'ready' }
+        );
         return publicUrl;
       } catch (err) {
-        console.error('R2 auto-upload failed:', err);
+        console.error('R2 upload failed:', err);
         this.uploadedR2AudioUrl = null;
         this.setR2UploadStatus(`Upload failed: ${err.message || 'Check connection & sign in.'}`, { state: 'error' });
         return null;
@@ -5634,27 +5669,27 @@ class LyricsApp {
       this.btnApplyCustomTrack.style.cursor = audioAvailable ? 'pointer' : 'not-allowed';
       this.btnApplyCustomTrack.textContent = this.editingTrackId ? 'Update & Publish Mezmur' : 'Publish Mezmur';
       if (!audioAvailable) {
-        this.setR2UploadStatus('Select an audio file to upload and publish to the Global Catalog.');
+        this.setR2UploadStatus('Select an audio file to compress and publish to the Global Catalog.');
       } else if (!this.uploadedR2AudioUrl) {
-        this.setR2UploadStatus('Ready: Audio will upload to Cloudflare R2 automatically on Publish.');
+        this.setR2UploadStatus('Ready: Audio & artwork will compress and upload to R2 on Publish.');
       }
       return;
     }
 
-    // Standard user: audio MUST finish uploading to R2 before Submit for Review is enabled
-    const hasUploadedAudio = !!this.uploadedR2AudioUrl;
-    this.btnApplyCustomTrack.disabled = !hasUploadedAudio;
-    this.btnApplyCustomTrack.style.opacity = hasUploadedAudio ? '1' : '0.55';
-    this.btnApplyCustomTrack.style.cursor = hasUploadedAudio ? 'pointer' : 'not-allowed';
+    // Standard user: allow Submit when signed in and audio is available (compress & stage on submit)
+    const audioAvailable = !!(this.uploadedR2AudioUrl || this.getEffectiveUploadAudioFile());
+    const canSubmit = audioAvailable && !!this.currentUser;
+    this.btnApplyCustomTrack.disabled = !canSubmit;
+    this.btnApplyCustomTrack.style.opacity = canSubmit ? '1' : '0.55';
+    this.btnApplyCustomTrack.style.cursor = canSubmit ? 'pointer' : 'not-allowed';
     this.btnApplyCustomTrack.textContent = 'Submit for Review';
 
-    if (!hasUploadedAudio) {
-      const hasFile = !!this.getEffectiveUploadAudioFile();
-      if (!hasFile) {
-        this.setR2UploadStatus('Select an audio file first so it can upload to Cloudflare R2.');
-      } else if (!this.currentUser) {
-        this.setR2UploadStatus('Sign in with Google in Settings to upload audio before submitting.', { state: 'error' });
-      }
+    if (!audioAvailable) {
+      this.setR2UploadStatus('Select an audio file first.');
+    } else if (!this.currentUser) {
+      this.setR2UploadStatus('Sign in with Google in Settings before submitting.', { state: 'error' });
+    } else if (!this.uploadedR2AudioUrl) {
+      this.setR2UploadStatus('Ready: Audio & artwork will compress and upload to staging on Submit (kept only if approved).');
     }
   }
 
@@ -5818,10 +5853,16 @@ class LyricsApp {
     if (this.uploadedR2CoverUrl) return this.uploadedR2CoverUrl;
     if (this.selectedCoverFile && this.currentUser) {
       try {
-        this.setR2UploadStatus('Uploading cover artwork to Cloudflare R2...', { state: 'uploading' });
-        const url = await FirebaseService.uploadMediaToR2(this.selectedCoverFile, {
+        this.setR2UploadStatus('Compressing & uploading cover artwork to Cloudflare R2...', { state: 'uploading' });
+        const comp = await compressCoverImage(this.selectedCoverFile, {
+          fileName: this.selectedCoverFile.name || 'cover.jpg',
+          maxSize: 800,
+          quality: 0.82
+        });
+        const url = await FirebaseService.uploadMediaToR2(comp.blob, {
           kind: 'cover',
-          fileName: this.selectedCoverFile.name || 'cover.jpg'
+          fileName: comp.fileName,
+          scope: this.isAdmin ? 'live' : 'pending'
         });
         this.uploadedR2CoverUrl = url;
         return url;
@@ -5948,6 +5989,10 @@ class LyricsApp {
         return;
       }
 
+      const newlyUploadedR2Urls = [];
+      const hadExistingR2Audio = !!this.uploadedR2AudioUrl;
+      const hadExistingR2Cover = !!this.uploadedR2CoverUrl;
+
       const audioSource = this.getEffectiveUploadAudioFile();
       if (!this.uploadedR2AudioUrl) {
         if (!audioSource) {
@@ -5959,6 +6004,7 @@ class LyricsApp {
           this.showFormError('Audio upload to Cloudflare R2 failed. Please try again.');
           return;
         }
+        if (!hadExistingR2Audio) newlyUploadedR2Urls.push(uploadedUrl);
       }
 
       if (this.btnApplyCustomTrack) {
@@ -5968,6 +6014,9 @@ class LyricsApp {
 
       try {
         const publicCoverUrl = await this._resolvePublicCoverUrl(existingTrack ? existingTrack.cover : 'brand/elm-default-cover.svg');
+        if (!hadExistingR2Cover && this.uploadedR2CoverUrl) {
+          newlyUploadedR2Urls.push(this.uploadedR2CoverUrl);
+        }
         const publicAudioUrl = this.uploadedR2AudioUrl;
 
         if (this.isAdmin) {
@@ -5985,7 +6034,7 @@ class LyricsApp {
             cover: publicCoverUrl,
             lrc,
             audioUrl: publicAudioUrl,
-            duration: (existingTrack && existingTrack.duration) || 180,
+            duration: this._uploadedAudioDurationSec || (existingTrack && existingTrack.duration) || 180,
             localSourceTrackId: existingTrack ? existingTrack.id : null
           });
 
@@ -6089,6 +6138,11 @@ class LyricsApp {
         return;
       } catch (err) {
         console.error('Public upload/publish error:', err);
+        if (newlyUploadedR2Urls.length > 0) {
+          await FirebaseService.deleteMediaFromR2(newlyUploadedR2Urls).catch(() => { });
+          this.uploadedR2AudioUrl = null;
+          this.uploadedR2CoverUrl = null;
+        }
         this.showFormError(err.message || 'Could not publish/submit Mezmur. Please try again.');
         return;
       } finally {
@@ -6539,6 +6593,7 @@ class LyricsApp {
             }
             await this.loadPublicCatalog();
             this.checkPendingSubmissionsCount();
+            this.refreshR2StorageAudit(false);
             this.renderHomePage();
             this.populateTracksModal();
             this.showToast(
@@ -6567,6 +6622,7 @@ class LyricsApp {
               await FirebaseService.rejectSubmission(sub);
               item.remove();
               this.checkPendingSubmissionsCount();
+              this.refreshR2StorageAudit(false);
               this.showToast(`Rejected submission "${sub.title}" and cleaned up R2.`, 3000);
             } catch (err) {
               AppDialog.alert({
@@ -6582,6 +6638,120 @@ class LyricsApp {
     } catch (e) {
       console.warn('Submissions load error:', e);
       this.adminSubmissionsList.innerHTML = `<div style="color:#fca5a5; padding:1rem; text-align:center;">Failed to load submissions: ${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  _extractR2Key(urlOrKey) {
+    if (!urlOrKey || typeof urlOrKey !== 'string') return '';
+    let s = urlOrKey.trim();
+    if (s.startsWith('http://') || s.startsWith('https://')) {
+      try {
+        s = new URL(s).pathname.replace(/^\/+/, '');
+      } catch {
+        return '';
+      }
+    }
+    try { s = decodeURIComponent(s); } catch { }
+    return s.replace(/^\/+/, '');
+  }
+
+  async refreshR2StorageAudit(showToastOnComplete = false) {
+    if (!this.isAdmin || !this.r2StorageUsageText) return;
+    this.r2StorageUsageText.textContent = 'Scanning R2 bucket & checking for orphaned files...';
+    if (this.btnRefreshR2Stats) this.btnRefreshR2Stats.disabled = true;
+
+    try {
+      const [audit, tracks, artists, albums, submissions] = await Promise.all([
+        FirebaseService.listR2Media(),
+        FirebaseService.getPublicTracks(),
+        FirebaseService.getArtists(),
+        FirebaseService.getAlbums(),
+        FirebaseService.getSubmissions()
+      ]);
+
+      const referencedKeys = new Set();
+      const addRef = (val) => {
+        if (FirebaseService.isR2Url(val)) {
+          const k = this._extractR2Key(val);
+          if (k) referencedKeys.add(k);
+        }
+      };
+
+      (tracks || []).forEach((t) => { addRef(t.audioUrl); addRef(t.cover); addRef(t.discCenter); addRef(t.artistCover); });
+      (artists || []).forEach((a) => addRef(a.cover));
+      (albums || []).forEach((al) => addRef(al.cover));
+      (submissions || []).forEach((s) => { addRef(s.audioUrl); addRef(s.cover); addRef(s.discCenter); });
+
+      const nowMs = Date.now();
+      const orphans = (audit.objects || []).filter((obj) => {
+        const key = this._extractR2Key(obj.key);
+        if (!key) return false;
+        if (key.startsWith('renders/')) return false; // Managed explicitly in Cloud Video Studio
+        if (key.startsWith('render-jobs/')) {
+          const ageMs = obj.uploaded ? (nowMs - new Date(obj.uploaded).getTime()) : 0;
+          return ageMs > 24 * 3600 * 1000;
+        }
+        return !referencedKeys.has(key);
+      });
+
+      this._lastR2Orphans = orphans;
+      const orphanBytes = orphans.reduce((acc, o) => acc + (o.size || 0), 0);
+      const pendingInfo = audit.byPrefix?.pending ? ` • ${audit.byPrefix.pending.count} pending` : '';
+      this.r2StorageUsageText.innerHTML =
+        `Used: <strong style="color:#fff;">${formatBytesCompact(audit.totalBytes)}</strong> / 10 GB Free (${audit.totalCount} files${pendingInfo})` +
+        (orphans.length > 0
+          ? ` • <span style="color:#fca5a5;">${orphans.length} orphan(s) (${formatBytesCompact(orphanBytes)})</span>`
+          : ` • <span style="color:#86efac;">0 orphans</span>`);
+
+      if (this.btnCleanR2Orphans) {
+        this.btnCleanR2Orphans.style.display = orphans.length > 0 ? 'inline-flex' : 'none';
+        this.btnCleanR2Orphans.textContent = `Clean ${orphans.length} Orphan${orphans.length === 1 ? '' : 's'} (${formatBytesCompact(orphanBytes)})`;
+      }
+      if (showToastOnComplete) {
+        this.showToast(orphans.length > 0
+          ? `Found ${orphans.length} orphaned R2 file(s) (${formatBytesCompact(orphanBytes)}).`
+          : 'R2 bucket is clean — no orphaned files found!');
+      }
+    } catch (err) {
+      console.warn('R2 audit error:', err);
+      this.r2StorageUsageText.textContent = `R2 scan unavailable: ${err.message || 'Check connection.'}`;
+    } finally {
+      if (this.btnRefreshR2Stats) this.btnRefreshR2Stats.disabled = false;
+    }
+  }
+
+  async cleanOrphanedR2Files() {
+    const orphans = Array.isArray(this._lastR2Orphans) ? this._lastR2Orphans : [];
+    if (orphans.length === 0) return;
+
+    const totalBytes = orphans.reduce((acc, o) => acc + (o.size || 0), 0);
+    const previewList = orphans.slice(0, 10).map((o) => `${o.key} (${formatBytesCompact(o.size)})`).join('\n')
+      + (orphans.length > 10 ? `\n...and ${orphans.length - 10} more` : '');
+
+    const confirmed = await AppDialog.confirm({
+      title: 'Clean Orphaned R2 Files',
+      message: `Permanently delete ${orphans.length} unreferenced file(s) (${formatBytesCompact(totalBytes)}) from Cloudflare R2?\n\nThis excludes active catalog tracks, pending submissions, and Cloud Video renders.`,
+      preText: previewList,
+      confirmText: `Delete ${orphans.length} File${orphans.length === 1 ? '' : 's'}`,
+      danger: true
+    });
+    if (!confirmed) return;
+
+    try {
+      if (this.btnCleanR2Orphans) {
+        this.btnCleanR2Orphans.disabled = true;
+        this.btnCleanR2Orphans.textContent = 'Cleaning...';
+      }
+      await FirebaseService.deleteMediaFromR2(orphans.map((o) => o.key));
+      this.showToast(`Reclaimed ${formatBytesCompact(totalBytes)} from ${orphans.length} orphaned R2 file(s)!`, 3600);
+      await this.refreshR2StorageAudit(false);
+    } catch (err) {
+      AppDialog.alert({
+        title: 'Cleanup Error',
+        message: err.message || 'Could not delete orphaned files.'
+      });
+    } finally {
+      if (this.btnCleanR2Orphans) this.btnCleanR2Orphans.disabled = false;
     }
   }
 
