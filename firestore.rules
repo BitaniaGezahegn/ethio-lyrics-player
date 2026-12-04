@@ -78,7 +78,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() &&
+             'email_verified' in request.auth.token &&
              request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
              request.auth.token.email is string &&
              request.auth.token.email.lower() == 'bitaniagezahegn3@gmail.com';
     }
@@ -100,17 +102,18 @@ service cloud.firestore {
     }
 
     function isOptionalString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, '');
+      return v is string && v.size() <= maxLen;
     }
 
     function isOptionalNullableString(data, field, maxLen) {
-      return !(field in data) ||
-             data[field] == null ||
-             (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, null);
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function isOptionalList(data, field, maxSize) {
-      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+      let v = data.get(field, []);
+      return v is list && v.size() <= maxSize;
     }
 
     function isOptionalBool(data, field) {
@@ -215,8 +218,57 @@ service cloud.firestore {
               ('createdAt' in data && data.createdAt == existing.createdAt));
     }
 
+    function optStr2(data, f1, f2, maxLen) {
+      let a = data.get(f1, '');
+      let b = data.get(f2, '');
+      return a is string && a.size() <= maxLen &&
+             b is string && b.size() <= maxLen;
+    }
+
+    function optStr3(data, f1, f2, f3, maxLen) {
+      let a = data.get(f1, '');
+      let b = data.get(f2, '');
+      let c = data.get(f3, '');
+      return a is string && a.size() <= maxLen &&
+             b is string && b.size() <= maxLen &&
+             c is string && c.size() <= maxLen;
+    }
+
+    function optStr4(data, f1, f2, f3, f4, maxLen) {
+      let a = data.get(f1, '');
+      let b = data.get(f2, '');
+      let c = data.get(f3, '');
+      let d = data.get(f4, '');
+      return a is string && a.size() <= maxLen &&
+             b is string && b.size() <= maxLen &&
+             c is string && c.size() <= maxLen &&
+             d is string && d.size() <= maxLen;
+    }
+
+    function optNullStr3(data, f1, f2, f3, maxLen) {
+      let a = data.get(f1, null);
+      let b = data.get(f2, null);
+      let c = data.get(f3, null);
+      return (a == null || (a is string && a.size() <= maxLen)) &&
+             (b == null || (b is string && b.size() <= maxLen)) &&
+             (c == null || (c is string && c.size() <= maxLen));
+    }
+
+    function optNullStr4(data, f1, f2, f3, f4, maxLen) {
+      let a = data.get(f1, null);
+      let b = data.get(f2, null);
+      let c = data.get(f3, null);
+      let d = data.get(f4, null);
+      return (a == null || (a is string && a.size() <= maxLen)) &&
+             (b == null || (b is string && b.size() <= maxLen)) &&
+             (c == null || (c is string && c.size() <= maxLen)) &&
+             (d == null || (d is string && d.size() <= maxLen));
+    }
+
     function isValidSubmissionBase(data) {
-      return hasOnlyAllowedFields(data, [
+      let keys = data.keys();
+      let tn = data.get('trackNumber', null);
+      return keys.hasOnly([
                'type', 'targetTrackId', 'targetArtistId', 'targetAlbumId',
                'originalArtistId', 'originalCover', 'originalTitle', 'originalArtist',
                'title', 'titleEn', 'artist', 'artistEn', 'artistId',
@@ -228,71 +280,58 @@ service cloud.firestore {
                'localSourceTrackId', 'contributorNote', 'submittedByEmail',
                'submittedByName', 'submittedAt', 'status'
              ]) &&
-             hasRequiredFields(data, [
+             keys.hasAll([
                'type', 'title', 'artist', 'lrc', 'contributorNote',
                'submittedByEmail', 'submittedByName', 'submittedAt', 'status'
              ]) &&
              data.type in ['new_song', 'metadata_edit', 'artist_edit', 'album_edit'] &&
-             isOptionalNullableString(data, 'targetTrackId', 200) &&
-             isOptionalNullableString(data, 'targetArtistId', 200) &&
-             isOptionalNullableString(data, 'targetAlbumId', 200) &&
-             isOptionalNullableString(data, 'originalArtistId', 200) &&
+             optNullStr4(data, 'targetTrackId', 'targetArtistId', 'targetAlbumId', 'originalArtistId', 200) &&
+             optNullStr3(data, 'originalTitle', 'originalArtist', 'localSourceTrackId', 200) &&
              isOptionalNullableString(data, 'originalCover', 1000) &&
-             isOptionalNullableString(data, 'originalTitle', 200) &&
-             isOptionalNullableString(data, 'originalArtist', 200) &&
              isValidString(data.title, 1, 200) &&
-             isOptionalString(data, 'titleEn', 200) &&
              isValidString(data.artist, 1, 200) &&
-             isOptionalString(data, 'artistEn', 200) &&
-             isOptionalString(data, 'artistId', 200) &&
-             isOptionalString(data, 'album', 200) &&
-             isOptionalString(data, 'albumId', 200) &&
+             optStr4(data, 'titleEn', 'artistEn', 'artistId', 'album', 200) &&
+             optStr4(data, 'albumId', 'feastOrDedication', 'composer', 'churchDebir', 200) &&
+             optStr4(data, 'genre', 'hymnCategory', 'liturgicalSeason', 'zemaMode', 100) &&
+             optStr4(data, 'vocalStyle', 'language', 'devotionalMood', 'era', 100) &&
+             optStr3(data, 'externalUrl', 'cover', 'audioUrl', 1000) &&
+             optStr2(data, 'scriptureReference', 'audioFileName', 300) &&
              isOptionalString(data, 'bio', 10000) &&
-             isOptionalList(data, 'genres', 20) &&
-             isOptionalString(data, 'genre', 100) &&
-             isOptionalString(data, 'hymnCategory', 100) &&
-             isOptionalString(data, 'liturgicalSeason', 100) &&
-             isOptionalString(data, 'feastOrDedication', 200) &&
-             isOptionalString(data, 'zemaMode', 100) &&
-             isOptionalString(data, 'vocalStyle', 100) &&
-             isOptionalString(data, 'language', 100) &&
-             isOptionalString(data, 'devotionalMood', 100) &&
-             isOptionalString(data, 'era', 100) &&
-             isOptionalString(data, 'composer', 200) &&
-             isOptionalString(data, 'scriptureReference', 300) &&
-             isOptionalString(data, 'churchDebir', 200) &&
-             isOptionalString(data, 'externalUrl', 1000) &&
-             isOptionalList(data, 'tags', 30) &&
-             (!('trackNumber' in data) || data.trackNumber == null || data.trackNumber is number) &&
              isOptionalString(data, 'year', 20) &&
-             isOptionalString(data, 'cover', 1000) &&
-             isValidString(data.lrc, 0, 60000) &&
-             isOptionalString(data, 'audioUrl', 1000) &&
-             isOptionalString(data, 'audioFileName', 300) &&
-             isOptionalNullableString(data, 'localSourceTrackId', 200) &&
-             isValidString(data.contributorNote, 0, 2000) &&
+             isOptionalList(data, 'genres', 20) &&
+             isOptionalList(data, 'tags', 30) &&
+             (tn == null || tn is number) &&
+             data.lrc is string && data.lrc.size() <= 60000 &&
+             data.contributorNote is string && data.contributorNote.size() <= 2000 &&
              isValidString(data.submittedByEmail, 1, 320) &&
-             isValidString(data.submittedByName, 0, 200);
+             data.submittedByName is string && data.submittedByName.size() <= 200;
     }
 
     function isValidSubmissionCreate(data) {
-      return isValidSubmissionBase(data) &&
+      return 'status' in data &&
              data.status == 'pending' &&
+             'submittedAt' in data &&
              data.submittedAt == request.time &&
+             'submittedByEmail' in data &&
+             data.submittedByEmail is string &&
              (
                (isAuthenticated() &&
+                'email' in request.auth.token &&
                 request.auth.token.email is string &&
                 data.submittedByEmail.lower() == request.auth.token.email.lower()) ||
                (!isAuthenticated() &&
                 data.submittedByEmail == 'Anonymous Visitor')
-             );
+             ) &&
+             isValidSubmissionBase(data);
     }
 
     function isValidSubmissionUpdate(data, existing) {
-      return isValidSubmissionBase(data) &&
+      return 'status' in data &&
              data.status in ['pending', 'approved', 'rejected'] &&
+             'submittedAt' in data &&
              data.submittedAt is timestamp &&
-             (!('submittedAt' in existing) || data.submittedAt == existing.submittedAt);
+             (!('submittedAt' in existing) || data.submittedAt == existing.submittedAt) &&
+             isValidSubmissionBase(data);
     }
 
     function isValidUserSync(data) {
