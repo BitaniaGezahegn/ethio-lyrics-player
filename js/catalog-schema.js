@@ -303,11 +303,19 @@ export class CatalogSchema {
       if (!t) continue;
       normalizedTracks.push(t);
 
-      // Ensure Artist entry exists
+      // Ensure Artist entry exists (never inherit a Collection cover as the Zemari's image)
+      const isSingle = isSingleAlbumName(t.album);
+      const explicitAlb = albumMap.get(t.albumId);
+      const isCollectionCoverOnTrack = !isSingle && (
+        (t.albumCover && t.cover === t.albumCover) ||
+        (explicitAlb && isCustomCover(explicitAlb.cover) && t.cover === explicitAlb.cover)
+      );
       let artist = artistMap.get(t.artistId);
       if (!artist) {
         const hasExpArtist = isCustomCover(t.artistCover);
-        const initialCover = hasExpArtist ? t.artistCover : t.cover;
+        const initialCover = hasExpArtist
+          ? t.artistCover
+          : (isCollectionCoverOnTrack ? DEFAULT_COVER : t.cover);
         artist = {
           id: t.artistId,
           name: t.artist,
@@ -329,7 +337,7 @@ export class CatalogSchema {
           artist.cover = t.artistCover;
           artist.explicitCover = t.artistCover;
           artist.hasExplicitCover = true;
-        } else if (!isCustomCover(artist.cover) && isCustomCover(t.cover)) {
+        } else if (!isCustomCover(artist.cover) && isCustomCover(t.cover) && !isCollectionCoverOnTrack) {
           artist.cover = t.cover;
         }
         if ((!artist.nameEn || artist.nameEn === artist.name) && t.artistEn && t.artistEn !== t.artist) {
@@ -342,7 +350,6 @@ export class CatalogSchema {
 
       // Ensure Album entry exists
       let album = albumMap.get(t.albumId);
-      const isSingle = isSingleAlbumName(t.album);
       const trackAlbCover = isCustomCover(t.albumCover) ? t.albumCover : '';
       if (!album) {
         const initialAlbCover = trackAlbCover || (isSingle ? DEFAULT_COVER : t.cover);

@@ -9,7 +9,7 @@ import { FirebaseService, ADMIN_EMAIL, R2_PUBLIC_BASE } from './firebase-service
 import { LocalSyncService } from './local-sync-service.js';
 import { GuestSyncEngine, HostBroadcaster, SYNC_CONFIG } from './party-sync.js';
 import { RecommendationEngine } from './recommendation-engine.js';
-import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId, isSingleAlbumName, normalizeTags, normalizeExternalUrl } from './catalog-schema.js';
+import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId, isSingleAlbumName, isCustomCover, normalizeTags, normalizeExternalUrl } from './catalog-schema.js';
 import { escapeHtml, sanitizeUrl } from './utils/sanitize.js';
 import { AppDialog } from './components/app-dialog.js';
 import { CustomDropdown } from './components/custom-dropdown.js';
@@ -189,7 +189,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.2';
-    this.cacheVersion = 'v67';
+    this.cacheVersion = 'v68';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -5468,7 +5468,7 @@ class LyricsApp {
                 tr.genre = genre;
                 tr.hymnCategory = genre;
               }
-              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+              if (!isSingleAlbumName(primaryName) && resolvedCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
                 tr.cover = resolvedCover;
                 tr.discCenter = resolvedCover;
               }
@@ -5540,7 +5540,7 @@ class LyricsApp {
                 tr.genre = genre;
                 tr.hymnCategory = genre;
               }
-              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+              if (!isSingleAlbumName(primaryName) && resolvedCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
                 tr.cover = resolvedCover;
               }
             }

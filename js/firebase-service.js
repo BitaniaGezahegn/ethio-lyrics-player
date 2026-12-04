@@ -364,27 +364,44 @@ export const FirebaseService = {
     }
   },
 
-  async saveArtist(artistData) {
+  async saveArtist(artistData, { preserveExistingCover = true } = {}) {
     if (!db || !artistData) return null;
     const name = (artistData.name || 'Unknown Zemari').trim();
     const nameEn = (artistData.nameEn || name).trim();
     const id = artistData.id || makeArtistId(name, nameEn);
     try {
+      const ref = doc(db, 'artists', id);
+      let existingData = null;
+      if (preserveExistingCover) {
+        try {
+          const snap = await getDoc(ref);
+          if (snap.exists()) existingData = snap.data() || {};
+        } catch (readErr) {
+          console.warn('Could not read existing artist doc before saveArtist:', readErr?.message || readErr);
+        }
+      }
+
+      const incomingCover = isCustomCover(artistData.cover) ? artistData.cover : 'brand/elm-default-cover.svg';
+      const resolvedCover = existingData
+        ? (isCustomCover(existingData.cover) ? existingData.cover : (existingData.cover || incomingCover))
+        : incomingCover;
+
       const payload = {
         name,
         nameEn,
+        cover: resolvedCover,
         updatedAt: serverTimestamp()
       };
-      if (isCustomCover(artistData.cover)) {
-        payload.cover = artistData.cover;
-      }
-      if (typeof artistData.bio === 'string') {
+      if (typeof artistData.bio === 'string' && (!existingData || !existingData.bio)) {
         payload.bio = artistData.bio.trim();
       }
       if (Array.isArray(artistData.genres)) {
-        payload.genres = artistData.genres.filter(Boolean);
+        const cleanGenres = artistData.genres.filter(Boolean);
+        if (!existingData || !Array.isArray(existingData.genres) || existingData.genres.length === 0) {
+          payload.genres = cleanGenres;
+        }
       }
-      await setDoc(doc(db, 'artists', id), payload, { merge: true });
+      await setDoc(ref, payload, { merge: true });
       return { id, ...payload };
     } catch (e) {
       console.warn('saveArtist skipped (offline or rules):', e?.message || e);
@@ -559,15 +576,15 @@ export const FirebaseService = {
       console.warn('albums catalog write skipped (offline or rules):', e?.message || e);
     }
 
-    // Ensure target artist exists if changed
+    // Ensure target artist record exists without overwriting the Zemari's own artwork
     if (newArtistId && newArtistName) {
       await this.saveArtist({
         id: newArtistId,
         name: newArtistName,
         nameEn: newArtistEn,
-        cover: newCover,
+        cover: 'brand/elm-default-cover.svg',
         genres: newGenre ? [newGenre] : []
-      });
+      }, { preserveExistingCover: true });
     }
 
     const tracksSnap = await getDocs(collection(db, 'public_tracks'));
@@ -591,7 +608,7 @@ export const FirebaseService = {
         patch.genre = newGenre;
         patch.hymnCategory = newGenre;
       }
-      if (newCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
+      if (!newIsSingle && newCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
         patch.cover = newCover;
         patch.discCenter = newCover;
       }

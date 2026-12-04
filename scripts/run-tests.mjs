@@ -508,6 +508,20 @@ async function run() {
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_col'), cascadeIdx), 'https://example.com/col1.jpg');
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_zem'), cascadeIdx), 'https://example.com/zemari1.jpg');
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_def'), cascadeIdx), 'brand/elm-default-cover.svg');
+
+  // Verify changing/setting a Collection cover never overwrites or changes its Zemari's artwork
+  const colArtistId = makeArtistId('Zemari Three');
+  const colAlbumId = makeAlbumId(colArtistId, 'Collection X');
+  const isolatedIdx = CatalogSchema.buildCatalogIndex([
+    { id: 'cx1', title: 'Track X', artist: 'Zemari Three', album: 'Collection X', cover: 'https://example.com/col-new.jpg' }
+  ], [
+    { id: colArtistId, name: 'Zemari Three', cover: 'brand/elm-default-cover.svg' }
+  ], [
+    { id: colAlbumId, title: 'Collection X', artistId: colArtistId, artistName: 'Zemari Three', cover: 'https://example.com/col-new.jpg' }
+  ]);
+  assert.equal(isolatedIdx.getArtist(colArtistId).cover, 'brand/elm-default-cover.svg');
+  assert.equal(isolatedIdx.getAlbum(colAlbumId).cover, 'https://example.com/col-new.jpg');
+  assert.ok(!firebaseSvcSrc.includes('await this.saveArtist({\n        id: newArtistId,\n        name: newArtistName,\n        nameEn: newArtistEn,\n        cover: newCover'), 'updateAlbumCatalog must never pass collection cover to saveArtist');
   console.log('   OK');
 
   console.log('11. Testing Bilingual & LRC full-text search...');
