@@ -189,7 +189,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.2';
-    this.cacheVersion = 'v66';
+    this.cacheVersion = 'v67';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -868,6 +868,7 @@ class LyricsApp {
     this.btnArtistPlayAll = document.getElementById('btnArtistPlayAll');
     this.btnArtistShuffle = document.getElementById('btnArtistShuffle');
     this.btnEditArtist = document.getElementById('btnEditArtist');
+    this.btnDeleteArtist = document.getElementById('btnDeleteArtist');
     this.artistAlbumsSection = document.getElementById('artistAlbumsSection');
     this.artistAlbumsGrid = document.getElementById('artistAlbumsGrid');
     this.artistTracksList = document.getElementById('artistTracksList');
@@ -883,6 +884,7 @@ class LyricsApp {
     this.btnAlbumPlayAll = document.getElementById('btnAlbumPlayAll');
     this.btnAlbumShuffle = document.getElementById('btnAlbumShuffle');
     this.btnEditAlbum = document.getElementById('btnEditAlbum');
+    this.btnDeleteAlbum = document.getElementById('btnDeleteAlbum');
     this.albumTracksList = document.getElementById('albumTracksList');
     this.localTracksList = document.getElementById('localTracksList');
     this.inputCatalogSearch = null;
@@ -912,6 +914,8 @@ class LyricsApp {
     this.inputEntityYear = document.getElementById('inputEntityYear');
     this.editEntityError = document.getElementById('editEntityError');
     this.btnSaveEntityEdit = document.getElementById('btnSaveEntityEdit');
+    this.btnDeleteEntity = document.getElementById('btnDeleteEntity');
+    this.btnDeleteEntityLabel = document.getElementById('btnDeleteEntityLabel');
 
     // Cover Artwork Form Elements
     this.coverPreviewBox = document.getElementById('coverPreviewBox');
@@ -1135,6 +1139,9 @@ class LyricsApp {
     }
 
     // Show Admin Badge if Admin
+    if (this.btnDeleteArtist) this.btnDeleteArtist.style.display = isAdmin ? 'inline-flex' : 'none';
+    if (this.btnDeleteAlbum) this.btnDeleteAlbum.style.display = isAdmin ? 'inline-flex' : 'none';
+    if (this.btnDeleteEntity) this.btnDeleteEntity.style.display = isAdmin ? 'inline-flex' : 'none';
     if (isAdmin) {
       if (this.publicSubmitCheckLabel) {
         this.publicSubmitCheckLabel.textContent = 'Directly publish to Global Catalog (Admin)';
@@ -2947,10 +2954,31 @@ class LyricsApp {
         }
       });
     }
+    if (this.btnDeleteArtist) {
+      this.btnDeleteArtist.addEventListener('click', () => {
+        if (this._activeArtistEntity) {
+          this.handleDeleteEntity('artist', this._activeArtistEntity);
+        }
+      });
+    }
     if (this.btnEditAlbum) {
       this.btnEditAlbum.addEventListener('click', () => {
         if (this._activeAlbumEntity) {
           this.openEditEntityModal('album', this._activeAlbumEntity);
+        }
+      });
+    }
+    if (this.btnDeleteAlbum) {
+      this.btnDeleteAlbum.addEventListener('click', () => {
+        if (this._activeAlbumEntity) {
+          this.handleDeleteEntity('album', this._activeAlbumEntity);
+        }
+      });
+    }
+    if (this.btnDeleteEntity) {
+      this.btnDeleteEntity.addEventListener('click', () => {
+        if (this._editingEntityKind && this._editingEntityTarget) {
+          this.handleDeleteEntity(this._editingEntityKind, this._editingEntityTarget, { fromModal: true });
         }
       });
     }
@@ -4857,6 +4885,8 @@ class LyricsApp {
           e.stopPropagation();
           this.openEditEntityModal('artist', artist);
         });
+        const delRowBtn = this._createEntityDeleteButton('artist', artist, true);
+        if (delRowBtn) row.querySelector('.library-entity-row-actions')?.appendChild(delRowBtn);
         row.addEventListener('click', () => this.openArtistDetail(artist.id));
         frag.appendChild(row);
       } else {
@@ -4880,6 +4910,8 @@ class LyricsApp {
           e.stopPropagation();
           this.openEditEntityModal('artist', artist);
         });
+        const delCardBtn = this._createEntityDeleteButton('artist', artist, false);
+        if (delCardBtn) card.prepend(delCardBtn);
         card.addEventListener('click', () => this.openArtistDetail(artist.id));
         frag.appendChild(card);
       }
@@ -4901,6 +4933,9 @@ class LyricsApp {
     if (!artist || !this.singleArtistView) return;
 
     this._activeArtistEntity = artist;
+    if (this.btnDeleteArtist) {
+      this.btnDeleteArtist.style.display = this.isAdmin ? 'inline-flex' : 'none';
+    }
     this._syncLibraryViewToolbar('artists', '', false);
     if (this.artistsContainer) this.artistsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
@@ -5014,6 +5049,8 @@ class LyricsApp {
           e.stopPropagation();
           this.openEditEntityModal('album', alb);
         });
+        const delRowBtn = this._createEntityDeleteButton('album', alb, true);
+        if (delRowBtn) row.querySelector('.library-entity-row-actions')?.appendChild(delRowBtn);
         row.addEventListener('click', () => this.openAlbumDetail(alb.id));
         frag.appendChild(row);
       } else {
@@ -5037,6 +5074,8 @@ class LyricsApp {
           e.stopPropagation();
           this.openEditEntityModal('album', alb);
         });
+        const delCardBtn = this._createEntityDeleteButton('album', alb, false);
+        if (delCardBtn) card.prepend(delCardBtn);
         card.addEventListener('click', () => this.openAlbumDetail(alb.id));
         frag.appendChild(card);
       }
@@ -5050,6 +5089,9 @@ class LyricsApp {
     if (!album || !this.singleAlbumView) return;
 
     this._activeAlbumEntity = album;
+    if (this.btnDeleteAlbum) {
+      this.btnDeleteAlbum.style.display = this.isAdmin ? 'inline-flex' : 'none';
+    }
     this._syncLibraryViewToolbar('albums', '', false);
     if (this.albumsContainer) this.albumsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
@@ -5076,10 +5118,40 @@ class LyricsApp {
     }
   }
 
+  _createEntityDeleteButton(kind, entity, isList) {
+    if (!this.isAdmin || !entity) return null;
+    const btn = document.createElement('button');
+    const label = kind === 'artist' ? 'Delete Zemari' : 'Delete Collection';
+    const name = kind === 'artist' ? (entity.name || 'Zemari') : (entity.title || 'Collection');
+    btn.className = isList
+      ? 'btn-pill btn-track-icon btn-danger-pill btn-delete-entity-row'
+      : 'entity-card-delete-btn';
+    btn.type = 'button';
+    btn.title = label;
+    btn.setAttribute('aria-label', `${label}: ${name}`);
+    btn.innerHTML = `
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <polyline points="3 6 5 6 21 6" />
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      </svg>
+    `;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handleDeleteEntity(kind, entity);
+    });
+    return btn;
+  }
+
   openEditEntityModal(kind, entity) {
     if (!this.editEntityModal || !entity) return;
     this._editingEntityKind = kind;
     this._editingEntityTarget = entity;
+    if (this.btnDeleteEntity) {
+      this.btnDeleteEntity.style.display = this.isAdmin ? 'inline-flex' : 'none';
+    }
+    if (this.btnDeleteEntityLabel) {
+      this.btnDeleteEntityLabel.textContent = kind === 'artist' ? 'Delete Zemari' : 'Delete Collection';
+    }
     this._editEntityCoverFile = null;
     this._editEntityCoverUrl = entity.cover || 'brand/elm-default-cover.svg';
 
@@ -5501,6 +5573,128 @@ class LyricsApp {
       if (this.btnSaveEntityEdit) {
         this.btnSaveEntityEdit.disabled = false;
         this.btnSaveEntityEdit.textContent = this._editEntityBtnLabel || 'Save Changes';
+      }
+    }
+  }
+
+  async handleDeleteEntity(kind, entity, { fromModal = false } = {}) {
+    if (!this.isAdmin || !entity || !kind) return;
+
+    const tracks = entity.tracks || [];
+    const entityLabel = kind === 'artist' ? 'Zemari' : 'Collection';
+    const entityName = kind === 'artist' ? (entity.name || 'this Zemari') : (entity.title || 'this Collection');
+    const trackCount = tracks.length;
+    const trackWord = trackCount === 1 ? 'Mezmur' : 'Mezmurs';
+
+    let message = '';
+    if (kind === 'artist') {
+      const albCount = typeof entity.albumCount === 'number'
+        ? entity.albumCount
+        : (entity.albums || []).filter((a) => !a.isSingle).length;
+      const albWord = albCount === 1 ? 'collection' : 'collections';
+      message = `Permanently delete Zemari "${entityName}" along with ${albCount} ${albWord} and ${trackCount} ${trackWord} from the Global Cloud Catalog, R2 storage, and local cache? This cannot be undone.`;
+    } else {
+      message = trackCount > 0
+        ? `Permanently delete collection "${entityName}" and all ${trackCount} ${trackWord} in it from the Global Cloud Catalog, R2 storage, and local cache? This cannot be undone.`
+        : `Permanently delete collection "${entityName}" from the Global Cloud Catalog? This cannot be undone.`;
+    }
+
+    const confirmed = await AppDialog.confirm({
+      title: `Delete ${entityLabel} From Catalog`,
+      message,
+      confirmText: 'Delete Permanently',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    const triggerBtn = fromModal
+      ? this.btnDeleteEntity
+      : (kind === 'artist' ? this.btnDeleteArtist : this.btnDeleteAlbum);
+    const prevBtnHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Deleting...';
+    }
+    if (this.editEntityError) {
+      this.editEntityError.style.display = 'none';
+      this.editEntityError.textContent = '';
+    }
+
+    try {
+      if (kind === 'artist') {
+        await FirebaseService.deleteArtistCatalog(entity);
+      } else {
+        await FirebaseService.deleteAlbumCatalog(entity);
+      }
+
+      const deletedTrackIds = new Set(tracks.map((t) => t.id));
+      let localChanged = false;
+      for (const tr of [...this.tracks]) {
+        const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+        const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+        const matchesLocal = kind === 'artist'
+          ? (trArtistId === entity.id || (entity.name && (tr.artist || '').trim() === entity.name.trim()))
+          : (trAlbumId === entity.id);
+        if (matchesLocal || deletedTrackIds.has(tr.id)) {
+          deletedTrackIds.add(tr.id);
+          await Storage.deleteTrack(tr.id);
+          localChanged = true;
+        }
+      }
+      if (localChanged) {
+        this.tracks = await Storage.getAllTracks();
+      }
+
+      if (this.editEntityModal && fromModal) {
+        this.editEntityModal.classList.remove('active');
+      }
+
+      await this.loadPublicCatalog();
+
+      if (this.currentTrack && deletedTrackIds.has(this.currentTrack.id)) {
+        const allAvailable = [...this.publicTracks, ...this.tracks];
+        if (allAvailable.length > 0) {
+          await this.loadTrack(allAvailable[0], false);
+        } else {
+          this.renderEmptyLibraryState();
+        }
+      }
+
+      if (kind === 'artist' && this._activeArtistEntity?.id === entity.id) {
+        this._activeArtistEntity = null;
+        if (this.singleArtistView && this.singleArtistView.style.display !== 'none') {
+          this.singleArtistView.style.display = 'none';
+          if (this.artistsContainer) this.artistsContainer.style.display = 'flex';
+          if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'flex';
+        }
+      } else if (kind === 'album' && this._activeAlbumEntity?.id === entity.id) {
+        this._activeAlbumEntity = null;
+        if (this.singleAlbumView && this.singleAlbumView.style.display !== 'none') {
+          this.singleAlbumView.style.display = 'none';
+          if (this.albumsContainer) this.albumsContainer.style.display = 'flex';
+          if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'flex';
+        }
+      }
+
+      this.renderArtistsDirectory();
+      this.renderAlbumsDirectory();
+      if (this.currentView === 'library') this.renderLibraryView();
+      this.renderHomePage();
+      this.populateTracksModal();
+      this.showToast(`Deleted ${entityLabel} "${entityName}" from catalog!`, 3400);
+    } catch (err) {
+      console.error('Entity delete error:', err);
+      const errMsg = err?.message || `Could not delete ${entityLabel.toLowerCase()}.`;
+      if (fromModal && this.editEntityError) {
+        this.editEntityError.textContent = errMsg;
+        this.editEntityError.style.display = 'block';
+      } else {
+        this.showToast(errMsg, 3800);
+      }
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = prevBtnHtml;
       }
     }
   }

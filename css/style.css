@@ -7901,7 +7901,8 @@ elm-logo {
   transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
 }
 
-.entity-card-edit-btn {
+.entity-card-edit-btn,
+.entity-card-delete-btn {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -7921,6 +7922,11 @@ elm-logo {
   transition: opacity 0.16s ease, transform 0.16s ease, color 0.16s ease;
 }
 
+.entity-card-delete-btn {
+  right: 38px;
+  color: rgba(252, 165, 165, 0.85);
+}
+
 .catalog-entity-card:hover .entity-card-edit-btn,
 .entity-card-edit-btn:hover,
 .entity-card-edit-btn:focus-visible {
@@ -7928,6 +7934,17 @@ elm-logo {
   background: transparent;
   border-color: transparent;
   color: #fef08a;
+  transform: scale(1.1);
+  outline: none;
+}
+
+.catalog-entity-card:hover .entity-card-delete-btn,
+.entity-card-delete-btn:hover,
+.entity-card-delete-btn:focus-visible {
+  opacity: 1;
+  background: transparent;
+  border-color: transparent;
+  color: #f87171;
   transform: scale(1.1);
   outline: none;
 }
@@ -8088,12 +8105,17 @@ elm-logo {
     text-overflow: ellipsis;
   }
 
-  .entity-card-edit-btn {
+  .entity-card-edit-btn,
+  .entity-card-delete-btn {
     top: 6px;
     right: 6px;
     width: 26px;
     height: 26px;
     opacity: 0.85;
+  }
+
+  .entity-card-delete-btn {
+    right: 34px;
   }
 
   .entity-banner-header {

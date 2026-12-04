@@ -701,6 +701,220 @@ export const FirebaseService = {
     return { id: trackId, ...payload };
   },
 
+  _collectR2Candidates(record, targetSet) {
+    if (!record || typeof record !== 'object') return;
+    for (const key of ['audioUrl', 'cover', 'discCenter', 'artistCover', 'albumCover']) {
+      const val = record[key];
+      if (this.isR2Url(val) && !String(val).includes('weleta_cover')) {
+        targetSet.add(val);
+      }
+    }
+  },
+
+  async _deleteUnreferencedR2Media(
+    candidates,
+    { excludeTrackIds = new Set(), excludeArtistIds = new Set(), excludeAlbumIds = new Set(), snaps = null } = {}
+  ) {
+    const uniqueCandidates = Array.from(candidates || []).filter(
+      (u) => this.isR2Url(u) && !String(u).includes('weleta_cover')
+    );
+    if (uniqueCandidates.length === 0) return [];
+
+    try {
+      const [tracksSnap, artistsSnap, albumsSnap] = snaps || await Promise.all([
+        getDocs(collection(db, 'public_tracks')),
+        getDocs(collection(db, 'artists')),
+        getDocs(collection(db, 'albums'))
+      ]);
+      const stillReferenced = new Set();
+      tracksSnap.forEach((d) => {
+        if (excludeTrackIds.has(d.id)) return;
+        const tr = d.data() || {};
+        if (tr.audioUrl) stillReferenced.add(tr.audioUrl);
+        if (tr.cover) stillReferenced.add(tr.cover);
+        if (tr.discCenter) stillReferenced.add(tr.discCenter);
+        if (tr.artistCover) stillReferenced.add(tr.artistCover);
+      });
+      artistsSnap.forEach((d) => {
+        if (excludeArtistIds.has(d.id)) return;
+        const a = d.data() || {};
+        if (a.cover) stillReferenced.add(a.cover);
+      });
+      albumsSnap.forEach((d) => {
+        if (excludeAlbumIds.has(d.id)) return;
+        const al = d.data() || {};
+        if (al.cover) stillReferenced.add(al.cover);
+      });
+      const toDelete = uniqueCandidates.filter((u) => !stillReferenced.has(u));
+      if (toDelete.length > 0) {
+        await this.deleteMediaFromR2(toDelete);
+        console.info('Deleted unreferenced R2 assets:', toDelete);
+      }
+      return toDelete;
+    } catch (r2Err) {
+      console.warn('R2 media deletion warning (will continue Firestore deletion):', r2Err);
+      return [];
+    }
+  },
+
+  async deleteArtistCatalog(artistOrId) {
+    if (!db) throw new Error('Firestore not initialized');
+    const isObj = typeof artistOrId === 'object' && artistOrId !== null;
+    const targetId = typeof artistOrId === 'string'
+      ? artistOrId
+      : (artistOrId?.id || makeArtistId(artistOrId?.name || '', artistOrId?.nameEn || ''));
+    const targetName = isObj ? (artistOrId.name || '').trim() : '';
+    const targetNameEn = isObj ? (artistOrId.nameEn || '').trim() : '';
+
+    const [tracksSnap, artistsSnap, albumsSnap] = await Promise.all([
+      getDocs(collection(db, 'public_tracks')),
+      getDocs(collection(db, 'artists')),
+      getDocs(collection(db, 'albums'))
+    ]);
+
+    const artistDocIds = new Set();
+    const albumDocIds = new Set();
+    const trackDocIds = new Set();
+    const r2Candidates = new Set();
+    if (isObj) this._collectR2Candidates(artistOrId, r2Candidates);
+
+    artistsSnap.forEach((d) => {
+      const a = d.data() || {};
+      const nameMatch = targetName && (a.name || '').trim() === targetName;
+      const enMatch = targetNameEn && (a.nameEn || '').trim() === targetNameEn;
+      if (d.id === targetId || nameMatch || enMatch) {
+        artistDocIds.add(d.id);
+        this._collectR2Candidates(a, r2Candidates);
+      }
+    });
+    if (targetId) artistDocIds.add(targetId);
+
+    albumsSnap.forEach((d) => {
+      const alb = d.data() || {};
+      const matchesArtist = (alb.artistId && artistDocIds.has(alb.artistId)) ||
+        (targetName && (alb.artistName || '').trim() === targetName);
+      if (matchesArtist) {
+        albumDocIds.add(d.id);
+        this._collectR2Candidates(alb, r2Candidates);
+      }
+    });
+
+    tracksSnap.forEach((d) => {
+      const tr = d.data() || {};
+      const derivedId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+      const matchesTrack = artistDocIds.has(derivedId) ||
+        (tr.artistId && artistDocIds.has(tr.artistId)) ||
+        (targetName && (tr.artist || '').trim() === targetName);
+      if (matchesTrack) {
+        trackDocIds.add(d.id);
+        this._collectR2Candidates(tr, r2Candidates);
+      }
+    });
+
+    await this._deleteUnreferencedR2Media(r2Candidates, {
+      excludeTrackIds: trackDocIds,
+      excludeArtistIds: artistDocIds,
+      excludeAlbumIds: albumDocIds,
+      snaps: [tracksSnap, artistsSnap, albumsSnap]
+    });
+
+    const deleteJobs = [];
+    trackDocIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'public_tracks', id))));
+    albumDocIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'albums', id))));
+    artistDocIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'artists', id))));
+    await Promise.all(deleteJobs);
+
+    return {
+      deletedTracks: trackDocIds.size,
+      deletedAlbums: albumDocIds.size,
+      deletedArtists: artistDocIds.size
+    };
+  },
+
+  async deleteAlbumCatalog(albumOrId) {
+    if (!db) throw new Error('Firestore not initialized');
+    const isObj = typeof albumOrId === 'object' && albumOrId !== null;
+    const targetArtistId = isObj ? (albumOrId.artistId || makeArtistId(albumOrId.artistName || '', '')) : '';
+    const targetTitle = isObj ? (albumOrId.title || 'Single').trim() : '';
+    const targetAlbumId = typeof albumOrId === 'string'
+      ? albumOrId
+      : (albumOrId?.id || makeAlbumId(targetArtistId, targetTitle));
+
+    const [tracksSnap, artistsSnap, albumsSnap] = await Promise.all([
+      getDocs(collection(db, 'public_tracks')),
+      getDocs(collection(db, 'artists')),
+      getDocs(collection(db, 'albums'))
+    ]);
+
+    const albumDocIds = new Set();
+    const trackDocIds = new Set();
+    const orphanArtistIds = new Set();
+    const r2Candidates = new Set();
+    if (isObj) this._collectR2Candidates(albumOrId, r2Candidates);
+
+    let resolvedArtistId = targetArtistId;
+    albumsSnap.forEach((d) => {
+      if (d.id === targetAlbumId) {
+        const alb = d.data() || {};
+        albumDocIds.add(d.id);
+        if (!resolvedArtistId && alb.artistId) resolvedArtistId = alb.artistId;
+        this._collectR2Candidates(alb, r2Candidates);
+      }
+    });
+    if (targetAlbumId && !(isObj && albumOrId.isSingle)) {
+      albumDocIds.add(targetAlbumId);
+    }
+
+    tracksSnap.forEach((d) => {
+      const tr = d.data() || {};
+      const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+      const trAlbumId = tr.albumId || makeAlbumId(trArtistId, tr.album || 'Single');
+      if (trAlbumId === targetAlbumId) {
+        trackDocIds.add(d.id);
+        if (!resolvedArtistId && trArtistId) resolvedArtistId = trArtistId;
+        this._collectR2Candidates(tr, r2Candidates);
+      }
+    });
+
+    // Clean up parent artist doc only if no remaining cloud tracks belong to it
+    if (resolvedArtistId) {
+      let hasRemainingArtistTrack = false;
+      tracksSnap.forEach((d) => {
+        if (trackDocIds.has(d.id)) return;
+        const tr = d.data() || {};
+        const trArtistId = tr.artistId || makeArtistId(tr.artist || '', tr.artistEn || '');
+        if (trArtistId === resolvedArtistId) hasRemainingArtistTrack = true;
+      });
+      if (!hasRemainingArtistTrack) {
+        artistsSnap.forEach((d) => {
+          if (d.id === resolvedArtistId) {
+            orphanArtistIds.add(d.id);
+            this._collectR2Candidates(d.data() || {}, r2Candidates);
+          }
+        });
+      }
+    }
+
+    await this._deleteUnreferencedR2Media(r2Candidates, {
+      excludeTrackIds: trackDocIds,
+      excludeArtistIds: orphanArtistIds,
+      excludeAlbumIds: albumDocIds,
+      snaps: [tracksSnap, artistsSnap, albumsSnap]
+    });
+
+    const deleteJobs = [];
+    trackDocIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'public_tracks', id))));
+    albumDocIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'albums', id))));
+    orphanArtistIds.forEach((id) => deleteJobs.push(deleteDoc(doc(db, 'artists', id))));
+    await Promise.all(deleteJobs);
+
+    return {
+      deletedTracks: trackDocIds.size,
+      deletedAlbums: albumDocIds.size,
+      deletedArtists: orphanArtistIds.size
+    };
+  },
+
   async deletePublicTrack(trackOrId) {
     if (!db) throw new Error('Firestore not initialized');
     const trackId = typeof trackOrId === 'string' ? trackOrId : trackOrId?.id;
@@ -719,45 +933,14 @@ export const FirebaseService = {
 
     // Delete associated R2 audio and custom cover only if no other catalog item references them
     if (trackObj) {
-      const candidates = [];
-      if (this.isR2Url(trackObj.audioUrl)) {
-        candidates.push(trackObj.audioUrl);
+      const candidates = new Set();
+      if (this.isR2Url(trackObj.audioUrl)) candidates.add(trackObj.audioUrl);
+      if (this.isR2Url(trackObj.cover) && !String(trackObj.cover).includes('weleta_cover')) {
+        candidates.add(trackObj.cover);
       }
-      if (this.isR2Url(trackObj.cover) && !trackObj.cover.includes('weleta_cover')) {
-        candidates.push(trackObj.cover);
-      }
-      if (candidates.length > 0) {
-        try {
-          const [tracksSnap, artistsSnap, albumsSnap] = await Promise.all([
-            getDocs(collection(db, 'public_tracks')),
-            getDocs(collection(db, 'artists')),
-            getDocs(collection(db, 'albums'))
-          ]);
-          const stillReferenced = new Set();
-          tracksSnap.forEach((d) => {
-            if (d.id === trackId) return;
-            const tr = d.data() || {};
-            if (tr.audioUrl) stillReferenced.add(tr.audioUrl);
-            if (tr.cover) stillReferenced.add(tr.cover);
-            if (tr.discCenter) stillReferenced.add(tr.discCenter);
-          });
-          artistsSnap.forEach((d) => {
-            const a = d.data() || {};
-            if (a.cover) stillReferenced.add(a.cover);
-          });
-          albumsSnap.forEach((d) => {
-            const al = d.data() || {};
-            if (al.cover) stillReferenced.add(al.cover);
-          });
-          const toDelete = candidates.filter((u) => !stillReferenced.has(u));
-          if (toDelete.length > 0) {
-            await this.deleteMediaFromR2(toDelete);
-            console.info('Deleted R2 assets for public track:', toDelete);
-          }
-        } catch (r2Err) {
-          console.warn('R2 media deletion warning (will continue Firestore deletion):', r2Err);
-        }
-      }
+      await this._deleteUnreferencedR2Media(candidates, {
+        excludeTrackIds: trackId ? new Set([trackId]) : new Set()
+      });
     }
 
     if (trackId) {

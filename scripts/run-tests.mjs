@@ -82,6 +82,11 @@ async function run() {
   assert.ok(css.includes('#app:not(.tab-lyrics-active) #btnToggleFullscreen'), 'Missing lyrics-only fullscreen button CSS rule');
   assert.ok(css.includes('.jump-card.elm-skeleton-card'), 'Missing Continue Listening skeleton CSS rule');
   assert.ok(css.includes('#listenTogetherBtnText'), 'Missing responsive Listen Together text hide CSS rule');
+  assert.ok(css.includes('.entity-card-delete-btn'), 'Missing .entity-card-delete-btn CSS rule');
+  assert.ok(htmlIds.has('btnDeleteArtist') && htmlIds.has('btnDeleteAlbum') && htmlIds.has('btnDeleteEntity'), 'Missing Admin delete buttons in index.html');
+  const firebaseSvcSrc = fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8');
+  assert.ok(firebaseSvcSrc.includes('async deleteArtistCatalog(') && firebaseSvcSrc.includes('async deleteAlbumCatalog('), 'firebase-service.js must define deleteArtistCatalog and deleteAlbumCatalog');
+  assert.ok(appJs.includes('async handleDeleteEntity(') && appJs.includes('if (!this.isAdmin || !entity || !kind) return;'), 'app.js must implement admin-gated handleDeleteEntity');
   assert.ok(!htmlIds.has('userNameLabel'), 'Top bar profile pill should not render userNameLabel');
   assert.ok(!fs.existsSync(path.join(ROOT, 'assets/abinet_portrait.jpg')), 'Duplicate abinet_portrait.jpg should be removed');
   assert.ok(!fs.existsSync(path.join(ROOT, 'js/data/sample-songs.js')), 'Unused sample-songs.js should be removed');
