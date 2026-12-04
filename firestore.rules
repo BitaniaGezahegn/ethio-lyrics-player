@@ -272,8 +272,7 @@ service cloud.firestore {
              isOptionalNullableString(data, 'localSourceTrackId', 200) &&
              isValidString(data.contributorNote, 0, 2000) &&
              isValidString(data.submittedByEmail, 1, 320) &&
-             isValidString(data.submittedByName, 0, 200) &&
-             data.submittedAt is timestamp;
+             isValidString(data.submittedByName, 0, 200);
     }
 
     function isValidSubmissionCreate(data) {
@@ -292,7 +291,8 @@ service cloud.firestore {
     function isValidSubmissionUpdate(data, existing) {
       return isValidSubmissionBase(data) &&
              data.status in ['pending', 'approved', 'rejected'] &&
-             data.submittedAt == existing.submittedAt;
+             data.submittedAt is timestamp &&
+             (!('submittedAt' in existing) || data.submittedAt == existing.submittedAt);
     }
 
     function isValidUserSync(data) {
