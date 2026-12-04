@@ -189,7 +189,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.2';
-    this.cacheVersion = 'v65';
+    this.cacheVersion = 'v66';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -198,15 +198,24 @@ class LyricsApp {
     setTimeout(() => this.dismissSplashScreen(), 3500);
     const isNativeWebView = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     if ('serviceWorker' in navigator && !isNativeWebView) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !swReloading) {
+          swReloading = true;
+          window.location.reload();
+        }
+      });
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').then((reg) => {
           this.swRegistration = reg;
+          reg.update().catch(() => {});
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;
             if (newWorker) {
               newWorker.addEventListener('statechange', () => {
                 if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  this.showToast('🚀 New app version installed! Reload to apply.', 4000);
+                  this.showToast('🚀 New app version installed! Updating...', 2500);
                 }
               });
             }

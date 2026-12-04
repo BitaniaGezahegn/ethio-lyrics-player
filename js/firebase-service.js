@@ -217,6 +217,16 @@ export const FirebaseService = {
   // -------------------------------------------------------------
   // Cloudflare R2 Direct Media Upload (via Pages Function /api/upload)
   // -------------------------------------------------------------
+  _getUploadApiUrl(query = '') {
+    try {
+      const host = typeof window !== 'undefined' ? (window.location?.hostname || '').toLowerCase() : '';
+      if (host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
+        return `https://ethio-lyrics-player.pages.dev/api/upload${query}`;
+      }
+    } catch {}
+    return `/api/upload${query}`;
+  },
+
   async uploadMediaToR2(fileOrBlob, { kind = 'audio', fileName = 'media.bin', scope = '', onProgress = null } = {}) {
     if (!fileOrBlob) throw new Error('No file provided for upload.');
     const user = this.getCurrentUser();
@@ -230,7 +240,7 @@ export const FirebaseService = {
 
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/upload', true);
+      xhr.open('POST', this._getUploadApiUrl(), true);
       xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
       xhr.setRequestHeader('Content-Type', mimeType);
       xhr.setRequestHeader('X-Upload-Kind', kind);
@@ -281,7 +291,7 @@ export const FirebaseService = {
     if (items.length === 0) return {};
 
     const idToken = await user.getIdToken();
-    const res = await fetch('/api/upload', {
+    const res = await fetch(this._getUploadApiUrl(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -301,7 +311,7 @@ export const FirebaseService = {
     const user = this.getCurrentUser();
     if (!user) throw new Error('Must be signed in as Admin to inspect R2 storage.');
     const idToken = await user.getIdToken();
-    const res = await fetch('/api/upload?action=list', {
+    const res = await fetch(this._getUploadApiUrl('?action=list'), {
       headers: {
         'Authorization': `Bearer ${idToken}`
       }
@@ -321,7 +331,7 @@ export const FirebaseService = {
     const r2Items = items.filter((u) => this.isR2Url(u));
     if (r2Items.length === 0) return { ok: true, deleted: [] };
 
-    const res = await fetch('/api/upload', {
+    const res = await fetch(this._getUploadApiUrl(), {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
@@ -787,12 +797,14 @@ export const FirebaseService = {
       ? this._sanitizeCloudUrlForFirestore(submission.originalCover, 'brand/elm-default-cover.svg')
       : null;
 
+    const trimOptId = (val) => (val ? String(val).slice(0, 200) : null);
+
     const payload = {
       type: submission.type || (submission.targetTrackId ? 'metadata_edit' : 'new_song'),
-      targetTrackId: submission.targetTrackId || submission.originalTrackId || null,
-      targetArtistId: submission.targetArtistId || null,
-      targetAlbumId: submission.targetAlbumId || null,
-      originalArtistId: submission.originalArtistId || null,
+      targetTrackId: trimOptId(submission.targetTrackId || submission.originalTrackId),
+      targetArtistId: trimOptId(submission.targetArtistId),
+      targetAlbumId: trimOptId(submission.targetAlbumId),
+      originalArtistId: trimOptId(submission.originalArtistId),
       originalCover: safeOriginalCover,
       originalTitle: submission.originalTitle ? String(submission.originalTitle).slice(0, 200) : null,
       originalArtist: submission.originalArtist ? String(submission.originalArtist).slice(0, 200) : null,
