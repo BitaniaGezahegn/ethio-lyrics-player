@@ -5194,6 +5194,9 @@ class LyricsApp {
     }
 
     try {
+      const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
+      const needsCloudCoverUpload = Boolean(this._editEntityCoverFile && this.currentUser && (this.isAdmin || hasCloudTracks));
+
       let resolvedCover = (this.inputEntityCoverUrl && this.inputEntityCoverUrl.value.trim())
         || this._editEntityCoverUrl
         || entity.cover
@@ -5212,9 +5215,21 @@ class LyricsApp {
             scope: this.isAdmin ? 'live' : 'pending'
           });
         } catch (err) {
-          console.warn('Entity cover R2 upload warning, continuing with fallback cover:', err);
+          if (needsCloudCoverUpload) {
+            throw new Error(`Could not upload artwork to Cloudflare R2: ${err?.message || 'Upload unavailable on this host'}`);
+          }
+          console.warn('Entity cover R2 upload warning, continuing with local cover:', err);
         }
       }
+
+      const toFirestoreCover = (val, fallback) => {
+        if (typeof val === 'string' && !/^(data|blob):/i.test(val) && val.length <= 1000) {
+          return val;
+        }
+        return (typeof fallback === 'string' && !/^(data|blob):/i.test(fallback) && fallback.length <= 1000)
+          ? fallback
+          : 'brand/elm-default-cover.svg';
+      };
 
       if (kind === 'artist') {
         const nameEn = (this.inputEntityNameEn ? this.inputEntityNameEn.value.trim() : '') || primaryName;
@@ -5222,7 +5237,6 @@ class LyricsApp {
         const newArtistId = makeArtistId(primaryName, nameEn);
         const oldCover = entity.cover || 'brand/elm-default-cover.svg';
 
-        const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
         const submittedForReview = !this.isAdmin && hasCloudTracks && !!this.currentUser;
 
         // Update local IndexedDB tracks matching old artist when not pending cloud moderation
@@ -5258,15 +5272,14 @@ class LyricsApp {
           });
           await this.loadPublicCatalog();
         } else if (submittedForReview) {
-          const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
-            ? (entity.cover || 'brand/elm-default-cover.svg')
-            : resolvedCover;
+          const cloudCover = toFirestoreCover(resolvedCover, entity.cover);
+          const safeOriginalCover = toFirestoreCover(entity.cover, 'brand/elm-default-cover.svg');
           await FirebaseService.submitForReview({
             type: 'artist_edit',
             targetArtistId: entity.id,
             originalTitle: entity.name,
             originalArtist: entity.name,
-            originalCover: entity.cover || 'brand/elm-default-cover.svg',
+            originalCover: safeOriginalCover,
             title: primaryName,
             titleEn: nameEn,
             artist: primaryName,
@@ -5356,7 +5369,6 @@ class LyricsApp {
         const newAlbumId = makeAlbumId(targetArtistId, primaryName);
         const oldCover = entity.cover || 'brand/elm-default-cover.svg';
 
-        const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
         const submittedForReview = !this.isAdmin && hasCloudTracks && !!this.currentUser;
 
         if (!submittedForReview) {
@@ -5398,16 +5410,15 @@ class LyricsApp {
           });
           await this.loadPublicCatalog();
         } else if (submittedForReview) {
-          const cloudCover = typeof resolvedCover === 'string' && resolvedCover.startsWith('data:') && resolvedCover.length > 60000
-            ? (entity.cover || 'brand/elm-default-cover.svg')
-            : resolvedCover;
+          const cloudCover = toFirestoreCover(resolvedCover, entity.cover);
+          const safeOriginalCover = toFirestoreCover(entity.cover, 'brand/elm-default-cover.svg');
           await FirebaseService.submitForReview({
             type: 'album_edit',
             targetAlbumId: entity.id,
             originalTitle: entity.title,
             originalArtistId: entity.artistId,
             originalArtist: entity.artistName,
-            originalCover: entity.cover || 'brand/elm-default-cover.svg',
+            originalCover: safeOriginalCover,
             title: primaryName,
             titleEn: primaryName,
             artist: targetArtistName,
@@ -6217,9 +6228,11 @@ class LyricsApp {
       }
     }
     const candidate = this.selectedCoverDataUrl || fallbackCover || 'brand/elm-default-cover.svg';
-    // Avoid storing multi-hundred-KB base64 images in Firestore documents
-    if (typeof candidate === 'string' && candidate.startsWith('data:') && candidate.length > 60000) {
-      return 'brand/elm-default-cover.svg';
+    // Firestore security rules limit cover URLs to 1000 chars (never send inline base64 data URIs)
+    if (typeof candidate === 'string' && (/^(data|blob):/i.test(candidate) || candidate.length > 1000)) {
+      return (typeof fallbackCover === 'string' && !/^(data|blob):/i.test(fallbackCover) && fallbackCover.length <= 1000)
+        ? fallbackCover
+        : 'brand/elm-default-cover.svg';
     }
     return candidate;
   }

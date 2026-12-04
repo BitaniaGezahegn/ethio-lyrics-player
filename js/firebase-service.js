@@ -760,17 +760,32 @@ export const FirebaseService = {
   // -------------------------------------------------------------
   // Community Submissions & Metadata Review Pipeline
   // -------------------------------------------------------------
+  _sanitizeCloudUrlForFirestore(rawUrl, fallback = '') {
+    const clean = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!clean) return fallback;
+    if (/^(data|blob):/i.test(clean) || clean.length > 1000) {
+      return fallback;
+    }
+    return clean;
+  },
+
   async submitForReview(submission) {
     if (!db) throw new Error('Firestore not initialized');
     const colRef = collection(db, 'submissions');
     const user = this.getCurrentUser();
 
-    const artist = submission.artist || 'Unknown Zemari';
-    const artistEn = submission.artistEn || artist;
-    const album = submission.album || 'Single';
-    const artistId = submission.artistId || makeArtistId(artist, artistEn);
-    const albumId = submission.albumId || makeAlbumId(artistId, album);
-    const hymnCategory = submission.hymnCategory || submission.genre || '';
+    const artist = String(submission.artist || 'Unknown Zemari').trim().slice(0, 200) || 'Unknown Zemari';
+    const artistEn = String(submission.artistEn || artist).trim().slice(0, 200) || artist;
+    const album = String(submission.album || 'Single').trim().slice(0, 200) || 'Single';
+    const title = String(submission.title || 'Untitled').trim().slice(0, 200) || 'Untitled';
+    const titleEn = String(submission.titleEn || title).trim().slice(0, 200) || title;
+    const artistId = String(submission.artistId || makeArtistId(artist, artistEn)).slice(0, 200);
+    const albumId = String(submission.albumId || makeAlbumId(artistId, album)).slice(0, 200);
+    const hymnCategory = String(submission.hymnCategory || submission.genre || '').slice(0, 100);
+    const safeCover = this._sanitizeCloudUrlForFirestore(submission.cover, 'brand/elm-default-cover.svg');
+    const safeOriginalCover = submission.originalCover
+      ? this._sanitizeCloudUrlForFirestore(submission.originalCover, 'brand/elm-default-cover.svg')
+      : null;
 
     const payload = {
       type: submission.type || (submission.targetTrackId ? 'metadata_edit' : 'new_song'),
@@ -778,42 +793,42 @@ export const FirebaseService = {
       targetArtistId: submission.targetArtistId || null,
       targetAlbumId: submission.targetAlbumId || null,
       originalArtistId: submission.originalArtistId || null,
-      originalCover: submission.originalCover || null,
-      originalTitle: submission.originalTitle || null,
-      originalArtist: submission.originalArtist || null,
-      title: submission.title || 'Untitled',
-      titleEn: submission.titleEn || submission.title || 'Untitled',
+      originalCover: safeOriginalCover,
+      originalTitle: submission.originalTitle ? String(submission.originalTitle).slice(0, 200) : null,
+      originalArtist: submission.originalArtist ? String(submission.originalArtist).slice(0, 200) : null,
+      title,
+      titleEn,
       artist,
       artistEn,
       artistId,
       album,
       albumId,
-      bio: submission.bio || '',
-      genres: Array.isArray(submission.genres) ? submission.genres : [],
-      genre: submission.genre || hymnCategory || '',
+      bio: String(submission.bio || '').slice(0, 10000),
+      genres: Array.isArray(submission.genres) ? submission.genres.filter(Boolean).slice(0, 20) : [],
+      genre: String(submission.genre || hymnCategory || '').slice(0, 100),
       hymnCategory,
-      liturgicalSeason: submission.liturgicalSeason || '',
-      feastOrDedication: submission.feastOrDedication || '',
-      zemaMode: submission.zemaMode || '',
-      vocalStyle: submission.vocalStyle || '',
-      language: submission.language || '',
-      devotionalMood: submission.devotionalMood || '',
-      era: submission.era || '',
-      composer: submission.composer || '',
-      scriptureReference: submission.scriptureReference || '',
-      churchDebir: submission.churchDebir || '',
-      externalUrl: submission.externalUrl || '',
-      tags: Array.isArray(submission.tags) ? submission.tags : [],
+      liturgicalSeason: String(submission.liturgicalSeason || '').slice(0, 100),
+      feastOrDedication: String(submission.feastOrDedication || '').slice(0, 200),
+      zemaMode: String(submission.zemaMode || '').slice(0, 100),
+      vocalStyle: String(submission.vocalStyle || '').slice(0, 100),
+      language: String(submission.language || '').slice(0, 100),
+      devotionalMood: String(submission.devotionalMood || '').slice(0, 100),
+      era: String(submission.era || '').slice(0, 100),
+      composer: String(submission.composer || '').slice(0, 200),
+      scriptureReference: String(submission.scriptureReference || '').slice(0, 300),
+      churchDebir: String(submission.churchDebir || '').slice(0, 200),
+      externalUrl: this._sanitizeCloudUrlForFirestore(submission.externalUrl, ''),
+      tags: Array.isArray(submission.tags) ? submission.tags.filter(Boolean).slice(0, 30) : [],
       trackNumber: submission.trackNumber ? Number(submission.trackNumber) : null,
-      year: submission.year || new Date().getFullYear().toString(),
-      cover: submission.cover || 'brand/elm-default-cover.svg',
-      lrc: submission.lrc || '',
-      audioUrl: submission.audioUrl || '',
-      audioFileName: submission.audioFileName || '',
+      year: String(submission.year || new Date().getFullYear().toString()).slice(0, 20),
+      cover: safeCover,
+      lrc: String(submission.lrc || '').slice(0, 60000),
+      audioUrl: this._sanitizeCloudUrlForFirestore(submission.audioUrl, ''),
+      audioFileName: String(submission.audioFileName || '').slice(0, 300),
       localSourceTrackId: submission.localSourceTrackId || null,
-      contributorNote: submission.contributorNote || '',
-      submittedByEmail: user ? user.email : 'Anonymous Visitor',
-      submittedByName: user ? user.displayName || 'Visitor' : 'Visitor',
+      contributorNote: String(submission.contributorNote || '').slice(0, 2000),
+      submittedByEmail: (user && user.email) ? user.email : 'Anonymous Visitor',
+      submittedByName: user ? String(user.displayName || 'Visitor').slice(0, 200) : 'Visitor',
       submittedAt: serverTimestamp(),
       status: 'pending' // pending | approved | rejected
     };

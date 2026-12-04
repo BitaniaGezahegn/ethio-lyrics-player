@@ -283,7 +283,7 @@ service cloud.firestore {
              (
                (isAuthenticated() &&
                 request.auth.token.email is string &&
-                data.submittedByEmail == request.auth.token.email) ||
+                data.submittedByEmail.lower() == request.auth.token.email.lower()) ||
                (!isAuthenticated() &&
                 data.submittedByEmail == 'Anonymous Visitor')
              );
