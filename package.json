@@ -1,6 +1,6 @@
 {
   "name": "ethio-lyrics-player",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Modern Ethiopian Mezmur and synchronized lyrics player with real-time local and cloud listen-together synchronization.",
   "main": "local-sync-server.js",
   "scripts": {

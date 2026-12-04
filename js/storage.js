@@ -2,8 +2,9 @@
  * IndexedDB Persistent Storage for Songs, Audio Blobs, and LRC Lyrics
  */
 const DB_NAME = 'EthioLyricsDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'tracks';
+const CATALOG_CACHE_STORE = 'catalog_cache';
 
 let _dbPromise = null;
 
@@ -15,6 +16,9 @@ function openDB() {
       const db = e.target.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(CATALOG_CACHE_STORE)) {
+        db.createObjectStore(CATALOG_CACHE_STORE, { keyPath: 'key' });
       }
     };
     request.onsuccess = () => {
@@ -88,6 +92,10 @@ export const Storage = {
           year: track.year || new Date().getFullYear().toString(),
           cover: track.cover || 'brand/elm-default-cover.svg',
           discCenter: track.discCenter || track.cover || 'brand/elm-default-cover.svg',
+          artistCover: track.artistCover || '',
+          artistBio: track.artistBio || '',
+          albumCover: track.albumCover || '',
+          hymnCategory: track.hymnCategory || track.genre || '',
           duration: (track.duration && track.duration !== 180) ? track.duration : 0,
           lrc: track.lrc || '',
           audioBlob: track.audioBlob || null,
@@ -536,6 +544,58 @@ export const Storage = {
     try {
       localStorage.setItem('ethio_lyrics_guest_name', name.trim());
     } catch (e) {}
+  },
+
+  _serializeFirestoreRecord(item) {
+    if (!item || typeof item !== 'object') return item;
+    const out = { ...item };
+    for (const field of ['createdAt', 'updatedAt', 'downloadedAt']) {
+      const val = out[field];
+      if (val && typeof val === 'object') {
+        if (typeof val.toMillis === 'function') out[field] = val.toMillis();
+        else if (typeof val.seconds === 'number') out[field] = val.seconds * 1000;
+      }
+    }
+    return out;
+  },
+
+  async getCachedCatalog() {
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(CATALOG_CACHE_STORE)) return null;
+      return new Promise((resolve) => {
+        const tx = db.transaction(CATALOG_CACHE_STORE, 'readonly');
+        const store = tx.objectStore(CATALOG_CACHE_STORE);
+        const req = store.get('public_catalog_v1');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (e) {
+      return null;
+    }
+  },
+
+  async setCachedCatalog({ publicTracks = [], artists = [], albums = [] } = {}) {
+    try {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(CATALOG_CACHE_STORE)) return false;
+      const payload = {
+        key: 'public_catalog_v1',
+        publicTracks: (publicTracks || []).map((t) => this._serializeFirestoreRecord(t)),
+        artists: (artists || []).map((a) => this._serializeFirestoreRecord(a)),
+        albums: (albums || []).map((al) => this._serializeFirestoreRecord(al)),
+        cachedAt: Date.now()
+      };
+      return new Promise((resolve) => {
+        const tx = db.transaction(CATALOG_CACHE_STORE, 'readwrite');
+        const store = tx.objectStore(CATALOG_CACHE_STORE);
+        const req = store.put(payload);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+      });
+    } catch (e) {
+      return false;
+    }
   }
 };
 

@@ -85,7 +85,7 @@ export const MEZMUR_ERAS = [
   'Contemporary (ዘመናዊ)'
 ];
 
-const DEFAULT_COVER = 'brand/elm-default-cover.svg';
+export const DEFAULT_COVER = 'brand/elm-default-cover.svg';
 
 /**
  * Normalize comma-separated or array tags into a clean deduplicated string array.
@@ -162,8 +162,8 @@ export function makeAlbumId(artistId, albumTitle) {
   return `alb_${aId}_${slugifyId(albumTitle, 'alb')}`;
 }
 
-function isCustomCover(cover) {
-  return !!(cover && cover !== DEFAULT_COVER && !cover.endsWith('/elm-default-cover.svg'));
+export function isCustomCover(cover) {
+  return !!(cover && cover !== DEFAULT_COVER && !String(cover).endsWith('/elm-default-cover.svg'));
 }
 
 export class CatalogSchema {
@@ -209,9 +209,43 @@ export class CatalogSchema {
       trackNumber,
       year: track.year ? String(track.year).trim() : '',
       cover: track.cover || DEFAULT_COVER,
+      albumCover: (track.albumCover || '').trim(),
       artistBio: (track.artistBio || '').trim(),
       artistCover: (track.artistCover || '').trim()
     };
+  }
+
+  /**
+   * Resolve effective cover art for a Mezmur using the 4-tier cascade:
+   * 1. Mezmur's own cover art
+   * 2. Collection artwork
+   * 3. Zemari's image
+   * 4. ELM default cover art
+   */
+  static resolveTrackCover(track, catalogIndex = null) {
+    if (!track) return DEFAULT_COVER;
+    if (isCustomCover(track.cover)) return track.cover;
+
+    const artist = (track.artist || 'Unknown Zemari').trim();
+    const artistEn = (track.artistEn || artist).trim();
+    const albumName = (track.album || 'Single').trim() || 'Single';
+    const artistId = track.artistId || makeArtistId(artist, artistEn);
+    const albumId = track.albumId || makeAlbumId(artistId, albumName);
+
+    if (isCustomCover(track.albumCover)) return track.albumCover;
+    const albumObj = catalogIndex?.getAlbum?.(albumId) || catalogIndex?.albumMap?.get?.(albumId) || null;
+    if (albumObj && isCustomCover(albumObj.cover) && (!albumObj.isSingle || albumObj.hasExplicitCover)) {
+      return albumObj.cover;
+    }
+
+    if (isCustomCover(track.artistCover)) return track.artistCover;
+    const artistObj = catalogIndex?.getArtist?.(artistId) || catalogIndex?.artistMap?.get?.(artistId) || null;
+    if (artistObj) {
+      if (isCustomCover(artistObj.explicitCover)) return artistObj.explicitCover;
+      if (artistObj.hasExplicitCover && isCustomCover(artistObj.cover)) return artistObj.cover;
+    }
+
+    return DEFAULT_COVER;
   }
 
   /**
@@ -221,18 +255,21 @@ export class CatalogSchema {
   static buildCatalogIndex(tracks = [], firestoreArtists = [], firestoreAlbums = []) {
     const artistMap = new Map();
     const albumMap = new Map();
-    const explicitArtistCovers = new Set();
+    const explicitArtistCovers = new Map();
+    const explicitAlbumCovers = new Set();
 
     // 1. Seed from explicit Firestore artist records
     for (const a of (firestoreArtists || [])) {
       if (!a || !a.id) continue;
-      if (isCustomCover(a.cover)) explicitArtistCovers.add(a.id);
+      if (isCustomCover(a.cover)) explicitArtistCovers.set(a.id, a.cover);
       artistMap.set(a.id, {
         id: a.id,
         name: (a.name || a.nameEn || 'Unknown Zemari').trim(),
         nameEn: (a.nameEn || a.name || '').trim(),
         bio: (a.bio || '').trim(),
         cover: a.cover || DEFAULT_COVER,
+        explicitCover: isCustomCover(a.cover) ? a.cover : '',
+        hasExplicitCover: isCustomCover(a.cover),
         genres: new Set(Array.isArray(a.genres) ? a.genres.filter(Boolean) : []),
         tracks: [],
         albumIds: new Set()
@@ -243,6 +280,8 @@ export class CatalogSchema {
     for (const alb of (firestoreAlbums || [])) {
       if (!alb || !alb.id) continue;
       const artistId = alb.artistId || makeArtistId(alb.artistName || alb.artist || '');
+      const hasExp = isCustomCover(alb.cover);
+      if (hasExp) explicitAlbumCovers.add(alb.id);
       albumMap.set(alb.id, {
         id: alb.id,
         title: (alb.title || 'Single').trim(),
@@ -250,6 +289,7 @@ export class CatalogSchema {
         artistName: (alb.artistName || alb.artist || 'Unknown Zemari').trim(),
         year: alb.year ? String(alb.year).trim() : '',
         cover: alb.cover || DEFAULT_COVER,
+        hasExplicitCover: hasExp,
         genre: (alb.genre || '').trim(),
         isSingle: Boolean(alb.isSingle) || isSingleAlbumName(alb.title),
         tracks: []
@@ -266,13 +306,16 @@ export class CatalogSchema {
       // Ensure Artist entry exists
       let artist = artistMap.get(t.artistId);
       if (!artist) {
-        const initialCover = isCustomCover(t.artistCover) ? t.artistCover : t.cover;
+        const hasExpArtist = isCustomCover(t.artistCover);
+        const initialCover = hasExpArtist ? t.artistCover : t.cover;
         artist = {
           id: t.artistId,
           name: t.artist,
           nameEn: t.artistEn,
           bio: t.artistBio || '',
           cover: initialCover,
+          explicitCover: hasExpArtist ? t.artistCover : '',
+          hasExplicitCover: hasExpArtist,
           genres: new Set(),
           tracks: [],
           albumIds: new Set()
@@ -284,6 +327,8 @@ export class CatalogSchema {
         }
         if (!explicitArtistCovers.has(artist.id) && isCustomCover(t.artistCover)) {
           artist.cover = t.artistCover;
+          artist.explicitCover = t.artistCover;
+          artist.hasExplicitCover = true;
         } else if (!isCustomCover(artist.cover) && isCustomCover(t.cover)) {
           artist.cover = t.cover;
         }
@@ -297,21 +342,28 @@ export class CatalogSchema {
 
       // Ensure Album entry exists
       let album = albumMap.get(t.albumId);
+      const isSingle = isSingleAlbumName(t.album);
+      const trackAlbCover = isCustomCover(t.albumCover) ? t.albumCover : '';
       if (!album) {
+        const initialAlbCover = trackAlbCover || (isSingle ? DEFAULT_COVER : t.cover);
         album = {
           id: t.albumId,
           title: t.album,
           artistId: t.artistId,
           artistName: artist.name,
           year: t.year || '',
-          cover: t.cover,
+          cover: initialAlbCover,
+          hasExplicitCover: Boolean(trackAlbCover),
           genre: t.genre || '',
-          isSingle: isSingleAlbumName(t.album),
+          isSingle,
           tracks: []
         };
         albumMap.set(t.albumId, album);
       } else {
-        if (!isCustomCover(album.cover) && isCustomCover(t.cover)) {
+        if (!album.hasExplicitCover && trackAlbCover) {
+          album.cover = trackAlbCover;
+          album.hasExplicitCover = true;
+        } else if (!album.isSingle && !isCustomCover(album.cover) && isCustomCover(t.cover)) {
           album.cover = t.cover;
         }
         if (!album.year && t.year) album.year = t.year;
@@ -330,8 +382,20 @@ export class CatalogSchema {
           if (an !== bn) return an - bn;
           return (a.title || '').localeCompare(b.title || '');
         });
+        const parentArtist = artistMap.get(alb.artistId);
+        let resolvedAlbCover = alb.cover;
+        if (!isCustomCover(resolvedAlbCover)) {
+          if (alb.isSingle) {
+            const firstCustom = alb.tracks.find(tr => isCustomCover(tr.cover));
+            if (firstCustom) resolvedAlbCover = firstCustom.cover;
+          }
+          if (!isCustomCover(resolvedAlbCover) && parentArtist && isCustomCover(parentArtist.explicitCover || parentArtist.cover)) {
+            resolvedAlbCover = parentArtist.explicitCover || parentArtist.cover;
+          }
+        }
         return {
           ...alb,
+          cover: resolvedAlbCover || DEFAULT_COVER,
           trackCount: alb.tracks.length
         };
       })
@@ -349,7 +413,9 @@ export class CatalogSchema {
           name: art.name,
           nameEn: art.nameEn,
           bio: art.bio || '',
-          cover: art.cover,
+          cover: art.cover || DEFAULT_COVER,
+          explicitCover: art.explicitCover || '',
+          hasExplicitCover: Boolean(art.hasExplicitCover),
           genres: Array.from(art.genres),
           tracks: art.tracks,
           trackCount: art.tracks.length,

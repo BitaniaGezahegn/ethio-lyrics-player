@@ -1754,6 +1754,28 @@ body {
   .top-actions .btn-icon-only span {
     display: none;
   }
+}
+
+@media (max-width: 768px) {
+  #btnOpenListenTogether {
+    width: 36px;
+    height: 36px;
+    padding: 0 !important;
+    gap: 0;
+  }
+
+  #listenTogetherBtnText {
+    display: none;
+  }
+
+  #btnOpenListenTogether #liveRoomActiveIndicator {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+}
+
+@media (max-width: 680px) {
 
   /* 2. Song Header Section */
   .song-header-section {
@@ -2776,32 +2798,13 @@ body {
   padding: 0.45rem 0.9rem !important;
 }
 
-.user-profile-pill {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--glass-border);
-  padding: 0.3rem 0.65rem 0.3rem 0.35rem;
-  border-radius: 9999px;
-  font-size: 0.82rem;
-  color: #fff;
-}
-
 .user-avatar-mini {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-.user-name-label {
-  max-width: 100px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: block;
 }
 
 .btn-sign-out-icon {
@@ -4463,6 +4466,138 @@ body {
   margin-bottom: 0.5rem;
 }
 
+/* Library View Mode Toolbar (List / Grid Switcher) */
+.library-view-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: -0.35rem;
+  margin-bottom: 0.25rem;
+}
+
+.library-view-count {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--color-text-dim);
+}
+
+.library-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.22rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.library-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.65rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-dim);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.library-view-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.library-view-btn.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.library-tracks-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.95rem !important;
+}
+
+.library-entity-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.6rem !important;
+}
+
+.library-entity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.72rem 0.95rem;
+  cursor: pointer;
+}
+
+.library-entity-row-main {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.library-entity-row-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.library-entity-row-thumb.is-artist {
+  border-radius: 50%;
+}
+
+.library-entity-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.library-entity-row-title {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-entity-row-sub {
+  font-size: 0.76rem;
+  color: var(--color-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 0.14rem;
+}
+
+.library-entity-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 680px) {
+  .library-tracks-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.68rem !important;
+  }
+}
+
 /* Tab 3: Lyrics Stage */
 #tabViewLyrics.stage-content {
   overflow: hidden;
@@ -4612,30 +4747,26 @@ body {
 .user-profile-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: center;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--glass-border);
-  padding: 0.3rem 0.75rem 0.3rem 0.35rem;
+  padding: 2px;
   border-radius: 9999px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .user-profile-pill:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
 }
 
 .user-avatar-mini {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
-}
-
-.user-name-label {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: #fff;
+  display: block;
 }
 
 /* ==========================================================================
@@ -6519,6 +6650,11 @@ body.is-party-guest .guest-locked-control:hover::after {
 :fullscreen .top-bar .brand-badge,
 :fullscreen .top-bar #btnToggleFullscreen {
   pointer-events: auto;
+}
+
+/* Fullscreen toggle only visible on Lyrics page */
+#app:not(.tab-lyrics-active) #btnToggleFullscreen {
+  display: none !important;
 }
 
 /* Fullscreen toggle button at the top acts as the clean toggle */
@@ -8743,6 +8879,72 @@ elm-logo {
   background-size: 200% 100%;
   animation: elmShimmer 1.35s ease-in-out infinite;
   border-radius: 10px;
+}
+
+#greetingDnaStats.is-skeleton .dna-stat-val {
+  color: transparent;
+  min-width: 28px;
+  min-height: 22px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.05) 75%);
+  background-size: 200% 100%;
+  animation: elmShimmer 1.35s ease-in-out infinite;
+}
+
+.jump-card.elm-skeleton-card {
+  cursor: default;
+}
+
+.jump-card-art.elm-skeleton-block {
+  width: 48px;
+  height: 48px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.jump-card-play-skeleton {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.artist-circle-card.elm-skeleton-card {
+  cursor: default;
+}
+
+.artist-circle-avatar.elm-skeleton-block {
+  border-radius: 50%;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.library-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.library-skeleton-thumb {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.library-skeleton-thumb.is-artist {
+  border-radius: 50%;
+}
+
+.library-skeleton-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+  min-width: 0;
 }
 
 /* Track Action Menu (Popover on Desktop / Action Sheet on Mobile) */

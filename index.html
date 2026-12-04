@@ -38,9 +38,16 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/brand/icon-512x512.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png">
 
-  <!-- Preconnect for Google Fonts (non-render-blocking) -->
+  <!-- Preconnect for Google Fonts, Firebase & R2 Media CDN (non-render-blocking) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://pub-be2150892c704dc9b69b81b3d76f7984.r2.dev" crossorigin>
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/firebase-service.js">
+  <link rel="modulepreload" href="js/storage.js">
+  <link rel="modulepreload" href="js/catalog-schema.js">
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Ethiopic:wght@300;400;600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap"
     media="print" onload="this.media='all'">
@@ -56,7 +63,7 @@
 
 <body>
 
-  <div id="app" class="theme-artwork-ambient">
+  <div id="app" class="theme-artwork-ambient" data-active-tab="home">
 
     <!-- Splash / Initial Loading Screen -->
     <div id="appSplashScreen" class="app-splash-screen" aria-hidden="true">
@@ -171,8 +178,7 @@
             <span>Sign In</span>
           </button>
           <div id="userProfilePill" class="user-profile-pill" style="display:none;" title="Account Profile">
-            <img id="userAvatarImg" src="" alt="Avatar" class="user-avatar-mini" crossorigin="anonymous">
-            <span id="userNameLabel" class="user-name-label">User</span>
+            <img id="userAvatarImg" src="brand/elm-icon.svg" alt="Account Profile" class="user-avatar-mini" crossorigin="anonymous">
           </div>
         </div>
 
@@ -185,7 +191,7 @@
           </svg>
         </button>
 
-        <button id="btnToggleFullscreen" class="btn-pill btn-icon-only" title="Toggle Fullscreen">
+        <button id="btnToggleFullscreen" class="btn-pill btn-icon-only" style="display:none;" title="Toggle Fullscreen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
@@ -444,11 +450,55 @@
               </button>
             </div>
 
+            <!-- Library View Switcher & Count Toolbar (hidden for Playlists & detail views) -->
+            <div id="libraryViewToolbar" class="library-view-toolbar">
+              <span id="librarySectionCount" class="library-view-count">Loading...</span>
+              <div class="library-view-toggle" role="group" aria-label="Library View Mode">
+                <button id="btnLibraryViewList" class="library-view-btn active" type="button" title="List View" aria-label="List View">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="8" y1="6" x2="21" y2="6"></line>
+                    <line x1="8" y1="12" x2="21" y2="12"></line>
+                    <line x1="8" y1="18" x2="21" y2="18"></line>
+                    <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                    <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                    <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                  </svg>
+                  <span>List</span>
+                </button>
+                <button id="btnLibraryViewGrid" class="library-view-btn" type="button" title="Grid View" aria-label="Grid View">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  </svg>
+                  <span>Grid</span>
+                </button>
+              </div>
+            </div>
+
             <!-- Global Public Catalog Container -->
             <div id="globalCatalogList" style="display:flex; flex-direction:column; gap:0.65rem;">
-              <div class="loading-catalog-spinner"
-                style="text-align:center; padding:3rem; color:var(--color-text-dim);">
-                <div>Loading Mezmur archive...</div>
+              <div class="library-skeleton-row elm-skeleton-card" aria-hidden="true">
+                <div class="library-skeleton-thumb elm-skeleton-block"></div>
+                <div class="library-skeleton-meta">
+                  <div class="elm-skeleton-line" style="width:58%; height:14px;"></div>
+                  <div class="elm-skeleton-line" style="width:36%; height:11px;"></div>
+                </div>
+              </div>
+              <div class="library-skeleton-row elm-skeleton-card" aria-hidden="true">
+                <div class="library-skeleton-thumb elm-skeleton-block"></div>
+                <div class="library-skeleton-meta">
+                  <div class="elm-skeleton-line" style="width:48%; height:14px;"></div>
+                  <div class="elm-skeleton-line" style="width:30%; height:11px;"></div>
+                </div>
+              </div>
+              <div class="library-skeleton-row elm-skeleton-card" aria-hidden="true">
+                <div class="library-skeleton-thumb elm-skeleton-block"></div>
+                <div class="library-skeleton-meta">
+                  <div class="elm-skeleton-line" style="width:64%; height:14px;"></div>
+                  <div class="elm-skeleton-line" style="width:42%; height:11px;"></div>
+                </div>
               </div>
             </div>
 
@@ -1474,14 +1524,14 @@
                   <div style="font-weight:600; font-size:0.86rem;">App Version</div>
                   <div style="font-size:0.75rem; color:var(--color-text-dim);">Release build version</div>
                 </div>
-                <span class="badge-status-active" id="appVersionBadge">v1.0.1</span>
+                <span class="badge-status-active" id="appVersionBadge">v1.0.2</span>
               </div>
 
               <div
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v64
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v65
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">

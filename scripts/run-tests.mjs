@@ -77,6 +77,12 @@ async function run() {
   assert.ok(css.includes('.lyrics-stage-col'), 'Missing .lyrics-stage-col CSS rule');
   assert.ok(css.includes('.lyric-share-card-modal'), 'Missing .lyric-share-card-modal CSS rule');
   assert.ok(css.includes('.playlist-cover-mosaic'), 'Missing .playlist-cover-mosaic CSS rule');
+  assert.ok(css.includes('.library-view-toolbar'), 'Missing .library-view-toolbar CSS rule');
+  assert.ok(css.includes('.library-tracks-grid'), 'Missing .library-tracks-grid CSS rule');
+  assert.ok(css.includes('#app:not(.tab-lyrics-active) #btnToggleFullscreen'), 'Missing lyrics-only fullscreen button CSS rule');
+  assert.ok(css.includes('.jump-card.elm-skeleton-card'), 'Missing Continue Listening skeleton CSS rule');
+  assert.ok(css.includes('#listenTogetherBtnText'), 'Missing responsive Listen Together text hide CSS rule');
+  assert.ok(!htmlIds.has('userNameLabel'), 'Top bar profile pill should not render userNameLabel');
   assert.ok(!fs.existsSync(path.join(ROOT, 'assets/abinet_portrait.jpg')), 'Duplicate abinet_portrait.jpg should be removed');
   assert.ok(!fs.existsSync(path.join(ROOT, 'js/data/sample-songs.js')), 'Unused sample-songs.js should be removed');
   assert.ok(!/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(appJs.replace(/AppDialog\.(alert|confirm|prompt)\s*\(/g, '')), 'app.js must not call native alert/confirm/prompt');
@@ -477,6 +483,26 @@ async function run() {
   const ezraArt = trackDerivedIdx.artists[0];
   assert.equal(ezraArt.bio, 'St. Mary Debir Choir');
   assert.equal(ezraArt.cover, 'https://example.com/ezra.jpg');
+
+  // Verify 4-tier Mezmur cover cascade: Mezmur cover -> Collection artwork -> Zemari image -> ELM default
+  const z1Id = makeArtistId('Zemari One');
+  const z2Id = makeArtistId('Zemari Two');
+  const col1Id = makeAlbumId(z1Id, 'Vol 1');
+  const cascadeIdx = CatalogSchema.buildCatalogIndex([
+    { id: 'c_own', title: 'Own Art', artist: 'Zemari One', album: 'Vol 1', cover: 'https://example.com/own.jpg' },
+    { id: 'c_col', title: 'Collection Fallback', artist: 'Zemari One', album: 'Vol 1' },
+    { id: 'c_zem', title: 'Zemari Fallback', artist: 'Zemari One', album: 'Single' },
+    { id: 'c_single_other', title: 'Single With Art', artist: 'Zemari Two', album: 'Single', cover: 'https://example.com/single2.jpg' },
+    { id: 'c_def', title: 'Default Fallback', artist: 'Zemari Two', album: 'Single' }
+  ], [
+    { id: z1Id, name: 'Zemari One', cover: 'https://example.com/zemari1.jpg' }
+  ], [
+    { id: col1Id, title: 'Vol 1', artistId: z1Id, artistName: 'Zemari One', cover: 'https://example.com/col1.jpg' }
+  ]);
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_own'), cascadeIdx), 'https://example.com/own.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_col'), cascadeIdx), 'https://example.com/col1.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_zem'), cascadeIdx), 'https://example.com/zemari1.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_def'), cascadeIdx), 'brand/elm-default-cover.svg');
   console.log('   OK');
 
   console.log('11. Testing Bilingual & LRC full-text search...');

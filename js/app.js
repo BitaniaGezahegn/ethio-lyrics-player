@@ -9,7 +9,7 @@ import { FirebaseService, ADMIN_EMAIL, R2_PUBLIC_BASE } from './firebase-service
 import { LocalSyncService } from './local-sync-service.js';
 import { GuestSyncEngine, HostBroadcaster, SYNC_CONFIG } from './party-sync.js';
 import { RecommendationEngine } from './recommendation-engine.js';
-import { CatalogSchema, makeArtistId, makeAlbumId, isSingleAlbumName, normalizeTags, normalizeExternalUrl } from './catalog-schema.js';
+import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId, isSingleAlbumName, normalizeTags, normalizeExternalUrl } from './catalog-schema.js';
 import { escapeHtml, sanitizeUrl } from './utils/sanitize.js';
 import { AppDialog } from './components/app-dialog.js';
 import { CustomDropdown } from './components/custom-dropdown.js';
@@ -51,7 +51,9 @@ class LyricsApp {
     // Auth & Role State
     this.currentUser = null;
     this.isAdmin = false;
-    this.currentLibraryTab = 'global'; // 'global' | 'offline'
+    this.currentLibraryTab = 'global'; // 'global' | 'artists' | 'albums' | 'playlists' | 'offline'
+    this._isCatalogLoading = false;
+    this._libraryViewModes = this._loadLibraryViewModes();
 
     // Cloud Sync State
     this.favorites = Storage.getFavorites();
@@ -186,8 +188,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.1';
-    this.cacheVersion = 'v64';
+    this.appVersion = 'v1.0.2';
+    this.cacheVersion = 'v65';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -216,52 +218,67 @@ class LyricsApp {
     }
   }
 
-  async initLibrary() {
-    // 1. Clean up legacy hardcoded sample tracks from early development
-    this.tracks = await Storage.getAllTracks();
-    const legacyIds = ['abinet_athijibegn', 'ethio_tizita'];
-    let needsClean = false;
-    for (const id of legacyIds) {
-      if (this.tracks.some(t => t.id === id)) {
-        await Storage.deleteTrack(id);
-        needsClean = true;
+  _loadLibraryViewModes() {
+    const defaults = { global: 'list', artists: 'grid', albums: 'grid', offline: 'list' };
+    try {
+      const raw = localStorage.getItem('elm_library_view_modes');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return { ...defaults, ...parsed };
+        }
       }
-    }
-    if (needsClean) {
-      this.tracks = await Storage.getAllTracks();
-    }
+    } catch (e) {}
+    return defaults;
+  }
 
-    // Initialize playback mode UI early and render instant Home skeletons while catalog loads
-    this.initPlaybackModeUI();
-    if (this.tracks.length > 0) {
-      const lastIdEarly = Storage.getLastTrackId();
-      const earlyTrack = (lastIdEarly && this.tracks.find(t => t.id === lastIdEarly)) || this.tracks[0];
-      if (earlyTrack) {
-        this.setQueue(this.tracks, this.tracks.indexOf(earlyTrack));
-        await this.loadTrack(earlyTrack, false);
-      }
-      this.renderHomePage();
-    } else {
-      this.renderHomeSkeletons();
+  _saveLibraryViewModes() {
+    try {
+      localStorage.setItem('elm_library_view_modes', JSON.stringify(this._libraryViewModes));
+    } catch (e) {}
+  }
+
+  _getLibraryViewMode(tab = this.currentLibraryTab) {
+    const mode = this._libraryViewModes?.[tab];
+    if (mode === 'grid' || mode === 'list') return mode;
+    return (tab === 'artists' || tab === 'albums') ? 'grid' : 'list';
+  }
+
+  _computeCatalogSignature(tracks = [], artists = [], albums = []) {
+    const tSig = (tracks || []).map((t) => `${t?.id || ''}:${t?.cover || ''}:${t?.artist || ''}:${t?.album || ''}:${t?.lrc ? t.lrc.length : 0}`).join('|');
+    const aSig = (artists || []).map((a) => `${a?.id || ''}:${a?.cover || ''}:${a?.name || ''}`).join('|');
+    const alSig = (albums || []).map((al) => `${al?.id || ''}:${al?.cover || ''}:${al?.title || ''}`).join('|');
+    return `${tSig}#${aSig}#${alSig}`;
+  }
+
+  async _fetchPublicCatalogBundle() {
+    try {
+      const [tracksRes, artistsRes, albumsRes] = await Promise.allSettled([
+        FirebaseService.getPublicTracks(),
+        FirebaseService.getArtists(),
+        FirebaseService.getAlbums()
+      ]);
+      return {
+        ok: tracksRes.status === 'fulfilled',
+        publicTracks: tracksRes.status === 'fulfilled' ? (tracksRes.value || []) : [],
+        artists: artistsRes.status === 'fulfilled' ? (artistsRes.value || []) : [],
+        albums: albumsRes.status === 'fulfilled' ? (albumsRes.value || []) : []
+      };
+    } catch (e) {
+      console.warn('Could not fetch public catalog from Firestore (offline):', e);
+      return { ok: false, publicTracks: [], artists: [], albums: [] };
     }
-    this.dismissSplashScreen();
+  }
 
-    // 2. Fetch Global Cloud Catalog from Firestore & Cloudflare R2 (non-blocking for splash)
-    await this.loadPublicCatalog();
-
-    // 3. Determine initial song to spotlight once cloud catalog arrives
-    const allAvailable = [...this.publicTracks, ...this.tracks];
+  async _restoreInitialSpotlightAndQueue() {
+    const allAvailable = this._getUniqueTrackPool();
     const lastId = Storage.getLastTrackId();
     const savedQueueIds = Storage.getLastQueueIds();
     const savedPosSec = Storage.getLastPositionSec();
     let initialTrack = null;
 
     if (allAvailable.length > 0) {
-      if (lastId) {
-        initialTrack = allAvailable.find(t => t.id === lastId) || allAvailable[0];
-      } else {
-        initialTrack = allAvailable[0];
-      }
+      initialTrack = (lastId && allAvailable.find((t) => t.id === lastId)) || allAvailable[0];
     }
 
     if (initialTrack) {
@@ -273,7 +290,7 @@ class LyricsApp {
       const userAlreadyStarted = this.player.isPlaying || (this.currentTrack && lastId && this.currentTrack.id === lastId);
       if (!userAlreadyStarted) {
         this.setQueue(queuePool, startIdx);
-        await this.loadTrack(initialTrack, false); // load metadata without autoplaying
+        await this.loadTrack(initialTrack, false);
         if (lastId && initialTrack.id === lastId && savedPosSec > 1) {
           const maxDur = this.getTrackDuration(initialTrack);
           const resumeSec = maxDur > 0 ? Math.min(savedPosSec, Math.max(0, maxDur - 2)) : savedPosSec;
@@ -284,15 +301,105 @@ class LyricsApp {
           }
         }
       } else if (this.queue.length <= this.tracks.length) {
-        const idx = queuePool.findIndex(t => t.id === this.currentTrack.id);
+        const idx = queuePool.findIndex((t) => t.id === this.currentTrack.id);
         this.setQueue(queuePool, idx >= 0 ? idx : 0);
       }
     } else {
       this.renderEmptyLibraryState();
     }
+  }
 
-    // 4. Render Home Music Suggestion & Discovery View
-    this.renderHomePage();
+  async initLibrary() {
+    this._isCatalogLoading = true;
+    this.initPlaybackModeUI();
+
+    // Start local DB read, cached catalog read, and Firestore network fetch in parallel immediately
+    const localTracksPromise = Storage.getAllTracks();
+    const cachedCatalogPromise = Storage.getCachedCatalog();
+    const remoteCatalogPromise = this._fetchPublicCatalogBundle();
+
+    const [localTracks, cachedCatalog] = await Promise.all([localTracksPromise, cachedCatalogPromise]);
+    this.tracks = localTracks || [];
+
+    const legacyIds = ['abinet_athijibegn', 'ethio_tizita'];
+    let needsClean = false;
+    for (const id of legacyIds) {
+      if (this.tracks.some((t) => t.id === id)) {
+        await Storage.deleteTrack(id);
+        needsClean = true;
+      }
+    }
+    if (needsClean) {
+      this.tracks = await Storage.getAllTracks();
+    }
+
+    const hasCachedCloud = Boolean(cachedCatalog && Array.isArray(cachedCatalog.publicTracks) && cachedCatalog.publicTracks.length > 0);
+    if (hasCachedCloud) {
+      this.publicTracks = cachedCatalog.publicTracks;
+      this.firestoreArtists = cachedCatalog.artists || [];
+      this.firestoreAlbums = cachedCatalog.albums || [];
+      this._isCatalogLoading = false;
+      this.rebuildCatalogIndex();
+      await this._restoreInitialSpotlightAndQueue();
+      this.renderHomePage();
+      if (this.currentView === 'library') this.renderLibraryView();
+    } else if (this.tracks.length > 0) {
+      this.rebuildCatalogIndex();
+      const lastIdEarly = Storage.getLastTrackId();
+      const earlyTrack = (lastIdEarly && this.tracks.find((t) => t.id === lastIdEarly)) || this.tracks[0];
+      if (earlyTrack) {
+        this.setQueue(this.tracks, this.tracks.indexOf(earlyTrack));
+        await this.loadTrack(earlyTrack, false);
+      }
+      this.renderHomePage();
+    } else {
+      this.renderHomeSkeletons();
+    }
+    this.dismissSplashScreen();
+
+    // Reconcile fresh cloud catalog when Firestore responds
+    const cachedSig = hasCachedCloud
+      ? this._computeCatalogSignature(this.publicTracks, this.firestoreArtists, this.firestoreAlbums)
+      : '';
+
+    const remote = await remoteCatalogPromise;
+    this._isCatalogLoading = false;
+
+    if (remote.ok) {
+      const remoteSig = this._computeCatalogSignature(remote.publicTracks, remote.artists, remote.albums);
+      const changed = !hasCachedCloud || remoteSig !== cachedSig;
+
+      this.publicTracks = remote.publicTracks;
+      this.firestoreArtists = remote.artists;
+      this.firestoreAlbums = remote.albums;
+      Storage.setCachedCatalog({
+        publicTracks: this.publicTracks,
+        artists: this.firestoreArtists,
+        albums: this.firestoreAlbums
+      });
+
+      if (changed) {
+        await this.reconcileLocalWithPublicCatalog();
+        this.rebuildCatalogIndex();
+        await this._restoreInitialSpotlightAndQueue();
+        this.renderHomePage();
+        if (this.currentView === 'library') {
+          this.renderLibraryView();
+        }
+      }
+    } else if (!hasCachedCloud) {
+      this.publicTracks = [];
+      this.firestoreArtists = [];
+      this.firestoreAlbums = [];
+      this.rebuildCatalogIndex();
+      if (this.tracks.length === 0) {
+        this.renderEmptyLibraryState();
+      }
+      this.renderHomePage();
+      if (this.currentView === 'library') {
+        this.renderLibraryView();
+      }
+    }
 
     // 5. Check if user opened via Room Invite link (?room=ETHIO-XXXX or #room=ETHIO-XXXX or ?join=ETHIO-XXXX)
     try {
@@ -328,7 +435,18 @@ class LyricsApp {
   }
 
   _hasCustomArtwork(cover) {
-    return Boolean(cover && cover !== 'brand/elm-default-cover.svg');
+    return Boolean(cover && cover !== DEFAULT_COVER && !String(cover).endsWith('/elm-default-cover.svg'));
+  }
+
+  resolveTrackCover(track) {
+    const resolved = CatalogSchema.resolveTrackCover(track, this.catalogIndex);
+    return sanitizeUrl(resolved, DEFAULT_COVER);
+  }
+
+  _makeInitialAvatarSvg(label = 'U') {
+    const ch = escapeHtml(String(label || 'U').trim().charAt(0).toUpperCase() || 'U');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e5b95a"/><stop offset="100%" stop-color="#b45309"/></linearGradient></defs><rect width="64" height="64" rx="32" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="28" font-weight="700">${ch}</text></svg>`;
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
   }
 
   _setArtworkFallback(containerEl, imgEl, cover) {
@@ -481,6 +599,7 @@ class LyricsApp {
     this.btnHeroFavorite = null;
 
     // Home Discovery Grids & Shelves
+    this.greetingDnaStats = document.getElementById('greetingDnaStats');
     this.dnaStatTotal = document.getElementById('dnaStatTotal');
     this.dnaStatLrc = document.getElementById('dnaStatLrc');
     this.dnaStatFavs = document.getElementById('dnaStatFavs');
@@ -706,7 +825,6 @@ class LyricsApp {
     this.btnGoogleSignIn = document.getElementById('btnGoogleSignIn');
     this.userProfilePill = document.getElementById('userProfilePill');
     this.userAvatarImg = document.getElementById('userAvatarImg');
-    this.userNameLabel = document.getElementById('userNameLabel');
 
     // Theme & Track Form Refs
     this.themeOptionsList = document.getElementById('themeOptionsList');
@@ -725,6 +843,10 @@ class LyricsApp {
     this.tabArtists = document.getElementById('tabArtists');
     this.tabAlbums = document.getElementById('tabAlbums');
     this.tabOfflineLibrary = document.getElementById('tabOfflineLibrary');
+    this.libraryViewToolbar = document.getElementById('libraryViewToolbar');
+    this.librarySectionCount = document.getElementById('librarySectionCount');
+    this.btnLibraryViewList = document.getElementById('btnLibraryViewList');
+    this.btnLibraryViewGrid = document.getElementById('btnLibraryViewGrid');
     this.globalCatalogList = document.getElementById('globalCatalogList');
     this.artistsContainer = document.getElementById('artistsContainer');
     this.artistsGrid = document.getElementById('artistsGrid');
@@ -955,16 +1077,16 @@ class LyricsApp {
       if (this.btnGoogleSignIn) this.btnGoogleSignIn.style.display = 'none';
       if (this.userProfilePill) {
         this.userProfilePill.style.display = 'inline-flex';
-        if (this.userNameLabel) {
-          this.userNameLabel.textContent = user.displayName ? user.displayName.split(' ')[0] : 'User';
-        }
+        this.userProfilePill.title = user.displayName ? `${user.displayName} — Account Profile` : 'Account Profile';
         if (this.userAvatarImg) {
-          if (user.photoURL) {
-            this.userAvatarImg.src = user.photoURL;
-            this.userAvatarImg.style.display = 'block';
-          } else {
-            this.userAvatarImg.style.display = 'none';
-          }
+          const fallbackAvatar = this._makeInitialAvatarSvg(user.displayName || user.email || 'U');
+          this.userAvatarImg.alt = user.displayName || 'Account Profile';
+          this.userAvatarImg.onerror = () => {
+            this.userAvatarImg.onerror = null;
+            this.userAvatarImg.src = fallbackAvatar;
+          };
+          this.userAvatarImg.src = user.photoURL || fallbackAvatar;
+          this.userAvatarImg.style.display = 'block';
         }
       }
       if (this.settingsAuthSignedOut) this.settingsAuthSignedOut.style.display = 'none';
@@ -1071,6 +1193,9 @@ class LyricsApp {
     if (this.appEl) {
       this.appEl.setAttribute('data-active-tab', tabId);
       this.appEl.classList.toggle('tab-lyrics-active', tabId === 'lyrics');
+    }
+    if (this.btnToggleFullscreen) {
+      this.btnToggleFullscreen.style.display = tabId === 'lyrics' ? 'inline-flex' : 'none';
     }
 
     // Toggle active class on navigation tabs (desktop and mobile) & slide glass indicator
@@ -1442,7 +1567,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.1'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.2'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -1519,15 +1644,13 @@ class LyricsApp {
 
     if (this.btnViewMoreGlobalCatalog) {
       this.btnViewMoreGlobalCatalog.addEventListener('click', () => {
-        this.switchTab('library');
-        this.switchLibraryTab('global');
+        this.navigateToLibrarySection('global');
       });
     }
 
     if (this.btnViewAllZemariyan) {
       this.btnViewAllZemariyan.addEventListener('click', () => {
-        this.switchTab('library');
-        this.switchLibraryTab('artists');
+        this.navigateToLibrarySection('artists');
       });
     }
 
@@ -2761,6 +2884,19 @@ class LyricsApp {
       this.tabOfflineLibrary.addEventListener('click', () => this.switchLibraryTab('offline'));
     }
 
+    const setLibraryViewMode = (mode) => {
+      if (!this.currentLibraryTab || this.currentLibraryTab === 'playlists') return;
+      this._libraryViewModes[this.currentLibraryTab] = mode;
+      this._saveLibraryViewModes();
+      this.renderLibraryView();
+    };
+    if (this.btnLibraryViewList) {
+      this.btnLibraryViewList.addEventListener('click', () => setLibraryViewMode('list'));
+    }
+    if (this.btnLibraryViewGrid) {
+      this.btnLibraryViewGrid.addEventListener('click', () => setLibraryViewMode('grid'));
+    }
+
     if (this.btnBackToArtistsList) {
       this.btnBackToArtistsList.addEventListener('click', () => this.switchLibraryTab('artists'));
     }
@@ -3146,6 +3282,21 @@ class LyricsApp {
   }
 
   renderHomeSkeletons() {
+    if (this.greetingDnaStats) {
+      this.greetingDnaStats.classList.add('is-skeleton');
+    }
+
+    const buildJumpCards = (count) => Array.from({ length: count }, () => `
+      <div class="jump-card elm-skeleton-card" aria-hidden="true">
+        <div class="jump-card-art elm-skeleton-block"></div>
+        <div class="jump-card-info jump-card-meta" style="gap:0.35rem;">
+          <div class="elm-skeleton-line" style="width:74%; height:13px;"></div>
+          <div class="elm-skeleton-line" style="width:48%; height:10px;"></div>
+        </div>
+        <div class="jump-card-play-skeleton elm-skeleton-block"></div>
+      </div>
+    `).join('');
+
     const buildCards = (count) => Array.from({ length: count }, () => `
       <div class="music-card elm-skeleton-card" aria-hidden="true">
         <div class="card-art-wrap elm-skeleton-block"></div>
@@ -3157,8 +3308,33 @@ class LyricsApp {
       </div>
     `).join('');
 
-    if (this.gridGlobalCatalog) this.gridGlobalCatalog.innerHTML = buildCards(4);
-    if (this.gridSuggestions) this.gridSuggestions.innerHTML = buildCards(4);
+    const buildArtistCircles = (count) => Array.from({ length: count }, () => `
+      <div class="artist-circle-card elm-skeleton-card" aria-hidden="true">
+        <div class="artist-circle-avatar elm-skeleton-block"></div>
+        <div class="elm-skeleton-line" style="width:74%; height:13px; margin:0 auto;"></div>
+        <div class="elm-skeleton-line" style="width:50%; height:10px; margin:0 auto;"></div>
+      </div>
+    `).join('');
+
+    if (this.sectionJumpBackIn && this.gridJumpBackIn) {
+      this.sectionJumpBackIn.style.display = 'flex';
+      this.gridJumpBackIn.innerHTML = buildJumpCards(4);
+    }
+    if (this.sectionRecommendations && this.gridSuggestions) {
+      this.sectionRecommendations.style.display = 'flex';
+      this.gridSuggestions.innerHTML = buildCards(4);
+    }
+    if (this.sectionGlobalCatalog && this.gridGlobalCatalog) {
+      this.sectionGlobalCatalog.style.display = 'flex';
+      this.gridGlobalCatalog.innerHTML = buildCards(4);
+    }
+    if (this.catalogCounterSubtitle) {
+      this.catalogCounterSubtitle.textContent = 'Loading Mezmurs...';
+    }
+    if (this.sectionIconicArtists && this.rowIconicArtists) {
+      this.sectionIconicArtists.style.display = 'flex';
+      this.rowIconicArtists.innerHTML = buildArtistCircles(6);
+    }
   }
 
   _getUniqueTrackPool() {
@@ -3232,7 +3408,7 @@ class LyricsApp {
     parts.push('<div class="command-search-list">');
     results.forEach((entry, idx) => {
       const t = entry.track;
-      const cover = sanitizeUrl(t.cover, 'brand/elm-default-cover.svg');
+      const cover = this.resolveTrackCover(t);
       const enTitle = t.titleEn && t.titleEn !== t.title ? ` (${t.titleEn})` : '';
       const enArtist = t.artistEn && t.artistEn !== t.artist ? ` (${t.artistEn})` : '';
       const lyricHitHtml = entry.matchedLyric
@@ -3260,12 +3436,10 @@ class LyricsApp {
         const type = chip.dataset.entityType;
         const name = chip.dataset.entityName || '';
         if (this.globalSearchModal) this.globalSearchModal.classList.remove('active');
-        this.switchTab('library');
         if (type === 'artist') {
-          this.switchLibraryTab('artists');
-          this.openArtistDetail(makeArtistId(name, name));
+          this.navigateToLibrarySection('artists', { artistId: name });
         } else {
-          this.switchLibraryTab('albums');
+          this.navigateToLibrarySection('albums');
           this.renderAlbumsDirectory(name.toLowerCase());
         }
       });
@@ -3328,12 +3502,10 @@ class LyricsApp {
           chip.addEventListener('click', () => {
             const type = chip.dataset.entityType;
             const name = chip.dataset.entityName || '';
-            this.switchTab('library');
             if (type === 'artist') {
-              this.switchLibraryTab('artists');
-              this.openArtistDetail(makeArtistId(name, name));
+              this.navigateToLibrarySection('artists', { artistId: name });
             } else {
-              this.switchLibraryTab('albums');
+              this.navigateToLibrarySection('albums');
               this.renderAlbumsDirectory(name.toLowerCase());
             }
           });
@@ -3361,7 +3533,11 @@ class LyricsApp {
   renderHomePage() {
     if (!this.homeExploreView) return;
     this._homeDirty = false;
+    if (this.greetingDnaStats) {
+      this.greetingDnaStats.classList.remove('is-skeleton');
+    }
 
+    const index = this.catalogIndex || this.rebuildCatalogIndex();
     const uniquePool = this._getUniqueTrackPool();
 
     const dnaStats = RecommendationEngine.getListeningStats(uniquePool, {
@@ -3379,11 +3555,13 @@ class LyricsApp {
     this.updateHeroState();
 
     // 3. Jump Back In Shelf
-    const jumpTracks = RecommendationEngine.getJumpBackIn(uniquePool, this.recentlyPlayed || []);
+    const jumpTracks = RecommendationEngine.getJumpBackIn(uniquePool, this.recentlyPlayed || [], this.favorites || []);
     this.renderJumpBackInGrid(jumpTracks);
 
-    // 4. Iconic Artists Discovery Row
-    const iconicArtists = RecommendationEngine.getIconicArtists(uniquePool);
+    // 4. Iconic Artists Discovery Row (sourced from catalogIndex so IDs & Zemari photos stay exact)
+    const iconicArtists = (index && Array.isArray(index.artists) && index.artists.length > 0)
+      ? [...index.artists].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0)).slice(0, 12)
+      : RecommendationEngine.getIconicArtists(uniquePool);
     this.renderIconicArtistsRow(iconicArtists);
 
     // 5. Personalized Chosen For You Shelf
@@ -3532,7 +3710,7 @@ class LyricsApp {
       const safeId = escapeHtml(track.id || '');
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = sanitizeUrl(track.cover);
+      const safeCover = this.resolveTrackCover(track);
       const card = document.createElement('div');
       card.className = `jump-card ${isCurrent ? 'playing' : ''}`;
       card.dataset.trackId = track.id || '';
@@ -3593,10 +3771,8 @@ class LyricsApp {
       `;
 
       card.addEventListener('click', () => {
-        const artistId = makeArtistId(artist.name);
-        this.switchTab('library');
-        this.switchLibraryTab('artists');
-        this.openArtistDetail(artistId);
+        const artistId = artist.id || makeArtistId(artist.name, artist.nameEn || '');
+        this.navigateToLibrarySection('artists', { artistId });
       });
 
       frag.appendChild(card);
@@ -3621,7 +3797,7 @@ class LyricsApp {
     const canDelete = (isPublic && this.isAdmin) || isOfflineSaved;
 
     TrackActionMenu.open({
-      track,
+      track: { ...track, cover: this.resolveTrackCover(track) },
       anchorEl,
       clientX: contextEvent ? contextEvent.clientX : null,
       clientY: contextEvent ? contextEvent.clientY : null,
@@ -3714,7 +3890,7 @@ class LyricsApp {
       const safeId = escapeHtml(track.id || '');
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = sanitizeUrl(track.cover);
+      const safeCover = this.resolveTrackCover(track);
       const safeYear = escapeHtml(track.year || '');
       const lyricMatch = snippetMap ? snippetMap.get(track.id) : null;
 
@@ -3820,16 +3996,19 @@ class LyricsApp {
     if (this.albumTitle) this.albumTitle.textContent = resolvedTrack.album || 'My Album';
     if (this.albumYear) this.albumYear.textContent = resolvedTrack.year || '2024';
 
-    // Update Images & Mini Player Dock
-    const coverUrl = sanitizeUrl(resolvedTrack.cover);
-    this._setArtworkFallback(this.vinylDisc, this.discArtwork, resolvedTrack.discCenter || resolvedTrack.cover);
+    // Update Images & Mini Player Dock (4-tier cover cascade: track -> collection -> zemari -> ELM default)
+    const coverUrl = this.resolveTrackCover(resolvedTrack);
+    const discCoverUrl = this._hasCustomArtwork(resolvedTrack.discCenter)
+      ? sanitizeUrl(resolvedTrack.discCenter, DEFAULT_COVER)
+      : coverUrl;
+    this._setArtworkFallback(this.vinylDisc, this.discArtwork, discCoverUrl);
     if (this.kineticSleeveArt) {
-      this.kineticSleeveArt.src = this._hasCustomArtwork(resolvedTrack.cover) ? coverUrl : 'brand/elm-default-cover.svg';
+      this.kineticSleeveArt.src = this._hasCustomArtwork(coverUrl) ? coverUrl : DEFAULT_COVER;
     }
     if (this.stageMobileCoverImg) {
-      this.stageMobileCoverImg.src = this._hasCustomArtwork(resolvedTrack.cover) ? coverUrl : 'brand/elm-default-cover.svg';
+      this.stageMobileCoverImg.src = this._hasCustomArtwork(coverUrl) ? coverUrl : DEFAULT_COVER;
     }
-    this._setArtworkFallback(this.playerMiniArtWrap, this.playerMiniArt, resolvedTrack.cover);
+    this._setArtworkFallback(this.playerMiniArtWrap, this.playerMiniArt, coverUrl);
     if (this.playerMiniTitle) this.playerMiniTitle.textContent = resolvedTrack.title;
     if (this.playerMiniArtist) this.playerMiniArtist.textContent = resolvedTrack.artist;
 
@@ -3838,7 +4017,7 @@ class LyricsApp {
     if (this.scrubberBuffered) this.scrubberBuffered.style.transform = 'scaleX(0)';
     if (!this.isRenderMode) {
       this.player.loadTrack(resolvedTrack);
-      this.player.updateMediaSession(resolvedTrack, {
+      this.player.updateMediaSession({ ...resolvedTrack, cover: coverUrl }, {
         onPlay: () => { if (!this.isGuestLocked('playback')) this.player.play(); },
         onPause: () => { if (!this.isGuestLocked('playback')) this.player.pause(); },
         onPrevioustrack: () => { if (!this.isGuestLocked('tracks')) this.playPrevTrack(); },
@@ -4472,24 +4651,97 @@ class LyricsApp {
   }
 
   async loadPublicCatalog() {
-    try {
-      const [tracksRes, artistsRes, albumsRes] = await Promise.allSettled([
-        FirebaseService.getPublicTracks(),
-        FirebaseService.getArtists(),
-        FirebaseService.getAlbums()
-      ]);
-      this.publicTracks = tracksRes.status === 'fulfilled' ? (tracksRes.value || []) : [];
-      this.firestoreArtists = artistsRes.status === 'fulfilled' ? (artistsRes.value || []) : [];
-      this.firestoreAlbums = albumsRes.status === 'fulfilled' ? (albumsRes.value || []) : [];
+    const remote = await this._fetchPublicCatalogBundle();
+    if (remote.ok) {
+      this.publicTracks = remote.publicTracks;
+      this.firestoreArtists = remote.artists;
+      this.firestoreAlbums = remote.albums;
+      Storage.setCachedCatalog({
+        publicTracks: this.publicTracks,
+        artists: this.firestoreArtists,
+        albums: this.firestoreAlbums
+      });
       await this.reconcileLocalWithPublicCatalog();
       this.rebuildCatalogIndex();
-    } catch (e) {
-      console.warn('Could not fetch public catalog from Firestore (offline):', e);
+    } else {
       this.publicTracks = [];
       this.firestoreArtists = [];
       this.firestoreAlbums = [];
       this.rebuildCatalogIndex();
     }
+  }
+
+  navigateToLibrarySection(tab = 'global', { artistId = null, albumId = null } = {}) {
+    this.currentLibraryTab = tab;
+    this.switchTab('library');
+    this.switchLibraryTab(tab);
+    if (tab === 'artists' && artistId) {
+      this.openArtistDetail(artistId);
+    } else if (tab === 'albums' && albumId) {
+      this.openAlbumDetail(albumId);
+    }
+    if (this.tabViewLibrary) {
+      this.tabViewLibrary.scrollTop = 0;
+    }
+  }
+
+  _syncLibraryViewToolbar(tab, countText = '', showToolbar = true) {
+    if (!this.libraryViewToolbar) return;
+    if (!showToolbar || tab === 'playlists') {
+      this.libraryViewToolbar.style.display = 'none';
+      return;
+    }
+    this.libraryViewToolbar.style.display = 'flex';
+    if (this.librarySectionCount) {
+      this.librarySectionCount.textContent = countText;
+    }
+    const mode = this._getLibraryViewMode(tab);
+    if (this.btnLibraryViewList) this.btnLibraryViewList.classList.toggle('active', mode === 'list');
+    if (this.btnLibraryViewGrid) this.btnLibraryViewGrid.classList.toggle('active', mode === 'grid');
+  }
+
+  _buildLibraryTrackSkeletons(mode = 'list', count = 6) {
+    if (mode === 'grid') {
+      return Array.from({ length: count }, () => `
+        <div class="music-card elm-skeleton-card" aria-hidden="true">
+          <div class="card-art-wrap elm-skeleton-block"></div>
+          <div class="card-meta" style="gap:0.45rem;">
+            <div class="elm-skeleton-line" style="width:76%; height:14px;"></div>
+            <div class="elm-skeleton-line" style="width:52%; height:11px;"></div>
+          </div>
+        </div>
+      `).join('');
+    }
+    return Array.from({ length: count }, () => `
+      <div class="library-skeleton-row elm-skeleton-card" aria-hidden="true">
+        <div class="library-skeleton-thumb elm-skeleton-block"></div>
+        <div class="library-skeleton-meta">
+          <div class="elm-skeleton-line" style="width:58%; height:14px;"></div>
+          <div class="elm-skeleton-line" style="width:36%; height:11px;"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  _buildLibraryEntitySkeletons(mode = 'grid', isArtist = false, count = 6) {
+    if (mode === 'list') {
+      return Array.from({ length: count }, () => `
+        <div class="library-skeleton-row elm-skeleton-card" aria-hidden="true">
+          <div class="library-skeleton-thumb ${isArtist ? 'is-artist' : ''} elm-skeleton-block"></div>
+          <div class="library-skeleton-meta">
+            <div class="elm-skeleton-line" style="width:52%; height:14px;"></div>
+            <div class="elm-skeleton-line" style="width:34%; height:11px;"></div>
+          </div>
+        </div>
+      `).join('');
+    }
+    return Array.from({ length: count }, () => `
+      <div class="catalog-entity-card elm-skeleton-card" aria-hidden="true">
+        <div class="entity-card-art-wrap ${isArtist ? 'is-artist' : ''} elm-skeleton-block"></div>
+        <div class="elm-skeleton-line" style="width:74%; height:14px;"></div>
+        <div class="elm-skeleton-line" style="width:52%; height:11px;"></div>
+      </div>
+    `).join('');
   }
 
   switchLibraryTab(tab) {
@@ -4519,6 +4771,7 @@ class LyricsApp {
     } else if (tab === 'albums') {
       this.renderAlbumsDirectory(query);
     } else if (tab === 'playlists') {
+      this._syncLibraryViewToolbar('playlists', '', false);
       this.renderPlaylists();
     } else {
       this.renderOfflineLibrary(query);
@@ -4535,6 +4788,15 @@ class LyricsApp {
 
   renderArtistsDirectory(filterText = '') {
     if (!this.artistsGrid) return;
+    const mode = this._getLibraryViewMode('artists');
+    this.artistsGrid.className = mode === 'list' ? 'library-entity-list' : 'catalog-entity-grid';
+
+    if (this._isCatalogLoading && this.publicTracks.length === 0) {
+      this._syncLibraryViewToolbar('artists', 'Loading Zemariyan...', true);
+      this.artistsGrid.innerHTML = this._buildLibraryEntitySkeletons(mode, true, 6);
+      return;
+    }
+
     const index = this.catalogIndex || this.rebuildCatalogIndex();
     let artists = index.artists || [];
     if (filterText) {
@@ -4545,6 +4807,7 @@ class LyricsApp {
       );
     }
 
+    this._syncLibraryViewToolbar('artists', `${artists.length} ${artists.length === 1 ? 'Zemari' : 'Zemariyan'}`, true);
     this.artistsGrid.innerHTML = '';
     if (artists.length === 0) {
       this.artistsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No Zemariyan found.</div>`;
@@ -4553,8 +4816,6 @@ class LyricsApp {
 
     const frag = document.createDocumentFragment();
     for (const artist of artists) {
-      const card = document.createElement('div');
-      card.className = 'catalog-entity-card';
       const safeName = escapeHtml(artist.name);
       const safeCover = sanitizeUrl(artist.cover);
       const albLabel = artist.albumCount === 1 ? '1 collection' : `${artist.albumCount} collections`;
@@ -4563,39 +4824,79 @@ class LyricsApp {
         ? `<span class="entity-card-badge">${escapeHtml(artist.genres[0])}</span>`
         : '';
 
-      card.innerHTML = `
-        <button class="entity-card-edit-btn" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-          </svg>
-        </button>
-        <div class="entity-card-art-wrap is-artist">
-          <img src="${safeCover}" alt="${safeName}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-        </div>
-        <div class="entity-card-title" title="${safeName}">${safeName}</div>
-        <div class="entity-card-sub">${albLabel} • ${songLabel}</div>
-        ${genreBadge}
-      `;
-      card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openEditEntityModal('artist', artist);
-      });
-      card.addEventListener('click', () => this.openArtistDetail(artist.id));
-      frag.appendChild(card);
+      if (mode === 'list') {
+        const row = document.createElement('div');
+        row.className = 'theme-card-option library-entity-row';
+        row.innerHTML = `
+          <div class="library-entity-row-main">
+            <img src="${safeCover}" alt="${safeName}" class="library-entity-row-thumb is-artist" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+            <div class="library-entity-row-info">
+              <div class="library-entity-row-title" title="${safeName}">${safeName}</div>
+              <div class="library-entity-row-sub">${albLabel} • ${songLabel}${artist.genres?.[0] ? ` • ${escapeHtml(artist.genres[0])}` : ''}</div>
+            </div>
+          </div>
+          <div class="library-entity-row-actions">
+            <button class="btn-pill btn-track-icon btn-edit-entity-row" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </button>
+          </div>
+        `;
+        row.querySelector('.btn-edit-entity-row')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openEditEntityModal('artist', artist);
+        });
+        row.addEventListener('click', () => this.openArtistDetail(artist.id));
+        frag.appendChild(row);
+      } else {
+        const card = document.createElement('div');
+        card.className = 'catalog-entity-card';
+        card.innerHTML = `
+          <button class="entity-card-edit-btn" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+          </button>
+          <div class="entity-card-art-wrap is-artist">
+            <img src="${safeCover}" alt="${safeName}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          </div>
+          <div class="entity-card-title" title="${safeName}">${safeName}</div>
+          <div class="entity-card-sub">${albLabel} • ${songLabel}</div>
+          ${genreBadge}
+        `;
+        card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openEditEntityModal('artist', artist);
+        });
+        card.addEventListener('click', () => this.openArtistDetail(artist.id));
+        frag.appendChild(card);
+      }
     }
     this.artistsGrid.appendChild(frag);
   }
 
   openArtistDetail(artistId) {
     const index = this.catalogIndex || this.rebuildCatalogIndex();
-    const artist = index.getArtist(artistId);
+    let artist = index.getArtist(artistId);
+    if (!artist && artistId) {
+      const target = String(artistId).trim().toLowerCase();
+      artist = (index.artists || []).find((a) =>
+        a.id === artistId ||
+        (a.name && (a.name.trim().toLowerCase() === target || makeArtistId(a.name) === artistId)) ||
+        (a.nameEn && (a.nameEn.trim().toLowerCase() === target || makeArtistId(a.nameEn) === artistId))
+      ) || null;
+    }
     if (!artist || !this.singleArtistView) return;
 
     this._activeArtistEntity = artist;
+    this._syncLibraryViewToolbar('artists', '', false);
     if (this.artistsContainer) this.artistsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
     this.singleArtistView.style.display = 'flex';
+    if (this.tabViewLibrary) this.tabViewLibrary.scrollTop = 0;
 
     if (this.artistBannerArt) this.artistBannerArt.src = sanitizeUrl(artist.cover);
     if (this.artistBannerTitle) this.artistBannerTitle.textContent = artist.name;
@@ -4645,6 +4946,15 @@ class LyricsApp {
 
   renderAlbumsDirectory(filterText = '') {
     if (!this.albumsGrid) return;
+    const mode = this._getLibraryViewMode('albums');
+    this.albumsGrid.className = mode === 'list' ? 'library-entity-list' : 'catalog-entity-grid';
+
+    if (this._isCatalogLoading && this.publicTracks.length === 0) {
+      this._syncLibraryViewToolbar('albums', 'Loading collections...', true);
+      this.albumsGrid.innerHTML = this._buildLibraryEntitySkeletons(mode, false, 6);
+      return;
+    }
+
     const index = this.catalogIndex || this.rebuildCatalogIndex();
     let albums = index.albums || [];
     if (filterText) {
@@ -4656,6 +4966,7 @@ class LyricsApp {
       );
     }
 
+    this._syncLibraryViewToolbar('albums', `${albums.length} ${albums.length === 1 ? 'Collection' : 'Collections'}`, true);
     this.albumsGrid.innerHTML = '';
     if (albums.length === 0) {
       this.albumsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2.5rem; color:var(--color-text-dim); font-size:0.88rem;">No collections found.</div>`;
@@ -4664,34 +4975,62 @@ class LyricsApp {
 
     const frag = document.createDocumentFragment();
     for (const alb of albums) {
-      const card = document.createElement('div');
-      card.className = 'catalog-entity-card';
       const safeTitle = escapeHtml(alb.title);
       const safeArtist = escapeHtml(alb.artistName);
       const safeCover = sanitizeUrl(alb.cover);
       const yearStr = alb.year ? ` • ${escapeHtml(alb.year)}` : '';
       const countLabel = alb.trackCount === 1 ? '1 Mezmur' : `${alb.trackCount} Mezmurs`;
 
-      card.innerHTML = `
-        <button class="entity-card-edit-btn" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-          </svg>
-        </button>
-        <div class="entity-card-art-wrap">
-          <img src="${safeCover}" alt="${safeTitle}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-        </div>
-        <div class="entity-card-title" title="${safeTitle}">${safeTitle}</div>
-        <div class="entity-card-sub" title="${safeArtist}">${safeArtist}${yearStr}</div>
-        <span class="entity-card-badge">${alb.isSingle ? 'Singles' : countLabel}</span>
-      `;
-      card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openEditEntityModal('album', alb);
-      });
-      card.addEventListener('click', () => this.openAlbumDetail(alb.id));
-      frag.appendChild(card);
+      if (mode === 'list') {
+        const row = document.createElement('div');
+        row.className = 'theme-card-option library-entity-row';
+        row.innerHTML = `
+          <div class="library-entity-row-main">
+            <img src="${safeCover}" alt="${safeTitle}" class="library-entity-row-thumb" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+            <div class="library-entity-row-info">
+              <div class="library-entity-row-title" title="${safeTitle}">${safeTitle}</div>
+              <div class="library-entity-row-sub" title="${safeArtist}">${safeArtist}${yearStr} • ${alb.isSingle ? 'Singles' : countLabel}</div>
+            </div>
+          </div>
+          <div class="library-entity-row-actions">
+            <button class="btn-pill btn-track-icon btn-edit-entity-row" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </button>
+          </div>
+        `;
+        row.querySelector('.btn-edit-entity-row')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openEditEntityModal('album', alb);
+        });
+        row.addEventListener('click', () => this.openAlbumDetail(alb.id));
+        frag.appendChild(row);
+      } else {
+        const card = document.createElement('div');
+        card.className = 'catalog-entity-card';
+        card.innerHTML = `
+          <button class="entity-card-edit-btn" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+          </button>
+          <div class="entity-card-art-wrap">
+            <img src="${safeCover}" alt="${safeTitle}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          </div>
+          <div class="entity-card-title" title="${safeTitle}">${safeTitle}</div>
+          <div class="entity-card-sub" title="${safeArtist}">${safeArtist}${yearStr}</div>
+          <span class="entity-card-badge">${alb.isSingle ? 'Singles' : countLabel}</span>
+        `;
+        card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openEditEntityModal('album', alb);
+        });
+        card.addEventListener('click', () => this.openAlbumDetail(alb.id));
+        frag.appendChild(card);
+      }
     }
     this.albumsGrid.appendChild(frag);
   }
@@ -4702,9 +5041,11 @@ class LyricsApp {
     if (!album || !this.singleAlbumView) return;
 
     this._activeAlbumEntity = album;
+    this._syncLibraryViewToolbar('albums', '', false);
     if (this.albumsContainer) this.albumsContainer.style.display = 'none';
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'none';
     this.singleAlbumView.style.display = 'flex';
+    if (this.tabViewLibrary) this.tabViewLibrary.scrollTop = 0;
 
     this._activeAlbumArtistId = album.artistId;
     this._activeDetailTracks = album.tracks || [];
@@ -5155,7 +5496,7 @@ class LyricsApp {
       row.style.padding = '0.7rem 0.95rem';
       row.innerHTML = `
         <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
-          <img src="${sanitizeUrl(song.cover)}" class="track-thumb-img" alt="${escapeHtml(song.title)}" loading="lazy" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          <img src="${this.resolveTrackCover(song)}" class="track-thumb-img" alt="${escapeHtml(song.title)}" loading="lazy" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
           <div style="overflow:hidden;">
             <div style="font-weight:600; font-size:0.9rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
               ${escapeHtml(numPrefix)}${escapeHtml(song.title)}
@@ -5204,10 +5545,144 @@ class LyricsApp {
     container.appendChild(frag);
   }
 
+  _createLibraryTrackItem(song, songIdx, tracksToDisplay, { mode = 'list', isOffline = false, isOfflineReady = false } = {}) {
+    const isCurrent = this.currentTrack && this.currentTrack.id === song.id;
+    const isSongPlaying = isCurrent && this.player.isPlaying;
+    const safeTitle = escapeHtml(song.title || 'Untitled');
+    const safeArtist = escapeHtml(song.artist || 'Unknown Artist');
+    const safeAlbum = escapeHtml(song.album || 'Single');
+    const safeYear = escapeHtml(song.year || '2024');
+    const safeCover = this.resolveTrackCover(song);
+    const safeId = escapeHtml(song.id);
+    const playIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+    const pauseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+
+    let el;
+    if (mode === 'grid') {
+      const dur = this.getTrackDuration(song);
+      const durFormatted = dur > 0 ? LyricsParser.formatTime(dur) : '';
+      const metaBits = [];
+      if (song.lrc) metaBits.push('LRC');
+      if (durFormatted) metaBits.push(durFormatted);
+      if (isOffline) metaBits.push(song.isDownloaded ? 'Downloaded' : 'Upload');
+      else if (isOfflineReady) metaBits.push('Offline');
+
+      el = document.createElement('div');
+      el.className = `music-card ${isCurrent ? 'playing' : ''}`;
+      el.dataset.trackId = song.id || '';
+      el.innerHTML = `
+        <div class="card-art-wrap">
+          <img src="${safeCover}" alt="${safeTitle}" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          ${song.lrc ? '<span class="card-lrc-corner" title="Synced Lyrics Available">LRC</span>' : ''}
+          <div class="card-play-overlay">
+            <div class="card-play-icon ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}">${isSongPlaying ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>'}</div>
+          </div>
+        </div>
+        <div class="card-meta">
+          <div class="card-meta-header">
+            <div class="card-meta-text">
+              <div class="card-title" title="${safeTitle}">${safeTitle}</div>
+              <div class="card-artist" title="${safeArtist}">${safeArtist}</div>
+            </div>
+            <button class="card-btn-more btn-track-menu" title="More actions" aria-label="More actions for ${safeTitle}" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            </button>
+          </div>
+          <div class="card-subtle-meta">${escapeHtml(metaBits.join(' • ') || safeAlbum)}</div>
+        </div>
+      `;
+
+      const playOverlayBtn = el.querySelector('.card-play-overlay');
+      if (playOverlayBtn) {
+        playOverlayBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (this.currentTrack && this.currentTrack.id === song.id) {
+            this.player.togglePlay();
+          } else {
+            this.setQueue(tracksToDisplay, songIdx);
+            await this.loadTrack(song, true);
+          }
+          this.syncDynamicPlayButtons();
+        });
+      }
+    } else {
+      const subHtml = isOffline
+        ? `${safeAlbum} (${safeYear}) • ${song.isDownloaded ? 'Downloaded' : 'Custom Upload'}${song.submissionStatus === 'pending' ? ' • <span style="color:#f4a261; font-weight:600;">Pending Review</span>' : ''}${song.submissionStatus === 'published' ? ' • <span style="color:#10b981; font-weight:600;">Published</span>' : ''}`
+        : `${safeAlbum} (${safeYear}) • ${song.lrc ? 'Synced Lyrics' : 'No Lyrics'}${isOfflineReady ? ' • Saved Offline' : ''}`;
+      const playBtnClass = isOffline ? 'btn-play-custom' : 'btn-play-public';
+
+      el = document.createElement('div');
+      el.className = `theme-card-option ${isCurrent ? 'active' : ''}`;
+      el.style.padding = '0.75rem 1rem';
+      el.innerHTML = `
+        <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
+          <img src="${safeCover}" class="track-thumb-img" alt="${safeTitle}" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          <div style="overflow:hidden;">
+            <div style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              ${safeTitle} - ${safeArtist}
+            </div>
+            <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              ${subHtml}
+            </div>
+          </div>
+        </div>
+        <div class="track-card-actions">
+          <button class="btn-pill btn-track-icon ${playBtnClass} ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}" title="${isSongPlaying ? 'Pause' : 'Play'}" aria-label="${isSongPlaying ? 'Pause' : 'Play'}" type="button">
+            ${isSongPlaying ? pauseIconSvg : playIconSvg}
+          </button>
+          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </button>
+        </div>
+      `;
+
+      el.querySelector(`.${playBtnClass}`).addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (this.currentTrack && this.currentTrack.id === song.id) {
+          this.player.togglePlay();
+        } else {
+          this.setQueue(tracksToDisplay, songIdx);
+          await this.loadTrack(song, true);
+        }
+        this.syncDynamicPlayButtons();
+      });
+    }
+
+    const menuBtn = el.querySelector('.btn-track-menu');
+    if (menuBtn) {
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openTrackMenu(song, menuBtn);
+      });
+    }
+
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.openTrackMenu(song, null, e);
+    });
+
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-track-menu, .btn-play-public, .btn-play-custom, .card-play-overlay')) return;
+      this.openSongDetails(song);
+    });
+
+    return el;
+  }
+
   async renderPublicCatalog(filterText = '') {
     if (!this.globalCatalogList) return;
     this._catalogRenderToken = (this._catalogRenderToken || 0) + 1;
     const currentToken = this._catalogRenderToken;
+
+    const mode = this._getLibraryViewMode('global');
+    this.globalCatalogList.classList.toggle('library-tracks-grid', mode === 'grid');
+
+    if (this._isCatalogLoading && this.publicTracks.length === 0) {
+      this._syncLibraryViewToolbar('global', 'Loading Mezmurs...', true);
+      this.globalCatalogList.innerHTML = this._buildLibraryTrackSkeletons(mode, 6);
+      return;
+    }
 
     this.globalCatalogList.innerHTML = '';
 
@@ -5216,7 +5691,10 @@ class LyricsApp {
       tracksToDisplay = searchCatalog(tracksToDisplay, filterText).results.map((r) => r.track);
     }
 
+    this._syncLibraryViewToolbar('global', `${tracksToDisplay.length} ${tracksToDisplay.length === 1 ? 'Mezmur' : 'Mezmurs'}`, true);
+
     if (!tracksToDisplay || tracksToDisplay.length === 0) {
+      this.globalCatalogList.classList.remove('library-tracks-grid');
       this.globalCatalogList.innerHTML = `
         <div style="text-align:center; padding:2rem; color:var(--color-text-dim); font-size:0.88rem;">
           ${this.publicTracks.length === 0 ? 'No songs currently in the Global Catalog.' : `No songs match "${escapeHtml(filterText)}"`}
@@ -5230,86 +5708,19 @@ class LyricsApp {
 
     const frag = document.createDocumentFragment();
     tracksToDisplay.forEach((song, songIdx) => {
-      const isCurrent = this.currentTrack && this.currentTrack.id === song.id;
-      const isOfflineReady = offlineIds.has(song.id);
-
-      const safeTitle = escapeHtml(song.title || 'Untitled');
-      const safeArtist = escapeHtml(song.artist || 'Unknown Artist');
-      const safeAlbum = escapeHtml(song.album || 'Single');
-      const safeYear = escapeHtml(song.year || '2024');
-      const safeCover = sanitizeUrl(song.cover);
-      const safeId = escapeHtml(song.id);
-
-      const isSongPlaying = isCurrent && this.player.isPlaying;
-      const playIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
-      const pauseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-
-      const card = document.createElement('div');
-      card.className = `theme-card-option ${isCurrent ? 'active' : ''}`;
-      card.style.padding = '0.75rem 1rem';
-      card.innerHTML = `
-        <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
-          <img src="${safeCover}" class="track-thumb-img" alt="${safeTitle}" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-          <div style="overflow:hidden;">
-            <div style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${safeTitle} - ${safeArtist}
-            </div>
-            <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${safeAlbum} (${safeYear}) • ${song.lrc ? 'Synced Lyrics' : 'No Lyrics'}${isOfflineReady ? ' • Saved Offline' : ''}
-            </div>
-          </div>
-        </div>
-        <div class="track-card-actions">
-          <button class="btn-pill btn-track-icon btn-play-public ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}" title="${isSongPlaying ? 'Pause' : 'Play'}" aria-label="${isSongPlaying ? 'Pause' : 'Play'}" type="button">
-            ${isSongPlaying ? pauseIconSvg : playIconSvg}
-          </button>
-          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-          </button>
-        </div>
-      `;
-
-      card.querySelector('.track-info-clickable').addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openSongDetails(song);
-      });
-
-      card.querySelector('.btn-play-public').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (this.currentTrack && this.currentTrack.id === song.id) {
-          this.player.togglePlay();
-        } else {
-          this.setQueue(tracksToDisplay, songIdx);
-          await this.loadTrack(song, true);
-        }
-        this.syncDynamicPlayButtons();
-      });
-
-      const menuBtn = card.querySelector('.btn-track-menu');
-      if (menuBtn) {
-        menuBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openTrackMenu(song, menuBtn);
-        });
-      }
-
-      card.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.openTrackMenu(song, null, e);
-      });
-
-      card.addEventListener('click', () => {
-        this.openSongDetails(song);
-      });
-
-      frag.appendChild(card);
+      frag.appendChild(this._createLibraryTrackItem(song, songIdx, tracksToDisplay, {
+        mode,
+        isOffline: false,
+        isOfflineReady: offlineIds.has(song.id)
+      }));
     });
     this.globalCatalogList.appendChild(frag);
   }
 
   renderOfflineLibrary(filterText = '') {
     if (!this.localTracksList) return;
+    const mode = this._getLibraryViewMode('offline');
+    this.localTracksList.classList.toggle('library-tracks-grid', mode === 'grid');
     this.localTracksList.innerHTML = '';
 
     let tracksToDisplay = this.tracks;
@@ -5317,7 +5728,10 @@ class LyricsApp {
       tracksToDisplay = searchCatalog(tracksToDisplay, filterText).results.map((r) => r.track);
     }
 
+    this._syncLibraryViewToolbar('offline', `${tracksToDisplay.length} ${tracksToDisplay.length === 1 ? 'Mezmur' : 'Mezmurs'}`, true);
+
     if (!tracksToDisplay || tracksToDisplay.length === 0) {
+      this.localTracksList.classList.remove('library-tracks-grid');
       this.localTracksList.innerHTML = `
         <div class="empty-library-state">
           <div style="margin-bottom:0.25rem;">
@@ -5339,79 +5753,11 @@ class LyricsApp {
 
     const frag = document.createDocumentFragment();
     tracksToDisplay.forEach((song, songIdx) => {
-      const isCurrent = this.currentTrack && this.currentTrack.id === song.id;
-      const isSongPlaying = isCurrent && this.player.isPlaying;
-      const safeId = escapeHtml(song.id);
-      const safeTitle = escapeHtml(song.title || 'Untitled');
-      const safeArtist = escapeHtml(song.artist || 'Unknown Artist');
-      const safeAlbum = escapeHtml(song.album || 'Single');
-      const safeYear = escapeHtml(song.year || '2024');
-      const safeCover = sanitizeUrl(song.cover);
-      const playIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
-      const pauseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-
-      const card = document.createElement('div');
-      card.className = `theme-card-option ${isCurrent ? 'active' : ''}`;
-      card.style.padding = '0.75rem 1rem';
-      card.innerHTML = `
-        <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
-          <img src="${safeCover}" class="track-thumb-img" alt="${safeTitle}" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-          <div style="overflow:hidden;">
-            <div style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${safeTitle} - ${safeArtist}
-            </div>
-            <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${safeAlbum} (${safeYear}) • ${song.isDownloaded ? 'Downloaded' : 'Custom Upload'}
-              ${song.submissionStatus === 'pending' ? ' • <span style="color:#f4a261; font-weight:600;">Pending Review</span>' : ''}
-              ${song.submissionStatus === 'published' ? ' • <span style="color:#10b981; font-weight:600;">Published</span>' : ''}
-            </div>
-          </div>
-        </div>
-        <div class="track-card-actions">
-          <button class="btn-pill btn-track-icon btn-play-custom ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}" title="${isSongPlaying ? 'Pause' : 'Play'}" aria-label="${isSongPlaying ? 'Pause' : 'Play'}" type="button">
-            ${isSongPlaying ? pauseIconSvg : playIconSvg}
-          </button>
-          <button class="btn-pill btn-track-icon btn-track-menu" title="More options" aria-label="More options" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-          </button>
-        </div>
-      `;
-
-      card.querySelector('.track-info-clickable').addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openSongDetails(song);
-      });
-
-      card.querySelector('.btn-play-custom').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (this.currentTrack && this.currentTrack.id === song.id) {
-          this.player.togglePlay();
-        } else {
-          this.setQueue(tracksToDisplay, songIdx);
-          await this.loadTrack(song, true);
-        }
-        this.syncDynamicPlayButtons();
-      });
-
-      const menuBtn = card.querySelector('.btn-track-menu');
-      if (menuBtn) {
-        menuBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openTrackMenu(song, menuBtn);
-        });
-      }
-
-      card.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.openTrackMenu(song, null, e);
-      });
-
-      card.addEventListener('click', () => {
-        this.openSongDetails(song);
-      });
-
-      frag.appendChild(card);
+      frag.appendChild(this._createLibraryTrackItem(song, songIdx, tracksToDisplay, {
+        mode,
+        isOffline: true,
+        isOfflineReady: true
+      }));
     });
     this.localTracksList.appendChild(frag);
   }
@@ -7444,7 +7790,7 @@ class LyricsApp {
     this._detailModalActiveTrack = track;
 
     if (this.detailModalCover) {
-      this.detailModalCover.src = track.cover || 'brand/elm-default-cover.svg';
+      this.detailModalCover.src = this.resolveTrackCover(track);
     }
     if (this.detailModalTitle) {
       this.detailModalTitle.textContent = track.title || 'Untitled Mezmur';
@@ -8415,7 +8761,7 @@ class LyricsApp {
           artist: this.currentTrack.artist,
           album: this.currentTrack.album || 'Single',
           year: this.currentTrack.year || '2024',
-          cover: this.currentTrack.cover || 'brand/elm-default-cover.svg',
+          cover: this.resolveTrackCover(this.currentTrack),
           audioUrl: this.syncMode === 'local'
             ? (this.currentTrack.audioUrl || LocalSyncService.getStreamAudioUrl(this.currentTrack.id))
             : (this.currentTrack.audioUrl || ''),
@@ -9355,7 +9701,7 @@ class LyricsApp {
     if (!this.queueDrawerModal) return;
 
     if (this.currentTrack) {
-      if (this.queueNowPlayingArt) this.queueNowPlayingArt.src = this.currentTrack.cover || 'brand/elm-default-cover.svg';
+      if (this.queueNowPlayingArt) this.queueNowPlayingArt.src = this.resolveTrackCover(this.currentTrack);
       if (this.queueNowPlayingTitle) this.queueNowPlayingTitle.textContent = this.currentTrack.title || 'Untitled';
       if (this.queueNowPlayingArtist) this.queueNowPlayingArtist.textContent = this.currentTrack.artist || 'Unknown Artist';
     }
@@ -9381,7 +9727,7 @@ class LyricsApp {
       const actualIdx = this.queueIndex + 1 + relIdx;
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = sanitizeUrl(track.cover);
+      const safeCover = this.resolveTrackCover(track);
       const item = document.createElement('div');
       item.className = 'queue-track-item';
       item.innerHTML = `
@@ -9517,7 +9863,8 @@ class LyricsApp {
     const seen = new Set();
     for (const id of (playlist?.trackIds || [])) {
       const t = allTracks.find((x) => x && x.id === id);
-      const cov = t && this._hasCustomArtwork(t.cover) ? sanitizeUrl(t.cover, '') : '';
+      const resolved = t ? this.resolveTrackCover(t) : '';
+      const cov = this._hasCustomArtwork(resolved) ? sanitizeUrl(resolved, '') : '';
       if (cov && !seen.has(cov)) {
         seen.add(cov);
         covers.push(cov);
@@ -9770,8 +10117,10 @@ class LyricsApp {
 
   renderSinglePlaylistView(playlist, tracks = null) {
     if (!this.singlePlaylistView) return;
+    this._syncLibraryViewToolbar('playlists', '', false);
     if (this.playlistsContainer) this.playlistsContainer.style.display = 'none';
     this.singlePlaylistView.style.display = 'flex';
+    if (this.tabViewLibrary) this.tabViewLibrary.scrollTop = 0;
 
     const all = this._getUniqueTrackPool();
     const playlistTracks = tracks || (playlist.trackIds || []).map(id => all.find(t => t.id === id)).filter(Boolean);
@@ -9784,9 +10133,9 @@ class LyricsApp {
       this.playlistBannerArt.style.background = playlist.gradient || 'linear-gradient(135deg, #e5b95a, #d97706)';
       const fallbackIcon = `<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
       if (playlist.isSmart && !playlist.cover) {
-        const smartCoverTrack = playlistTracks.find((t) => this._hasCustomArtwork(t.cover));
+        const smartCoverTrack = playlistTracks.find((t) => this._hasCustomArtwork(this.resolveTrackCover(t)));
         this.playlistBannerArt.innerHTML = smartCoverTrack
-          ? `<img src="${sanitizeUrl(smartCoverTrack.cover)}" style="width:100%; height:100%; object-fit:cover; border-radius:16px;" alt="${escapeHtml(playlist.title)}">`
+          ? `<img src="${this.resolveTrackCover(smartCoverTrack)}" style="width:100%; height:100%; object-fit:cover; border-radius:16px;" alt="${escapeHtml(playlist.title)}">`
           : fallbackIcon;
       } else {
         this.playlistBannerArt.innerHTML = this._buildPlaylistArtHtml(playlist, all, fallbackIcon, 'playlist-banner-img');
@@ -9831,7 +10180,7 @@ class LyricsApp {
       const trackDur = this.getTrackDuration(track);
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = sanitizeUrl(track.cover);
+      const safeCover = this.resolveTrackCover(track);
       row.innerHTML = `
         <span class="playlist-track-idx">${idx + 1}</span>
         <img src="${safeCover}" alt="${safeTitle}" class="playlist-track-thumb" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
@@ -9943,7 +10292,7 @@ class LyricsApp {
     }
 
     if (this.addToPlaylistCover) {
-      this.addToPlaylistCover.src = this.currentPendingPlaylistTrack.cover || 'brand/elm-default-cover.svg';
+      this.addToPlaylistCover.src = this.resolveTrackCover(this.currentPendingPlaylistTrack);
     }
     if (this.addToPlaylistTitle) {
       this.addToPlaylistTitle.textContent = this.currentPendingPlaylistTrack.title || 'Untitled';
@@ -10044,7 +10393,7 @@ class LyricsApp {
       const isAlreadyIn = Storage.isTrackInPlaylist(this.activePlaylist.id, track.id);
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = sanitizeUrl(track.cover);
+      const safeCover = this.resolveTrackCover(track);
       const row = document.createElement('div');
       row.className = 'playlist-choice-row';
       row.innerHTML = `
@@ -10295,7 +10644,7 @@ class LyricsApp {
     const dur = Math.round(this.getTrackDuration(track) || 0);
     if (this.videoStudioTitle) this.videoStudioTitle.textContent = track.title || 'Untitled Mezmur';
     if (this.videoStudioArtist) this.videoStudioArtist.textContent = track.artist || 'Unknown Zemari';
-    if (this.videoStudioCover) this.videoStudioCover.src = sanitizeUrl(track.cover);
+    if (this.videoStudioCover) this.videoStudioCover.src = this.resolveTrackCover(track);
     if (this.videoStudioDurationBadge) {
       this.videoStudioDurationBadge.textContent = dur > 0 ? this._formatTimelineSec(dur) : '--:--';
       this.videoStudioDurationBadge.style.display = 'inline-block';
@@ -10388,7 +10737,7 @@ class LyricsApp {
         album: track.album || '',
         year: track.year || '',
         audioUrl,
-        coverUrl: track.cover || '',
+        coverUrl: this.resolveTrackCover(track),
         lrc: track.lrc || '',
         duration: totalDur,
         format: this.videoStudioFormat ? this.videoStudioFormat.value : '9x16',

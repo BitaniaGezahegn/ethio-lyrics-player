@@ -8,7 +8,7 @@ import {
   logEvent,
   isSupported as isAnalyticsSupported
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js';
-import { makeArtistId, makeAlbumId, isSingleAlbumName } from './catalog-schema.js';
+import { makeArtistId, makeAlbumId, isSingleAlbumName, isCustomCover } from './catalog-schema.js';
 import {
   getAuth,
   signInWithPopup,
@@ -20,6 +20,8 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   getFirestore,
   collection,
   getDocs,
@@ -91,9 +93,16 @@ try {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
   try {
-    db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-  } catch (fsErr) {
-    db = getFirestore(app);
+    db = initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      experimentalAutoDetectLongPolling: true
+    });
+  } catch (fsCacheErr) {
+    try {
+      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    } catch (fsErr) {
+      db = getFirestore(app);
+    }
   }
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -354,9 +363,11 @@ export const FirebaseService = {
       const payload = {
         name,
         nameEn,
-        cover: artistData.cover || 'brand/elm-default-cover.svg',
         updatedAt: serverTimestamp()
       };
+      if (isCustomCover(artistData.cover)) {
+        payload.cover = artistData.cover;
+      }
       if (typeof artistData.bio === 'string') {
         payload.bio = artistData.bio.trim();
       }
@@ -485,11 +496,13 @@ export const FirebaseService = {
         artistId,
         artistName,
         year: albumData.year ? String(albumData.year).trim() : '',
-        cover: albumData.cover || 'brand/elm-default-cover.svg',
         genre: albumData.genre || '',
         isSingle: false,
         updatedAt: serverTimestamp()
       };
+      if (isCustomCover(albumData.cover)) {
+        payload.cover = albumData.cover;
+      }
       await setDoc(doc(db, 'albums', id), payload, { merge: true });
       return { id, ...payload };
     } catch (e) {
