@@ -281,8 +281,12 @@ function serveStaticFile(pathname, req, res) {
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
-      // SPA Fallback: if not found and not requesting index.html, serve index.html for client routes
-      if (path.extname(safePath) === '' && safePath !== '/index.html') {
+      // SPA Fallback: serve index.html for client routes (including IDs with dots) on navigation requests
+      const reqExt = path.extname(safePath).toLowerCase();
+      const acceptHeader = String(req.headers.accept || '');
+      const isHtmlNav = req.headers['sec-fetch-mode'] === 'navigate' || acceptHeader.includes('text/html');
+      const isKnownAssetExt = Boolean(reqExt && Object.prototype.hasOwnProperty.call(MIME_TYPES, reqExt));
+      if (safePath !== '/index.html' && (reqExt === '' || (isHtmlNav && !isKnownAssetExt))) {
         return serveStaticFile('/index.html', req, res);
       }
       res.writeHead(404, { 'Content-Type': 'text/plain' });

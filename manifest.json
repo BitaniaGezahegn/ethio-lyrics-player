@@ -1,7 +1,7 @@
 {
   "name": "ELM - Ethio Lyrics Media",
   "short_name": "ELM",
-  "start_url": "./",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#141414",
   "theme_color": "#141414",
@@ -11,7 +11,7 @@
     "spirituality",
     "religion"
   ],
-  "version": "1.0.3",
+  "version": "1.0.4",
   "icons": [
     {
       "src": "/brand/elm-icon.svg",

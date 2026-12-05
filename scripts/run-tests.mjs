@@ -14,6 +14,7 @@ import { PaletteExtractor } from '../js/palette.js';
 import { EQ_PRESETS } from '../js/utils/audio-eq.js';
 import { shouldCompressAudio, chooseTargetBitrateKbps } from '../js/utils/media-compressor.js';
 import { Mp3Encoder } from '../js/libs/lamejs.esm.js';
+import { parseRoute, buildPath, getRouteTitle } from '../js/router.js';
 import {
   onRequestPost as uploadPostHandler,
   onRequestGet as uploadGetHandler,
@@ -691,6 +692,63 @@ async function run() {
     env: {}
   });
   assert.equal(unauthDel.status, 401);
+  console.log('   OK');
+
+  console.log('16. Testing client-side router, SPA base href, 404 view & SW precache...');
+  assert.ok(html.includes('<base href="/">'), 'index.html must include <base href="/"> for nested routes');
+  assert.ok(htmlIds.has('tabViewNotFound') && htmlIds.has('btnNotFoundHome'), 'index.html must include 404 view');
+  assert.ok(css.includes('.not-found-card'), 'css/style.css must style .not-found-card');
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('./js/router.js'), 'sw.js must precache ./js/router.js');
+  assert.ok(appJs.includes('popstate') && appJs.includes('showNotFoundView('), 'app.js must handle popstate and 404 view');
+
+  assert.equal(parseRoute('/').name, 'home');
+  assert.equal(parseRoute('/zemarian').name, 'zemarian');
+  assert.equal(parseRoute('/zemarian/').canonicalPath, '/zemarian');
+  assert.equal(parseRoute('/artists').canonicalPath, '/zemarian');
+  assert.equal(parseRoute('/library').canonicalPath, '/mezmurs');
+  assert.equal(parseRoute('/albums').canonicalPath, '/collections');
+  assert.equal(parseRoute('/collections').name, 'collections');
+  assert.equal(parseRoute('/playlists').name, 'playlists');
+  assert.equal(parseRoute('/playlists/liked').name, 'playlist-smart');
+  assert.equal(parseRoute('/playlists/recent').entityId, 'recent');
+  assert.equal(parseRoute('/offline').name, 'offline');
+  assert.equal(parseRoute('/upload').name, 'upload');
+  assert.equal(parseRoute('/lyrics').name, 'lyrics');
+  assert.equal(parseRoute('/settings').name, 'settings');
+
+  const amharicArtist = parseRoute('/zemarian/%E1%8B%98%E1%88%9B%E1%88%AA');
+  assert.equal(amharicArtist.name, 'zemari-detail');
+  assert.equal(amharicArtist.entityId, 'ዘማሪ');
+  assert.equal(buildPath({ name: 'zemari-detail', entityId: 'ዘማሪ' }), '/zemarian/%E1%8B%98%E1%88%9B%E1%88%AA');
+
+  const colRoute = parseRoute('/collections/alb_123');
+  assert.equal(colRoute.name, 'collection-detail');
+  assert.equal(colRoute.entityId, 'alb_123');
+
+  const songRoute = parseRoute('/mezmurs/trk_99');
+  assert.equal(songRoute.name, 'mezmur-detail');
+  assert.equal(songRoute.entityId, 'trk_99');
+
+  const lyricsTrackRoute = parseRoute('/lyrics/trk_99');
+  assert.equal(lyricsTrackRoute.name, 'lyrics');
+  assert.equal(lyricsTrackRoute.entityId, 'trk_99');
+
+  const roomPathRoute = parseRoute('/room/ethio-4b2c', '?mode=local');
+  assert.equal(roomPathRoute.name, 'room');
+  assert.equal(roomPathRoute.roomCode, 'ETHIO-4B2C');
+  assert.equal(roomPathRoute.mode, 'local');
+  assert.equal(buildPath(roomPathRoute), '/room/ETHIO-4B2C?mode=local');
+
+  const legacyRoomRoute = parseRoute('/', '?room=ethio-abcd&mode=cloud');
+  assert.equal(legacyRoomRoute.name, 'room');
+  assert.equal(legacyRoomRoute.roomCode, 'ETHIO-ABCD');
+
+  const notFoundRoute = parseRoute('/does-not-exist/nested');
+  assert.equal(notFoundRoute.name, 'not-found');
+  assert.equal(notFoundRoute.tab, 'not-found');
+  assert.equal(notFoundRoute.missingPath, '/does-not-exist/nested');
+  assert.ok(getRouteTitle(notFoundRoute).includes('404'));
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

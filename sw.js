@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v69';
+const CACHE_NAME = 'ethio-lyrics-cache-v70';
 
 const STATIC_ASSETS = [
   './',
@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
   './css/style.css',
   './css/themes.css',
   './js/app.js',
+  './js/router.js',
   './js/components/app-dialog.js',
   './js/components/custom-dropdown.js',
   './js/components/track-menu.js',
@@ -95,7 +96,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html')))
+        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html') || caches.match('/')))
     );
     return;
   }

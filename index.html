@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
+  <base href="/">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>ELM | Ethio Lyrics Media — Synced Ethiopian Mezmur &amp; Lyrics</title>
@@ -26,7 +27,7 @@
   <meta name="twitter:image" content="https://ethio-lyrics-player.pages.dev/brand/icon-512x512.png">
 
   <!-- PWA & Mobile Web Meta -->
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#141414">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -44,10 +45,11 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="preconnect" href="https://pub-be2150892c704dc9b69b81b3d76f7984.r2.dev" crossorigin>
-  <link rel="modulepreload" href="js/app.js">
-  <link rel="modulepreload" href="js/firebase-service.js">
-  <link rel="modulepreload" href="js/storage.js">
-  <link rel="modulepreload" href="js/catalog-schema.js">
+  <link rel="modulepreload" href="/js/app.js">
+  <link rel="modulepreload" href="/js/router.js">
+  <link rel="modulepreload" href="/js/firebase-service.js">
+  <link rel="modulepreload" href="/js/storage.js">
+  <link rel="modulepreload" href="/js/catalog-schema.js">
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Ethiopic:wght@300;400;600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap"
     media="print" onload="this.media='all'">
@@ -57,8 +59,8 @@
   </noscript>
 
   <!-- Stylesheets -->
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/themes.css">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/themes.css">
 </head>
 
 <body>
@@ -1542,14 +1544,14 @@
                   <div style="font-weight:600; font-size:0.86rem;">App Version</div>
                   <div style="font-size:0.75rem; color:var(--color-text-dim);">Release build version</div>
                 </div>
-                <span class="badge-status-active" id="appVersionBadge">v1.0.3</span>
+                <span class="badge-status-active" id="appVersionBadge">v1.0.4</span>
               </div>
 
               <div
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v69
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v70
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
@@ -1587,6 +1589,28 @@
                   </svg>
                 </a>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 5: 404 NOT FOUND (Graceful Route / Missing Entity View)
+           ==================================================================== -->
+      <section id="tabViewNotFound" class="tab-view" style="display:none;">
+        <div class="not-found-container">
+          <div class="not-found-card">
+            <div class="not-found-code">404</div>
+            <h1 id="notFoundTitle" class="not-found-title">Page Not Found</h1>
+            <p id="notFoundMessage" class="not-found-message">
+              We couldn&apos;t find the page or Mezmur you were looking for.
+            </p>
+            <div id="notFoundPathBadge" class="not-found-path" style="display:none;"></div>
+            <div class="not-found-actions">
+              <button id="btnNotFoundHome" class="btn-primary" type="button">Go Home</button>
+              <button id="btnNotFoundZemarian" class="btn-pill" type="button">Browse Zemariyan</button>
+              <button id="btnNotFoundMezmurs" class="btn-pill" type="button">Browse Mezmurs</button>
+              <button id="btnNotFoundBack" class="btn-pill" type="button">Go Back</button>
             </div>
           </div>
         </div>
@@ -3374,7 +3398,7 @@
   </div>
 
   <!-- Scripts -->
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="/js/app.js"></script>
 </body>
 
 </html>

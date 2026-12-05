@@ -17,6 +17,7 @@ import { TrackActionMenu } from './components/track-menu.js';
 import { LyricShareCard } from './components/lyric-share-card.js';
 import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
+import { parseRoute, buildPath, getRouteTitle } from './router.js';
 import './components/elm-logo.js';
 
 let _qrCodeModulePromise = null;
@@ -54,6 +55,10 @@ class LyricsApp {
     this.currentLibraryTab = 'global'; // 'global' | 'artists' | 'albums' | 'playlists' | 'offline'
     this._isCatalogLoading = false;
     this._libraryViewModes = this._loadLibraryViewModes();
+    this._isApplyingRoute = false;
+    this._pendingDeepLinkRoute = null;
+    this._isTrackFormOpen = false;
+    this._preDetailsReturnUrl = '/mezmurs';
 
     // Cloud Sync State
     this.favorites = Storage.getFavorites();
@@ -176,6 +181,7 @@ class LyricsApp {
     this.initEvents();
     if (!this.isRenderMode) {
       this.initPullToRefresh();
+      this._initRouterState();
     }
     this.initServiceWorker();
     if (!this.isRenderMode) {
@@ -188,8 +194,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.3';
-    this.cacheVersion = 'v69';
+    this.appVersion = 'v1.0.4';
+    this.cacheVersion = 'v70';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -349,9 +355,12 @@ class LyricsApp {
       this.firestoreAlbums = cachedCatalog.albums || [];
       this._isCatalogLoading = false;
       this.rebuildCatalogIndex();
-      await this._restoreInitialSpotlightAndQueue();
+      const handledDeepTrack = await this._resolvePendingDeepLink({ isFinal: false });
+      if (!handledDeepTrack) {
+        await this._restoreInitialSpotlightAndQueue();
+      }
       this.renderHomePage();
-      if (this.currentView === 'library') this.renderLibraryView();
+      if (this.currentView === 'library' && !this._isSubDetailOpen()) this.renderLibraryView();
     } else if (this.tracks.length > 0) {
       this.rebuildCatalogIndex();
       const lastIdEarly = Storage.getLastTrackId();
@@ -390,45 +399,41 @@ class LyricsApp {
       if (changed) {
         await this.reconcileLocalWithPublicCatalog();
         this.rebuildCatalogIndex();
-        await this._restoreInitialSpotlightAndQueue();
+        const handledDeepTrack = await this._resolvePendingDeepLink({ isFinal: true });
+        if (!handledDeepTrack) {
+          await this._restoreInitialSpotlightAndQueue();
+        }
         this.renderHomePage();
-        if (this.currentView === 'library') {
+        if (this.currentView === 'library' && !this._isSubDetailOpen()) {
           this.renderLibraryView();
         }
+      } else {
+        await this._resolvePendingDeepLink({ isFinal: true });
       }
     } else if (!hasCachedCloud) {
       this.publicTracks = [];
       this.firestoreArtists = [];
       this.firestoreAlbums = [];
       this.rebuildCatalogIndex();
+      await this._resolvePendingDeepLink({ isFinal: true });
       if (this.tracks.length === 0) {
         this.renderEmptyLibraryState();
       }
       this.renderHomePage();
-      if (this.currentView === 'library') {
+      if (this.currentView === 'library' && !this._isSubDetailOpen()) {
         this.renderLibraryView();
       }
+    } else {
+      await this._resolvePendingDeepLink({ isFinal: true });
     }
 
-    // 5. Check if user opened via Room Invite link (?room=ETHIO-XXXX or #room=ETHIO-XXXX or ?join=ETHIO-XXXX)
+    // 5. Handle legacy hash room links (#room=ETHIO-XXXX) if pathname didn't already trigger room join
     try {
-      const urlParams = new URLSearchParams(window.location.search);
-      let roomCode = urlParams.get('room') || urlParams.get('join');
-      const modeParam = urlParams.get('mode');
-      if (modeParam === 'local') {
-        this.syncMode = 'local';
-      }
-      if (!roomCode && window.location.hash.includes('room=')) {
-        roomCode = window.location.hash.split('room=')[1];
-      }
-      if (roomCode) {
-        const cleanCode = roomCode.trim().toUpperCase();
-        const suffix = cleanCode.replace(/^ETHIO-?/i, '').replace(/[^A-Z0-9]/g, '').slice(0, 4);
-        if (this.inputJoinRoomCode) this.inputJoinRoomCode.value = suffix;
-        this.openListenTogetherModal();
-        setTimeout(() => {
-          this.handleJoinRoom(cleanCode);
-        }, 800);
+      if (window.location.hash && window.location.hash.includes('room=') && !this.activeRoom) {
+        const roomCode = window.location.hash.split('room=')[1];
+        if (roomCode) {
+          this._openRoomFromRoute(roomCode, this.syncMode);
+        }
       }
     } catch (e) {
       console.warn('URL room check error:', e);
@@ -473,6 +478,15 @@ class LyricsApp {
     this.tabViewLibrary = document.getElementById('tabViewLibrary');
     this.tabViewLyrics = document.getElementById('tabViewLyrics');
     this.tabViewSettings = document.getElementById('tabViewSettings');
+    this.tabViewNotFound = document.getElementById('tabViewNotFound');
+    this.notFoundTitle = document.getElementById('notFoundTitle');
+    this.notFoundMessage = document.getElementById('notFoundMessage');
+    this.notFoundPathBadge = document.getElementById('notFoundPathBadge');
+    this.btnNotFoundHome = document.getElementById('btnNotFoundHome');
+    this.btnNotFoundZemarian = document.getElementById('btnNotFoundZemarian');
+    this.btnNotFoundMezmurs = document.getElementById('btnNotFoundMezmurs');
+    this.btnNotFoundBack = document.getElementById('btnNotFoundBack');
+    this.brandBadge = document.querySelector('.brand-badge');
     this.homeExploreView = this.tabViewHome;
     this.lyricsStageView = this.tabViewLyrics;
 
@@ -1203,7 +1217,300 @@ class LyricsApp {
     }
   }
 
-  switchTab(tabId) {
+  // --------------------------------------------------------------------------
+  // Client-Side Routing (History API + Deep Links + 404 View)
+  // --------------------------------------------------------------------------
+  _getCurrentBrowserRoute() {
+    if (typeof window === 'undefined') return parseRoute('/');
+    return parseRoute(window.location.pathname || '/', window.location.search || '');
+  }
+
+  _isSubDetailOpen() {
+    if (this.singleArtistView && this.singleArtistView.style.display !== 'none') return true;
+    if (this.singleAlbumView && this.singleAlbumView.style.display !== 'none') return true;
+    if (this.singlePlaylistView && this.singlePlaylistView.style.display !== 'none') return true;
+    if (this._isTrackFormOpen) return true;
+    return false;
+  }
+
+  _getRouteForLibraryTab(tab = this.currentLibraryTab) {
+    switch (tab) {
+      case 'artists':
+        return { name: 'zemarian', tab: 'library', libraryTab: 'artists' };
+      case 'albums':
+        return { name: 'collections', tab: 'library', libraryTab: 'albums' };
+      case 'playlists':
+        return { name: 'playlists', tab: 'library', libraryTab: 'playlists' };
+      case 'offline':
+        return { name: 'offline', tab: 'library', libraryTab: 'offline' };
+      case 'global':
+      default:
+        return { name: 'mezmurs', tab: 'library', libraryTab: 'global' };
+    }
+  }
+
+  _syncUrl(route, { push = true, replace = false, titleLabel = '' } = {}) {
+    if (typeof window === 'undefined' || this.isRenderMode) return;
+    const title = getRouteTitle(route, titleLabel);
+    document.title = title;
+    if (this._isApplyingRoute) return;
+    this._pendingDeepLinkRoute = null;
+
+    const targetPath = buildPath(route);
+    const currentFull = `${window.location.pathname || '/'}${window.location.search || ''}`;
+    if (currentFull === targetPath) return;
+
+    try {
+      if (replace) {
+        window.history.replaceState({ elmRoute: targetPath }, title, targetPath);
+      } else if (push) {
+        window.history.pushState({ elmRoute: targetPath }, title, targetPath);
+      }
+    } catch (e) {
+      console.warn('History update skipped:', e);
+    }
+  }
+
+  _initRouterState() {
+    if (typeof window === 'undefined' || this.isRenderMode) return;
+    const initialRoute = this._getCurrentBrowserRoute();
+    if (initialRoute.name !== 'not-found') {
+      const canonicalFull = buildPath(initialRoute);
+      const currentFull = `${window.location.pathname || '/'}${window.location.search || ''}`;
+      if (currentFull !== canonicalFull && !window.location.search.includes('syncdebug=')) {
+        try {
+          window.history.replaceState({ elmRoute: canonicalFull }, getRouteTitle(initialRoute), canonicalFull);
+        } catch {}
+      }
+    }
+    this.applyRoute(initialRoute, { isInitial: true });
+    window.addEventListener('popstate', () => {
+      const route = this._getCurrentBrowserRoute();
+      this.applyRoute(route, { isInitial: false });
+    });
+  }
+
+  _openRoomFromRoute(roomCode, mode = '') {
+    const cleanCode = String(roomCode || '').trim().toUpperCase();
+    if (!cleanCode) return;
+    if (mode === 'local') {
+      this.syncMode = 'local';
+    } else if (mode === 'cloud') {
+      this.syncMode = 'cloud';
+    }
+    const suffix = cleanCode.replace(/^ETHIO-?/i, '').replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    if (this.inputJoinRoomCode) this.inputJoinRoomCode.value = suffix;
+    this.openListenTogetherModal();
+    setTimeout(() => {
+      this.handleJoinRoom(cleanCode);
+    }, 800);
+  }
+
+  showNotFoundView({ path = '', title = 'Page Not Found', message = '' } = {}) {
+    this.closeSongDetailsModal({ skipUrlSync: true });
+    if (this.notFoundTitle) this.notFoundTitle.textContent = title || 'Page Not Found';
+    if (this.notFoundMessage) {
+      this.notFoundMessage.textContent = message || "We couldn't find the page or Mezmur you were looking for.";
+    }
+    if (this.notFoundPathBadge) {
+      const displayPath = String(path || '').trim();
+      if (displayPath) {
+        this.notFoundPathBadge.textContent = displayPath;
+        this.notFoundPathBadge.style.display = 'inline-block';
+      } else {
+        this.notFoundPathBadge.textContent = '';
+        this.notFoundPathBadge.style.display = 'none';
+      }
+    }
+    this.switchTab('not-found', { skipUrlSync: true });
+    document.title = getRouteTitle({ name: 'not-found' });
+  }
+
+  applyRoute(route, { isInitial = false } = {}) {
+    if (!route || this.isRenderMode) return;
+    this._isApplyingRoute = true;
+    try {
+      if (route.name !== 'mezmur-detail') {
+        this.closeSongDetailsModal({ skipUrlSync: true });
+      }
+      if (route.name !== 'upload') {
+        this._isTrackFormOpen = false;
+      }
+
+      if (route.name === 'not-found') {
+        this._pendingDeepLinkRoute = null;
+        this.showNotFoundView({ path: route.missingPath || route.canonicalPath });
+        return;
+      }
+
+      if (route.name === 'home') {
+        this._pendingDeepLinkRoute = null;
+        this.switchTab('home', { skipUrlSync: true });
+        document.title = getRouteTitle(route);
+        return;
+      }
+
+      if (route.name === 'settings') {
+        this._pendingDeepLinkRoute = null;
+        this.switchTab('settings', { skipUrlSync: true });
+        document.title = getRouteTitle(route);
+        return;
+      }
+
+      if (route.name === 'room') {
+        this.switchTab('home', { skipUrlSync: true });
+        document.title = getRouteTitle(route);
+        if (isInitial) {
+          this._pendingDeepLinkRoute = route;
+        } else {
+          this._openRoomFromRoute(route.roomCode, route.mode);
+        }
+        return;
+      }
+
+      if (route.name === 'lyrics') {
+        this.switchTab('lyrics', { skipUrlSync: true });
+        if (route.entityId) {
+          this._pendingDeepLinkRoute = route;
+          this._resolvePendingDeepLink({ isFinal: !isInitial && !this._isCatalogLoading });
+        } else {
+          this._pendingDeepLinkRoute = null;
+          document.title = getRouteTitle(route, this.currentTrack?.title || '');
+        }
+        return;
+      }
+
+      if (route.name === 'upload') {
+        this._pendingDeepLinkRoute = null;
+        this.currentLibraryTab = 'global';
+        this.switchTab('library', { skipUrlSync: true });
+        this.showTrackForm(null, { skipUrlSync: true });
+        document.title = getRouteTitle(route);
+        return;
+      }
+
+      // Library routes (/mezmurs, /zemarian, /collections, /playlists, /offline & details)
+      const targetLibTab = route.libraryTab || 'global';
+      this.currentLibraryTab = targetLibTab;
+      this.switchTab('library', { skipUrlSync: true });
+      this.switchLibraryTab(targetLibTab, { skipUrlSync: true });
+
+      const hasEntity = Boolean(route.entityId);
+      if (!hasEntity) {
+        this._pendingDeepLinkRoute = null;
+        document.title = getRouteTitle(route);
+        return;
+      }
+
+      this._pendingDeepLinkRoute = route;
+      this._resolvePendingDeepLink({ isFinal: !isInitial && !this._isCatalogLoading });
+    } finally {
+      this._isApplyingRoute = false;
+    }
+  }
+
+  async _resolvePendingDeepLink({ isFinal = false } = {}) {
+    const route = this._pendingDeepLinkRoute;
+    if (!route) return false;
+
+    if (route.name === 'room') {
+      this._pendingDeepLinkRoute = null;
+      this._openRoomFromRoute(route.roomCode, route.mode);
+      return false;
+    }
+
+    if (route.name === 'playlist-smart') {
+      this._pendingDeepLinkRoute = null;
+      this.openSmartPlaylist(route.entityId === 'recent' ? 'recent' : 'liked', { skipUrlSync: true });
+      document.title = getRouteTitle(route);
+      return false;
+    }
+
+    if (route.name === 'playlist-detail') {
+      const opened = this.openPlaylistDetail(route.entityId, { skipUrlSync: true });
+      if (opened) {
+        this._pendingDeepLinkRoute = null;
+        document.title = getRouteTitle(route, this.activePlaylist?.title || '');
+        return false;
+      }
+      if (isFinal) {
+        this._pendingDeepLinkRoute = null;
+        this.showNotFoundView({
+          path: route.canonicalPath,
+          title: 'Playlist Not Found',
+          message: 'This playlist may have been deleted or lives on another device.'
+        });
+      }
+      return false;
+    }
+
+    if (route.name === 'zemari-detail') {
+      const opened = this.openArtistDetail(route.entityId, { skipUrlSync: true });
+      if (opened) {
+        this._pendingDeepLinkRoute = null;
+        document.title = getRouteTitle(route, this._activeArtistEntity?.name || '');
+        return false;
+      }
+      if (isFinal) {
+        this._pendingDeepLinkRoute = null;
+        this.showNotFoundView({
+          path: route.canonicalPath,
+          title: 'Zemari Not Found',
+          message: 'We could not find that Zemari or Choir in the catalog.'
+        });
+      }
+      return false;
+    }
+
+    if (route.name === 'collection-detail') {
+      const opened = this.openAlbumDetail(route.entityId, { skipUrlSync: true });
+      if (opened) {
+        this._pendingDeepLinkRoute = null;
+        document.title = getRouteTitle(route, this._activeAlbumEntity?.title || '');
+        return false;
+      }
+      if (isFinal) {
+        this._pendingDeepLinkRoute = null;
+        this.showNotFoundView({
+          path: route.canonicalPath,
+          title: 'Collection Not Found',
+          message: 'We could not find that Collection or Album in the catalog.'
+        });
+      }
+      return false;
+    }
+
+    if (route.name === 'mezmur-detail' || (route.name === 'lyrics' && route.entityId)) {
+      const pool = this._getUniqueTrackPool();
+      const target = pool.find((t) => t && t.id === route.entityId) || null;
+      if (target) {
+        this._pendingDeepLinkRoute = null;
+        if (route.name === 'lyrics') {
+          this.setQueue(pool, Math.max(0, pool.findIndex((t) => t.id === target.id)));
+          await this.loadTrack(target, false);
+          this.switchTab('lyrics', { skipUrlSync: true });
+          document.title = getRouteTitle(route, target.title || '');
+          return true;
+        }
+        this.openSongDetails(target, { skipUrlSync: true });
+        document.title = getRouteTitle(route, target.title || '');
+        return false;
+      }
+      if (isFinal) {
+        this._pendingDeepLinkRoute = null;
+        this.showNotFoundView({
+          path: route.canonicalPath,
+          title: 'Mezmur Not Found',
+          message: 'This Mezmur could not be found in the cloud archive or your offline library.'
+        });
+      }
+      return false;
+    }
+
+    return false;
+  }
+
+  switchTab(tabId, { skipUrlSync = false, replaceHistory = false } = {}) {
     if (tabId === 'stage') tabId = 'lyrics';
     this.currentView = tabId;
     if (this.appEl) {
@@ -1229,7 +1536,8 @@ class LyricsApp {
       home: this.tabViewHome || document.getElementById('tabViewHome'),
       library: this.tabViewLibrary || document.getElementById('tabViewLibrary'),
       lyrics: this.tabViewLyrics || document.getElementById('tabViewLyrics'),
-      settings: this.tabViewSettings || document.getElementById('tabViewSettings')
+      settings: this.tabViewSettings || document.getElementById('tabViewSettings'),
+      'not-found': this.tabViewNotFound || document.getElementById('tabViewNotFound')
     };
 
     Object.entries(tabMap).forEach(([id, el]) => {
@@ -1282,6 +1590,21 @@ class LyricsApp {
       const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || (this.appEl && this.appEl.classList.contains('is-fullscreen')));
       this.tiktokWatermark.style.display = (isFs && tabId === 'lyrics') ? 'block' : 'none';
     }
+
+    if (!skipUrlSync) {
+      if (tabId === 'home') {
+        this._syncUrl({ name: 'home' }, { replace: replaceHistory });
+      } else if (tabId === 'library') {
+        this._syncUrl(this._getRouteForLibraryTab(this.currentLibraryTab), { replace: replaceHistory });
+      } else if (tabId === 'lyrics') {
+        this._syncUrl(
+          { name: 'lyrics', entityId: this.currentTrack?.id || null },
+          { replace: replaceHistory, titleLabel: this.currentTrack?.title || '' }
+        );
+      } else if (tabId === 'settings') {
+        this._syncUrl({ name: 'settings' }, { replace: replaceHistory });
+      }
+    }
   }
 
   _updateNavGlassIndicators(instant = false) {
@@ -1290,7 +1613,11 @@ class LyricsApp {
       if (!nav) return;
       const indicator = nav.querySelector('.nav-glass-indicator');
       const activeBtn = nav.querySelector(btnSel);
-      if (!indicator || !activeBtn) return;
+      if (!indicator) return;
+      if (!activeBtn) {
+        indicator.style.opacity = '0';
+        return;
+      }
       const w = activeBtn.offsetWidth;
       const x = activeBtn.offsetLeft;
       if (w <= 0) return;
@@ -1416,6 +1743,34 @@ class LyricsApp {
         if (tabId) this.switchTab(tabId);
       });
     });
+
+    // Brand Logo -> Home
+    if (this.brandBadge) {
+      this.brandBadge.style.cursor = 'pointer';
+      this.brandBadge.addEventListener('click', () => {
+        this.switchTab('home');
+      });
+    }
+
+    // 404 Not Found Page Actions
+    if (this.btnNotFoundHome) {
+      this.btnNotFoundHome.addEventListener('click', () => this.switchTab('home'));
+    }
+    if (this.btnNotFoundZemarian) {
+      this.btnNotFoundZemarian.addEventListener('click', () => this.navigateToLibrarySection('artists'));
+    }
+    if (this.btnNotFoundMezmurs) {
+      this.btnNotFoundMezmurs.addEventListener('click', () => this.navigateToLibrarySection('global'));
+    }
+    if (this.btnNotFoundBack) {
+      this.btnNotFoundBack.addEventListener('click', () => {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          this.switchTab('home');
+        }
+      });
+    }
 
     // Clicking mini-player artwork opens Song Details (or Lyrics on mobile mini-bar)
     if (this.playerMiniArtWrap) {
@@ -1583,7 +1938,7 @@ class LyricsApp {
               }
             }
           }
-          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.3'})!`);
+          this.showToast(`✨ You are on the latest version (${this.appVersion || 'v1.0.4'})!`);
         } catch (err) {
           console.warn('Update check failed:', err);
           this.showToast('Unable to check for updates right now.');
@@ -1923,6 +2278,8 @@ class LyricsApp {
       this.btnBackToPlaylistsList.addEventListener('click', () => {
         if (this.singlePlaylistView) this.singlePlaylistView.style.display = 'none';
         if (this.playlistsContainer) this.playlistsContainer.style.display = 'flex';
+        this.activePlaylist = null;
+        this._syncUrl({ name: 'playlists', tab: 'library', libraryTab: 'playlists' });
       });
     }
     if (this.btnPlaylistPlayAll) {
@@ -2390,6 +2747,11 @@ class LyricsApp {
         this.shortcutsHelpModal.classList.remove('active');
         return;
       }
+      if (e.key === 'Escape' && this.songDetailsModal && this.songDetailsModal.classList.contains('active')) {
+        e.preventDefault();
+        this.closeSongDetailsModal();
+        return;
+      }
 
       if (isEditing) return;
 
@@ -2450,6 +2812,10 @@ class LyricsApp {
     document.querySelectorAll('[data-close]').forEach(btn => {
       btn.addEventListener('click', () => {
         const modalId = btn.getAttribute('data-close');
+        if (modalId === 'songDetailsModal') {
+          this.closeSongDetailsModal();
+          return;
+        }
         const modal = document.getElementById(modalId);
         if (modal) modal.classList.remove('active');
       });
@@ -2477,6 +2843,8 @@ class LyricsApp {
           if (e.target === modal) {
             if (modal === this.p2pCameraModal) {
               this.closeP2pCameraScanner();
+            } else if (modal === this.songDetailsModal) {
+              this.closeSongDetailsModal();
             } else {
               modal.classList.remove('active');
             }
@@ -2516,7 +2884,7 @@ class LyricsApp {
           } else {
             await this.loadTrack(this._detailTrack, true);
           }
-          if (this.songDetailsModal) this.songDetailsModal.classList.remove('active');
+          if (this.songDetailsModal) this.closeSongDetailsModal();
           this.syncDynamicPlayButtons();
         }
       });
@@ -2534,7 +2902,7 @@ class LyricsApp {
           if (!this.currentTrack || this.currentTrack.id !== this._detailTrack.id) {
             await this.loadTrack(this._detailTrack, true);
           }
-          if (this.songDetailsModal) this.songDetailsModal.classList.remove('active');
+          if (this.songDetailsModal) this.closeSongDetailsModal({ skipUrlSync: true });
           this.switchTab('lyrics');
         }
       });
@@ -2575,7 +2943,7 @@ class LyricsApp {
           if (!this.currentTrack || this.currentTrack.id !== this._detailTrack.id) {
             await this.loadTrack(this._detailTrack, false);
           }
-          if (this.songDetailsModal) this.songDetailsModal.classList.remove('active');
+          if (this.songDetailsModal) this.closeSongDetailsModal({ skipUrlSync: true });
           if (this.lrcEditor) this.lrcEditor.open();
         }
       });
@@ -4118,6 +4486,12 @@ class LyricsApp {
 
     this.updateHeroState();
     this.syncDynamicPlayButtons();
+    if (this.currentView === 'lyrics' && !this.isRenderMode && !this._isApplyingRoute && resolvedTrack?.id) {
+      this._syncUrl(
+        { name: 'lyrics', entityId: resolvedTrack.id },
+        { replace: true, titleLabel: resolvedTrack.title || '' }
+      );
+    }
   }
 
   renderEmptyLibraryState() {
@@ -4708,14 +5082,15 @@ class LyricsApp {
     }
   }
 
-  navigateToLibrarySection(tab = 'global', { artistId = null, albumId = null } = {}) {
+  navigateToLibrarySection(tab = 'global', { artistId = null, albumId = null, skipUrlSync = false } = {}) {
+    const hasDetail = Boolean((tab === 'artists' && artistId) || (tab === 'albums' && albumId));
     this.currentLibraryTab = tab;
-    this.switchTab('library');
-    this.switchLibraryTab(tab);
+    this.switchTab('library', { skipUrlSync: skipUrlSync || hasDetail });
+    this.switchLibraryTab(tab, { skipUrlSync: skipUrlSync || hasDetail });
     if (tab === 'artists' && artistId) {
-      this.openArtistDetail(artistId);
+      this.openArtistDetail(artistId, { skipUrlSync });
     } else if (tab === 'albums' && albumId) {
-      this.openAlbumDetail(albumId);
+      this.openAlbumDetail(albumId, { skipUrlSync });
     }
     if (this.tabViewLibrary) {
       this.tabViewLibrary.scrollTop = 0;
@@ -4781,8 +5156,12 @@ class LyricsApp {
     `).join('');
   }
 
-  switchLibraryTab(tab) {
+  switchLibraryTab(tab, { skipUrlSync = false } = {}) {
     this.currentLibraryTab = tab;
+    this._isTrackFormOpen = false;
+    if (this.trackListView) this.trackListView.style.display = 'block';
+    if (this.trackFormView) this.trackFormView.style.display = 'none';
+    if (this.btnShowUploadForm) this.btnShowUploadForm.style.display = 'inline-flex';
 
     if (this.tabGlobalCatalog) this.tabGlobalCatalog.classList.toggle('active', tab === 'global');
     if (this.tabArtists) this.tabArtists.classList.toggle('active', tab === 'artists');
@@ -4812,6 +5191,9 @@ class LyricsApp {
       this.renderPlaylists();
     } else {
       this.renderOfflineLibrary(query);
+    }
+    if (!skipUrlSync) {
+      this._syncUrl(this._getRouteForLibraryTab(tab));
     }
   }
 
@@ -4919,7 +5301,7 @@ class LyricsApp {
     this.artistsGrid.appendChild(frag);
   }
 
-  openArtistDetail(artistId) {
+  openArtistDetail(artistId, { skipUrlSync = false } = {}) {
     const index = this.catalogIndex || this.rebuildCatalogIndex();
     let artist = index.getArtist(artistId);
     if (!artist && artistId) {
@@ -4930,7 +5312,7 @@ class LyricsApp {
         (a.nameEn && (a.nameEn.trim().toLowerCase() === target || makeArtistId(a.nameEn) === artistId))
       ) || null;
     }
-    if (!artist || !this.singleArtistView) return;
+    if (!artist || !this.singleArtistView) return false;
 
     this._activeArtistEntity = artist;
     if (this.btnDeleteArtist) {
@@ -4986,6 +5368,10 @@ class LyricsApp {
     if (this.artistTracksList) {
       this._renderEntityTrackList(this.artistTracksList, artist.tracks || []);
     }
+    if (!skipUrlSync) {
+      this._syncUrl({ name: 'zemari-detail', entityId: artist.id }, { titleLabel: artist.name });
+    }
+    return true;
   }
 
   renderAlbumsDirectory(filterText = '') {
@@ -5083,10 +5469,17 @@ class LyricsApp {
     this.albumsGrid.appendChild(frag);
   }
 
-  openAlbumDetail(albumId) {
+  openAlbumDetail(albumId, { skipUrlSync = false } = {}) {
     const index = this.catalogIndex || this.rebuildCatalogIndex();
-    const album = index.getAlbum(albumId);
-    if (!album || !this.singleAlbumView) return;
+    let album = index.getAlbum(albumId);
+    if (!album && albumId) {
+      const target = String(albumId).trim().toLowerCase();
+      album = (index.albums || []).find((alb) =>
+        alb.id === albumId ||
+        (alb.title && alb.title.trim().toLowerCase() === target)
+      ) || null;
+    }
+    if (!album || !this.singleAlbumView) return false;
 
     this._activeAlbumEntity = album;
     if (this.btnDeleteAlbum) {
@@ -5116,6 +5509,10 @@ class LyricsApp {
     if (this.albumTracksList) {
       this._renderEntityTrackList(this.albumTracksList, album.tracks || [], true);
     }
+    if (!skipUrlSync) {
+      this._syncUrl({ name: 'collection-detail', entityId: album.id }, { titleLabel: album.title });
+    }
+    return true;
   }
 
   _createEntityDeleteButton(kind, entity, isList) {
@@ -5666,6 +6063,7 @@ class LyricsApp {
           this.singleArtistView.style.display = 'none';
           if (this.artistsContainer) this.artistsContainer.style.display = 'flex';
           if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'flex';
+          this._syncUrl({ name: 'zemarian' }, { replace: true });
         }
       } else if (kind === 'album' && this._activeAlbumEntity?.id === entity.id) {
         this._activeAlbumEntity = null;
@@ -5673,6 +6071,7 @@ class LyricsApp {
           this.singleAlbumView.style.display = 'none';
           if (this.albumsContainer) this.albumsContainer.style.display = 'flex';
           if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = 'flex';
+          this._syncUrl({ name: 'collections' }, { replace: true });
         }
       }
 
@@ -5984,12 +6383,17 @@ class LyricsApp {
     }
   }
 
-  showTrackList() {
+  showTrackList({ skipUrlSync = false } = {}) {
+    const wasFormOpen = this._isTrackFormOpen;
+    this._isTrackFormOpen = false;
     this.editingTrackId = null;
     this.clearFormErrors();
     if (this.trackListView) this.trackListView.style.display = 'block';
     if (this.trackFormView) this.trackFormView.style.display = 'none';
     if (this.btnShowUploadForm) this.btnShowUploadForm.style.display = 'inline-flex';
+    if (wasFormOpen && !skipUrlSync && this.currentView === 'library') {
+      this._syncUrl(this._getRouteForLibraryTab(this.currentLibraryTab));
+    }
   }
 
   getEffectiveUploadAudioFile() {
@@ -6090,11 +6494,15 @@ class LyricsApp {
     return this._r2UploadPromise;
   }
 
-  showTrackForm(trackToEdit = null) {
+  showTrackForm(trackToEdit = null, { skipUrlSync = false } = {}) {
+    this._isTrackFormOpen = true;
     this.clearFormErrors();
     if (this.trackListView) this.trackListView.style.display = 'none';
     if (this.trackFormView) this.trackFormView.style.display = 'flex';
     if (this.btnShowUploadForm) this.btnShowUploadForm.style.display = 'none';
+    if (!skipUrlSync && !trackToEdit) {
+      this._syncUrl({ name: 'upload' });
+    }
 
     this.selectedCoverFile = null;
     this.uploadedR2CoverUrl = null;
@@ -8000,8 +8408,33 @@ class LyricsApp {
   // --------------------------------------------------------------------------
   // Song Details Modal & Lyric Excerpt Preview
   // --------------------------------------------------------------------------
-  async openSongDetails(track) {
+  closeSongDetailsModal({ skipUrlSync = false } = {}) {
+    if (this.songDetailsModal) {
+      this.songDetailsModal.classList.remove('active');
+    }
+    if (!skipUrlSync && typeof window !== 'undefined' && !this.isRenderMode && !this._isApplyingRoute) {
+      const pathNow = window.location.pathname || '/';
+      if (pathNow.startsWith('/mezmurs/')) {
+        const returnPath = (this._preDetailsReturnUrl && !this._preDetailsReturnUrl.startsWith('/mezmurs/'))
+          ? this._preDetailsReturnUrl
+          : '/mezmurs';
+        const returnRoute = parseRoute(returnPath);
+        this._syncUrl(returnRoute, { replace: true });
+      }
+    }
+  }
+
+  async openSongDetails(track, { skipUrlSync = false } = {}) {
     if (!track || !this.songDetailsModal) return;
+    if (!skipUrlSync && typeof window !== 'undefined') {
+      const currentPath = window.location.pathname || '/';
+      if (!currentPath.startsWith('/mezmurs/')) {
+        this._preDetailsReturnUrl = `${currentPath}${window.location.search || ''}`;
+      }
+      if (track.id) {
+        this._syncUrl({ name: 'mezmur-detail', entityId: track.id }, { titleLabel: track.title || '' });
+      }
+    }
     this._detailTrack = track;
     this._detailModalActiveTrack = track;
 
@@ -8857,7 +9290,7 @@ class LyricsApp {
       this.localLanUrl = baseUrl;
     }
 
-    const joinUrl = `${baseUrl}/?room=${encodeURIComponent(roomCode)}&mode=local`;
+    const joinUrl = `${baseUrl}/room/${encodeURIComponent(roomCode)}?mode=local`;
     if (this.localQrUrlLabel) {
       this.localQrUrlLabel.textContent = joinUrl;
     }
@@ -10289,7 +10722,7 @@ class LyricsApp {
     if (targetPl) this.openPlaylistDetail(targetPl.id);
   }
 
-  openSmartPlaylist(type) {
+  openSmartPlaylist(type, { skipUrlSync = false } = {}) {
     const all = [...this.publicTracks, ...this.tracks];
     let tracks = [];
     let title = '';
@@ -10319,16 +10752,23 @@ class LyricsApp {
 
     this.activePlaylist = smartPl;
     this.renderSinglePlaylistView(smartPl, tracks);
+    if (!skipUrlSync) {
+      this._syncUrl({ name: 'playlist-smart', entityId: type });
+    }
   }
 
-  openPlaylistDetail(playlistId) {
+  openPlaylistDetail(playlistId, { skipUrlSync = false } = {}) {
     const pl = Storage.getPlaylist(playlistId);
-    if (!pl) return;
+    if (!pl) return false;
     this.activePlaylist = pl;
 
     const all = [...this.publicTracks, ...this.tracks];
     const tracks = (pl.trackIds || []).map(id => all.find(t => t.id === id)).filter(Boolean);
     this.renderSinglePlaylistView(pl, tracks);
+    if (!skipUrlSync) {
+      this._syncUrl({ name: 'playlist-detail', entityId: pl.id }, { titleLabel: pl.title });
+    }
+    return true;
   }
 
   renderSinglePlaylistView(playlist, tracks = null) {
@@ -10488,6 +10928,7 @@ class LyricsApp {
       if (this.singlePlaylistView) this.singlePlaylistView.style.display = 'none';
       if (this.playlistsContainer) this.playlistsContainer.style.display = 'flex';
       this.renderPlaylists();
+      this._syncUrl({ name: 'playlists' }, { replace: true });
     }
   }
 
@@ -10650,7 +11091,7 @@ class LyricsApp {
     if (this.syncMode === 'local' && this.localLanUrl) {
       baseUrl = this.localLanUrl;
     }
-    const url = `${baseUrl}${window.location.pathname}?room=${roomCode}&mode=${this.syncMode}`;
+    const url = `${baseUrl}/room/${encodeURIComponent(roomCode)}?mode=${encodeURIComponent(this.syncMode)}`;
     const trackTitle = (this.activeRoom.currentTrack && this.activeRoom.currentTrack.title)
       ? this.activeRoom.currentTrack.title
       : 'Ethiopian Mezmur';
