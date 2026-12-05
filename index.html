@@ -2080,6 +2080,33 @@
                 </div>
               </div>
 
+              <label id="videoStudioOnlyClipField" class="video-studio-check-row" style="display:none;">
+                <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
+                <span>Only show lyrics within the Start–End timeframe</span>
+              </label>
+
+              <!-- Live Canvas Frame Preview -->
+              <div id="videoStudioPreviewSection" class="video-studio-preview-box">
+                <div class="video-studio-preview-header">
+                  <span>Live Preview</span>
+                  <span id="videoStudioPreviewSizeLabel" style="color:var(--color-text-dim); font-weight:500;">1080 × 1920 • 9:16</span>
+                </div>
+                <div id="videoStudioPreviewStage" class="video-studio-preview-stage is-vertical">
+                  <canvas id="videoStudioPreviewCanvas" class="video-studio-preview-canvas"></canvas>
+                </div>
+                <div class="video-studio-preview-controls">
+                  <button id="btnVideoStudioPlayPreview" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.32rem 0.7rem;">
+                    Play Preview
+                  </button>
+                  <input id="videoStudioPreviewScrubber" type="range" min="0" max="1000" value="0" class="video-studio-preview-slider">
+                  <span id="videoStudioPreviewTimeLabel" style="font-size:0.74rem; color:var(--color-text-dim); min-width:44px; text-align:right;">0:00</span>
+                </div>
+              </div>
+
+              <div id="videoStudioEstimateBanner" class="video-studio-estimate-banner">
+                <span id="videoStudioEstimateText">Est. ~25–55s in cloud</span>
+              </div>
+
               <div class="video-studio-actions">
                 <span id="videoStudioStatusMsg" style="font-size:0.78rem; color:var(--color-text-dim);">
                   Renders run in GitHub Actions (0% load on your PC).
@@ -2094,14 +2121,26 @@
                 </div>
               </div>
 
-              <div style="font-size:0.76rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--color-gold); margin-top:0.2rem;">
-                Recent Cloud Renders
+              <div id="videoStudioOngoingSection" style="display:none; flex-direction:column; gap:0.45rem;">
+                <div class="render-section-heading">Ongoing Cloud Renders</div>
+                <div id="videoStudioOngoingList" class="render-jobs-list"></div>
               </div>
-              <div id="videoStudioJobsList" class="render-jobs-list">
-                <div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.5rem 0;">
-                  No cloud render jobs loaded yet. Click Refresh to check status.
+
+              <div id="videoStudioReadySection" style="display:flex; flex-direction:column; gap:0.45rem;">
+                <div class="render-section-heading">Ready MP4 Videos</div>
+                <div id="videoStudioReadyList" class="render-jobs-list">
+                  <div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.35rem 0;">
+                    Click Refresh to load ready MP4 downloads.
+                  </div>
                 </div>
               </div>
+
+              <details id="videoStudioHistoryDetails" class="render-history-details">
+                <summary id="videoStudioHistorySummary" class="render-history-summary">
+                  Workflow Runs &amp; ZIP Archives (0)
+                </summary>
+                <div id="videoStudioHistoryList" class="render-jobs-list" style="margin-top:0.55rem;"></div>
+              </details>
             </div>
           </div>
         </div>

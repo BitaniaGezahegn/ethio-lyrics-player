@@ -10266,6 +10266,150 @@ elm-logo {
   overflow-y: auto;
 }
 
+.video-studio-check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.video-studio-check-row input[type="checkbox"] {
+  accent-color: var(--color-gold, #e5b95a);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.video-studio-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.video-studio-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-gold, #e5b95a);
+}
+
+.video-studio-preview-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 12px;
+  padding: 0.45rem;
+  overflow: hidden;
+}
+
+.video-studio-preview-canvas {
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  max-width: 100%;
+  height: auto;
+}
+
+.video-studio-preview-stage.is-vertical .video-studio-preview-canvas {
+  max-height: 290px;
+  aspect-ratio: 9 / 16;
+}
+
+.video-studio-preview-stage.is-landscape .video-studio-preview-canvas {
+  max-height: 240px;
+  width: 100%;
+  max-width: 426px;
+  aspect-ratio: 16 / 9;
+}
+
+.video-studio-preview-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.video-studio-preview-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-gold, #e5b95a);
+  cursor: pointer;
+}
+
+.video-studio-estimate-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(229, 185, 90, 0.1);
+  border: 1px solid rgba(229, 185, 90, 0.25);
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: #fce7b2;
+}
+
+.render-section-heading {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-gold, #e5b95a);
+  margin-top: 0.2rem;
+}
+
+.render-history-details {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 0.55rem 0.75rem;
+}
+
+.render-history-summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-text-dim);
+  letter-spacing: 0.03em;
+  user-select: none;
+}
+
+.render-history-details[open] .render-history-summary {
+  color: #fff;
+}
+
+.render-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 0.35rem;
+}
+
+.render-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-gold, #e5b95a), #fde68a);
+  transition: width 0.5s ease;
+}
+
 .render-job-card {
   display: flex;
   align-items: center;

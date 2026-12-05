@@ -18,6 +18,7 @@ import { LyricShareCard } from './components/lyric-share-card.js';
 import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { parseRoute, buildPath, getRouteTitle } from './router.js';
+import { createVideoScene } from './video-canvas-renderer.js';
 import './components/elm-logo.js';
 
 let _qrCodeModulePromise = null;
@@ -194,8 +195,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.4';
-    this.cacheVersion = 'v70';
+    this.appVersion = 'v1.0.5';
+    this.cacheVersion = 'v71';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1006,10 +1007,27 @@ class LyricsApp {
     this.videoStudioEndInput = document.getElementById('videoStudioEndInput');
     this.btnVideoStudioSetStartNow = document.getElementById('btnVideoStudioSetStartNow');
     this.btnVideoStudioSetEndNow = document.getElementById('btnVideoStudioSetEndNow');
+    this.videoStudioOnlyClipField = document.getElementById('videoStudioOnlyClipField');
+    this.videoStudioOnlyClipLyrics = document.getElementById('videoStudioOnlyClipLyrics');
+    this.videoStudioPreviewSection = document.getElementById('videoStudioPreviewSection');
+    this.videoStudioPreviewSizeLabel = document.getElementById('videoStudioPreviewSizeLabel');
+    this.videoStudioPreviewStage = document.getElementById('videoStudioPreviewStage');
+    this.videoStudioPreviewCanvas = document.getElementById('videoStudioPreviewCanvas');
+    this.btnVideoStudioPlayPreview = document.getElementById('btnVideoStudioPlayPreview');
+    this.videoStudioPreviewScrubber = document.getElementById('videoStudioPreviewScrubber');
+    this.videoStudioPreviewTimeLabel = document.getElementById('videoStudioPreviewTimeLabel');
+    this.videoStudioEstimateBanner = document.getElementById('videoStudioEstimateBanner');
+    this.videoStudioEstimateText = document.getElementById('videoStudioEstimateText');
     this.videoStudioStatusMsg = document.getElementById('videoStudioStatusMsg');
     this.btnRefreshCloudRenders = document.getElementById('btnRefreshCloudRenders');
     this.btnStartCloudRender = document.getElementById('btnStartCloudRender');
-    this.videoStudioJobsList = document.getElementById('videoStudioJobsList');
+    this.videoStudioOngoingSection = document.getElementById('videoStudioOngoingSection');
+    this.videoStudioOngoingList = document.getElementById('videoStudioOngoingList');
+    this.videoStudioReadySection = document.getElementById('videoStudioReadySection');
+    this.videoStudioReadyList = document.getElementById('videoStudioReadyList');
+    this.videoStudioHistoryDetails = document.getElementById('videoStudioHistoryDetails');
+    this.videoStudioHistorySummary = document.getElementById('videoStudioHistorySummary');
+    this.videoStudioHistoryList = document.getElementById('videoStudioHistoryList');
 
     // Mezmur Details Modal Elements
     this.songDetailsModal = document.getElementById('songDetailsModal');
@@ -1890,12 +1908,39 @@ class LyricsApp {
       this.btnCleanR2Orphans.addEventListener('click', () => this.cleanOrphanedR2Files());
     }
     if (this.videoStudioRangeMode) {
-      this.videoStudioRangeMode.addEventListener('change', () => this._syncVideoStudioRangeVisibility());
+      this.videoStudioRangeMode.addEventListener('change', () => {
+        this._syncVideoStudioRangeVisibility();
+        this._updateVideoStudioEstimate();
+        this._rebuildVideoStudioPreview();
+      });
     }
+    [
+      this.videoStudioFormat,
+      this.videoStudioTheme,
+      this.videoStudioFps,
+      this.videoStudioOnlyClipLyrics
+    ].forEach((el) => {
+      if (el) {
+        el.addEventListener('change', () => {
+          this._updateVideoStudioEstimate();
+          this._rebuildVideoStudioPreview();
+        });
+      }
+    });
+    [this.videoStudioStartInput, this.videoStudioEndInput].forEach((el) => {
+      if (el) {
+        el.addEventListener('input', () => {
+          this._updateVideoStudioEstimate();
+          this._rebuildVideoStudioPreview();
+        });
+      }
+    });
     if (this.btnVideoStudioSetStartNow) {
       this.btnVideoStudioSetStartNow.addEventListener('click', () => {
         if (this.videoStudioStartInput && this.player) {
           this.videoStudioStartInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+          this._updateVideoStudioEstimate();
+          this._rebuildVideoStudioPreview();
         }
       });
     }
@@ -1903,7 +1948,18 @@ class LyricsApp {
       this.btnVideoStudioSetEndNow.addEventListener('click', () => {
         if (this.videoStudioEndInput && this.player) {
           this.videoStudioEndInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+          this._updateVideoStudioEstimate();
+          this._rebuildVideoStudioPreview();
         }
+      });
+    }
+    if (this.btnVideoStudioPlayPreview) {
+      this.btnVideoStudioPlayPreview.addEventListener('click', () => this.toggleVideoStudioPreviewPlayback());
+    }
+    if (this.videoStudioPreviewScrubber) {
+      this.videoStudioPreviewScrubber.addEventListener('input', () => {
+        this._stopVideoStudioPreview();
+        this._renderPreviewAtSlider();
       });
     }
     if (this.btnStartCloudRender) {
@@ -11287,6 +11343,245 @@ class LyricsApp {
     const isClip = this.videoStudioRangeMode && this.videoStudioRangeMode.value === 'clip';
     if (this.videoStudioStartField) this.videoStudioStartField.style.display = isClip ? 'flex' : 'none';
     if (this.videoStudioEndField) this.videoStudioEndField.style.display = isClip ? 'flex' : 'none';
+    if (this.videoStudioOnlyClipField) this.videoStudioOnlyClipField.style.display = isClip ? 'flex' : 'none';
+  }
+
+  _getVideoStudioConfig() {
+    const track = this.currentTrack;
+    const totalDur = Math.max(1, Math.round((track ? this.getTrackDuration(track) : 0) || 180));
+    const rangeMode = this.videoStudioRangeMode ? this.videoStudioRangeMode.value : 'full';
+    let startSec = 0;
+    let endSec = totalDur;
+    let rangeValid = true;
+
+    if (rangeMode === 'clip') {
+      const parsedStart = this._parseTimelineSec(this.videoStudioStartInput ? this.videoStudioStartInput.value : '0');
+      const parsedEnd = this._parseTimelineSec(this.videoStudioEndInput ? this.videoStudioEndInput.value : String(totalDur));
+      if (!isFinite(parsedStart) || !isFinite(parsedEnd) || parsedEnd <= parsedStart) {
+        rangeValid = false;
+      } else {
+        startSec = Math.max(0, parsedStart);
+        endSec = Math.min(totalDur, parsedEnd);
+      }
+    }
+
+    const format = this.videoStudioFormat ? this.videoStudioFormat.value : '9x16';
+    const theme = this.videoStudioTheme ? this.videoStudioTheme.value : 'theme-apple-kinetic';
+    const fps = Number(this.videoStudioFps ? this.videoStudioFps.value : 60) === 30 ? 30 : 60;
+    const onlyClipLyrics = rangeMode === 'clip' && (this.videoStudioOnlyClipLyrics ? this.videoStudioOnlyClipLyrics.checked : true);
+
+    return {
+      track,
+      totalDur,
+      rangeMode,
+      startSec,
+      endSec,
+      rangeValid,
+      format,
+      theme,
+      fps,
+      onlyClipLyrics
+    };
+  }
+
+  _estimateRenderSeconds(cfg) {
+    const clipDur = Math.max(1, cfg.endSec - cfg.startSec);
+    const formatCount = cfg.format === 'both' ? 2 : 1;
+    const totalFrames = Math.ceil(clipDur * cfg.fps) * formatCount;
+    // Calibrated for @napi-rs/canvas + libx264 fast on GitHub Actions 4-vCPU runner (~15s cache setup + ~45–65 fps render+encode)
+    const framesPerSec = cfg.theme === 'theme-apple-kinetic' ? 42 : 52;
+    const renderSec = Math.max(8, Math.round(totalFrames / framesPerSec));
+    const totalEstSec = 15 + renderSec;
+    return {
+      clipDur,
+      totalFrames,
+      minSec: Math.max(15, Math.round(totalEstSec * 0.78)),
+      maxSec: Math.max(22, Math.round(totalEstSec * 1.3)),
+      estSec: totalEstSec
+    };
+  }
+
+  _formatEstDuration(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return r > 0 ? `${m}m ${r}s` : `${m}m`;
+  }
+
+  _updateVideoStudioEstimate() {
+    if (!this.videoStudioEstimateText) return;
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.track) {
+      this.videoStudioEstimateText.textContent = 'Select or play a Mezmur to preview and estimate render time.';
+      return;
+    }
+    if (!cfg.rangeValid) {
+      this.videoStudioEstimateText.textContent = 'End time must be greater than Start time.';
+      return;
+    }
+    const est = this._estimateRenderSeconds(cfg);
+    this.videoStudioEstimateText.textContent =
+      `Est. ${this._formatEstDuration(est.minSec)} – ${this._formatEstDuration(est.maxSec)} in cloud • ${est.totalFrames.toLocaleString()} frames (${this._formatTimelineSec(est.clipDur)} @ ${cfg.fps} FPS)`;
+  }
+
+  _loadPreviewImage(src) {
+    return new Promise((resolve) => {
+      if (!src) {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      if (/^https?:\/\//i.test(src)) {
+        img.crossOrigin = 'anonymous';
+      }
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => {
+        clearTimeout(timer);
+        resolve(img);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = src;
+    });
+  }
+
+  async _rebuildVideoStudioPreview() {
+    if (!this.videoStudioPreviewCanvas || !this.adminModal || !this.adminModal.classList.contains('active')) return;
+    if (this.adminVideoStudioSection && this.adminVideoStudioSection.style.display === 'none') return;
+
+    this._stopVideoStudioPreview();
+    const cfg = this._getVideoStudioConfig();
+    const previewFmt = cfg.format === '16x9' ? '16x9' : '9x16';
+
+    if (this.videoStudioPreviewStage) {
+      this.videoStudioPreviewStage.classList.toggle('is-vertical', previewFmt === '9x16');
+      this.videoStudioPreviewStage.classList.toggle('is-landscape', previewFmt === '16x9');
+    }
+    if (this.videoStudioPreviewSizeLabel) {
+      this.videoStudioPreviewSizeLabel.textContent = previewFmt === '9x16'
+        ? (cfg.format === 'both' ? '1080 × 1920 (Previewing 9:16)' : '1080 × 1920 • 9:16')
+        : '1920 × 1080 • 16:9';
+    }
+
+    const track = cfg.track || {
+      title: 'መዝሙር ይምረጡ',
+      artist: 'Ethio Lyrics Media',
+      album: 'ELM Studio',
+      year: '2026',
+      lrc: '[00:00.00]♪ Ethio Lyrics Media ♪\n[00:04.00]Select any Mezmur to preview'
+    };
+
+    const coverSrc = cfg.track ? this.resolveTrackCover(cfg.track) : 'brand/elm-default-cover.svg';
+    const [coverImg, elmIconImg] = await Promise.all([
+      this._loadPreviewImage(coverSrc),
+      this._loadPreviewImage('brand/elm-icon.svg')
+    ]);
+
+    const previewTrack = {
+      ...track,
+      lyricsPrefs: {
+        bulletEnabled: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : false,
+        viewMode: this.selectLyricsViewMode ? this.selectLyricsViewMode.value : 'synced',
+        fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard',
+        showTimestamps: this.appEl ? this.appEl.classList.contains('lyrics-show-timestamps') : false
+      }
+    };
+
+    this._previewSceneCfg = cfg;
+    this._previewScene = createVideoScene({
+      createCanvas: (w, h) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      },
+      targetCanvas: this.videoStudioPreviewCanvas,
+      track: previewTrack,
+      coverImg,
+      elmIconImg,
+      format: previewFmt,
+      theme: cfg.theme,
+      startSec: cfg.startSec,
+      endSec: cfg.endSec,
+      onlyClipLyrics: cfg.onlyClipLyrics
+    });
+
+    if (this.videoStudioPreviewScrubber) {
+      this.videoStudioPreviewScrubber.value = '0';
+    }
+    this._renderPreviewAtSlider(true);
+  }
+
+  _renderPreviewAtSlider(snap = true) {
+    if (!this._previewScene || !this._previewSceneCfg) return;
+    const cfg = this._previewSceneCfg;
+    const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
+    const dur = Math.max(0.5, cfg.endSec - cfg.startSec);
+    const t = cfg.startSec + ratio * dur;
+    this._previewScene.renderFrame(t, 1000 / 30, snap);
+    if (this.videoStudioPreviewTimeLabel) {
+      this.videoStudioPreviewTimeLabel.textContent = this._formatTimelineSec(t);
+    }
+  }
+
+  _stopVideoStudioPreview() {
+    if (this._previewPlayRaf) {
+      cancelAnimationFrame(this._previewPlayRaf);
+      this._previewPlayRaf = null;
+    }
+    if (this.btnVideoStudioPlayPreview) {
+      this.btnVideoStudioPlayPreview.textContent = 'Play Preview';
+    }
+  }
+
+  toggleVideoStudioPreviewPlayback() {
+    if (this._previewPlayRaf) {
+      this._stopVideoStudioPreview();
+      return;
+    }
+    if (!this._previewScene || !this._previewSceneCfg) return;
+
+    const cfg = this._previewSceneCfg;
+    const dur = Math.max(0.5, cfg.endSec - cfg.startSec);
+    let ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
+    if (ratio >= 0.99) ratio = 0;
+
+    let currentSec = cfg.startSec + ratio * dur;
+    let lastTs = performance.now();
+    this._previewScene.snapToTime(currentSec);
+
+    if (this.btnVideoStudioPlayPreview) {
+      this.btnVideoStudioPlayPreview.textContent = 'Pause Preview';
+    }
+
+    const tick = (now) => {
+      if (!this.adminModal || !this.adminModal.classList.contains('active') ||
+          (this.adminVideoStudioSection && this.adminVideoStudioSection.style.display === 'none')) {
+        this._stopVideoStudioPreview();
+        return;
+      }
+      const dt = Math.min(80, Math.max(8, now - lastTs));
+      lastTs = now;
+      currentSec += dt / 1000;
+      if (currentSec >= cfg.endSec) {
+        currentSec = cfg.startSec;
+        this._previewScene.snapToTime(currentSec);
+      }
+      this._previewScene.renderFrame(currentSec, dt, false);
+      const nextRatio = Math.max(0, Math.min(1, (currentSec - cfg.startSec) / dur));
+      if (this.videoStudioPreviewScrubber) {
+        this.videoStudioPreviewScrubber.value = String(Math.round(nextRatio * 1000));
+      }
+      if (this.videoStudioPreviewTimeLabel) {
+        this.videoStudioPreviewTimeLabel.textContent = this._formatTimelineSec(currentSec);
+      }
+      this._previewPlayRaf = requestAnimationFrame(tick);
+    };
+
+    this._previewPlayRaf = requestAnimationFrame(tick);
   }
 
   _populateVideoStudioTrack() {
@@ -11296,6 +11591,9 @@ class LyricsApp {
       if (this.videoStudioArtist) this.videoStudioArtist.textContent = 'Play any R2 catalog track first';
       if (this.videoStudioCover) this.videoStudioCover.src = 'brand/elm-default-cover.svg';
       if (this.videoStudioDurationBadge) this.videoStudioDurationBadge.style.display = 'none';
+      this._syncVideoStudioRangeVisibility();
+      this._updateVideoStudioEstimate();
+      this._rebuildVideoStudioPreview();
       return;
     }
     const dur = Math.round(this.getTrackDuration(track) || 0);
@@ -11317,10 +11615,13 @@ class LyricsApp {
     }
     this._syncVideoStudioRangeVisibility();
     CustomDropdown.syncAll();
+    this._updateVideoStudioEstimate();
+    this._rebuildVideoStudioPreview();
   }
 
   switchAdminTab(tab) {
     const isVideo = tab === 'video';
+    if (!isVideo) this._stopVideoStudioPreview();
     if (this.adminTabSubmissions) this.adminTabSubmissions.classList.toggle('active', !isVideo);
     if (this.adminTabVideoStudio) this.adminTabVideoStudio.classList.toggle('active', isVideo);
     if (this.adminSubmissionsSection) this.adminSubmissionsSection.style.display = isVideo ? 'none' : 'block';
@@ -11361,20 +11662,13 @@ class LyricsApp {
       return;
     }
 
-    const totalDur = Math.max(1, Math.round(this.getTrackDuration(track) || 180));
-    const rangeMode = this.videoStudioRangeMode ? this.videoStudioRangeMode.value : 'full';
-    let startSec = 0;
-    let endSec = totalDur;
-
-    if (rangeMode === 'clip') {
-      startSec = this._parseTimelineSec(this.videoStudioStartInput ? this.videoStudioStartInput.value : '0');
-      endSec = this._parseTimelineSec(this.videoStudioEndInput ? this.videoStudioEndInput.value : String(totalDur));
-      if (!isFinite(startSec) || !isFinite(endSec) || endSec <= startSec) {
-        this.showToast('End time must be greater than Start time.');
-        return;
-      }
-      endSec = Math.min(totalDur, endSec);
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.rangeValid) {
+      this.showToast('End time must be greater than Start time.');
+      return;
     }
+    const est = this._estimateRenderSeconds(cfg);
+    const { startSec, endSec, totalDur } = cfg;
 
     if (this.btnStartCloudRender) {
       this.btnStartCloudRender.disabled = true;
@@ -11397,11 +11691,13 @@ class LyricsApp {
         coverUrl: this.resolveTrackCover(track),
         lrc: track.lrc || '',
         duration: totalDur,
-        format: this.videoStudioFormat ? this.videoStudioFormat.value : '9x16',
-        theme: this.videoStudioTheme ? this.videoStudioTheme.value : 'theme-artwork-ambient',
-        fps: Number(this.videoStudioFps ? this.videoStudioFps.value : 60) || 60,
+        format: cfg.format,
+        theme: cfg.theme,
+        fps: cfg.fps,
         startSec,
         endSec,
+        onlyClipLyrics: cfg.onlyClipLyrics,
+        estimatedRenderSec: est.estSec,
         lyricsPrefs: {
           bulletEnabled: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : false,
           viewMode: this.selectLyricsViewMode ? this.selectLyricsViewMode.value : 'synced',
@@ -11441,8 +11737,44 @@ class LyricsApp {
     }
   }
 
+  _stopLiveRenderEtaTicker() {
+    if (this._renderEtaTicker) {
+      clearInterval(this._renderEtaTicker);
+      this._renderEtaTicker = null;
+    }
+  }
+
+  _updateLiveRenderEtas() {
+    if (!this.videoStudioOngoingList) return;
+    const cards = this.videoStudioOngoingList.querySelectorAll('[data-run-started-ms]');
+    if (cards.length === 0) {
+      this._stopLiveRenderEtaTicker();
+      return;
+    }
+    const nowMs = Date.now();
+    cards.forEach((card) => {
+      const startedMs = Number(card.getAttribute('data-run-started-ms')) || nowMs;
+      const estTotalSec = Math.max(15, Number(card.getAttribute('data-est-sec')) || 60);
+      const stepLabel = card.getAttribute('data-step-label') || 'Rendering in cloud...';
+      const elapsedSec = Math.max(0, Math.round((nowMs - startedMs) / 1000));
+      const remSec = Math.max(0, estTotalSec - elapsedSec);
+      const pct = Math.min(95, Math.max(4, Math.round((elapsedSec / estTotalSec) * 100)));
+
+      const subEl = card.querySelector('.render-job-eta-sub');
+      const fillEl = card.querySelector('.render-progress-fill');
+      if (subEl) {
+        subEl.textContent = remSec > 0
+          ? `${stepLabel} • Elapsed ${this._formatEstDuration(elapsedSec)} • Est. ~${this._formatEstDuration(remSec)} left`
+          : `${stepLabel} • Elapsed ${this._formatEstDuration(elapsedSec)} • Finalizing...`;
+      }
+      if (fillEl) {
+        fillEl.style.width = `${pct}%`;
+      }
+    });
+  }
+
   async refreshVideoStudioJobs() {
-    if (!this.isAdmin || !this.videoStudioJobsList) return;
+    if (!this.isAdmin || !this.videoStudioReadyList) return;
     try {
       const token = await this._getAdminBearerToken();
       const res = await fetch('/api/render?action=status', {
@@ -11455,80 +11787,137 @@ class LyricsApp {
 
       const runs = Array.isArray(data.runs) ? data.runs : [];
       const r2Files = Array.isArray(data.r2Files) ? data.r2Files : [];
+      const ongoingRuns = runs.filter((r) => r.status !== 'completed');
+      const historyRuns = runs.filter((r) => r.status === 'completed');
 
-      if (runs.length === 0 && r2Files.length === 0) {
-        this.videoStudioJobsList.innerHTML = '<div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.5rem 0;">No cloud renders yet.</div>';
-        return;
+      // 1. Ongoing Jobs with Live ETA & Progress
+      if (this.videoStudioOngoingSection && this.videoStudioOngoingList) {
+        this.videoStudioOngoingList.innerHTML = '';
+        if (ongoingRuns.length > 0) {
+          this.videoStudioOngoingSection.style.display = 'flex';
+          ongoingRuns.forEach((run) => {
+            const startedMs = run.runStartedAt ? Date.parse(run.runStartedAt) : (run.createdAt ? Date.parse(run.createdAt) : Date.now());
+            const estTotalSec = Number(run.estimatedTotalSec) || 60;
+            const stepLabel = run.currentStep || (run.status === 'queued' ? 'Queued on GitHub...' : 'Rendering in cloud...');
+            const titleText = run.trackTitle
+              ? `${run.trackTitle}${run.format ? ` (${run.format})` : ''}`
+              : (run.displayTitle || `Run #${run.runNumber || run.id}`);
+            const logsLinkHtml = run.htmlUrl
+              ? `<a class="btn-pill" href="${escapeHtml(run.htmlUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem; padding:0.3rem 0.55rem; text-decoration:none;">Logs</a>`
+              : '';
+
+            const card = document.createElement('div');
+            card.className = 'render-job-card';
+            card.style.flexDirection = 'column';
+            card.style.alignItems = 'stretch';
+            card.setAttribute('data-run-started-ms', String(startedMs));
+            card.setAttribute('data-est-sec', String(estTotalSec));
+            card.setAttribute('data-step-label', stepLabel);
+            card.innerHTML = `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem;">
+                <div class="render-job-meta">
+                  <div class="render-job-title">${escapeHtml(titleText)}</div>
+                  <div class="render-job-sub render-job-eta-sub">${escapeHtml(stepLabel)}</div>
+                </div>
+                <div class="render-job-controls">
+                  <span class="render-status-pill ${escapeHtml(run.status || 'queued')}">${escapeHtml((run.status || 'queued').replace('_', ' '))}</span>
+                  ${logsLinkHtml}
+                </div>
+              </div>
+              <div class="render-progress-track"><div class="render-progress-fill" style="width:10%;"></div></div>
+            `;
+            this.videoStudioOngoingList.appendChild(card);
+          });
+          this._updateLiveRenderEtas();
+          this._stopLiveRenderEtaTicker();
+          this._renderEtaTicker = setInterval(() => this._updateLiveRenderEtas(), 1000);
+        } else {
+          this.videoStudioOngoingSection.style.display = 'none';
+          this._stopLiveRenderEtaTicker();
+        }
       }
 
-      this.videoStudioJobsList.innerHTML = '';
-
-      // Render ready MP4 files from R2 first (direct 1-click MP4 download + delete)
-      r2Files.forEach((file) => {
-        const card = document.createElement('div');
-        card.className = 'render-job-card';
-        const mb = file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : '';
-        card.innerHTML = `
-          <div class="render-job-meta">
-            <div class="render-job-title">${escapeHtml(file.name || file.key)}</div>
-            <div class="render-job-sub">R2 Ready MP4 ${mb ? `• ${mb}` : ''}</div>
-          </div>
-          <div class="render-job-controls">
-            <span class="render-status-pill completed">Ready</span>
-            <a class="btn-pill" style="font-size:0.75rem; padding:0.35rem 0.7rem; text-decoration:none;" href="${escapeHtml(file.url)}" download>Download MP4</a>
-            <button type="button" class="btn-pill btn-delete-r2-render" data-key="${escapeHtml(file.key)}" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#fca5a5;">Delete</button>
-          </div>
-        `;
-        const delBtn = card.querySelector('.btn-delete-r2-render');
-        if (delBtn) {
-          delBtn.addEventListener('click', () => this.deleteRenderedVideo(file.key));
-        }
-        this.videoStudioJobsList.appendChild(card);
-      });
-
-      // Render GitHub Actions workflow runs
-      runs.forEach((run) => {
-        const card = document.createElement('div');
-        card.className = 'render-job-card';
-        const state = run.status === 'completed'
-          ? (run.conclusion === 'success' ? 'completed' : 'failed')
-          : (run.status || 'queued');
-        const created = run.createdAt ? new Date(run.createdAt).toLocaleString() : '';
-        const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
-
-        const controlsHtml = artifacts.length > 0
-          ? artifacts.map((art) => `<button type="button" class="btn-pill btn-download-artifact" data-artifact-id="${escapeHtml(String(art.id))}" data-artifact-name="${escapeHtml(art.name || 'render')}.zip" style="font-size:0.75rem; padding:0.35rem 0.7rem;">Download ZIP</button>`).join('')
-          : '';
-        const logsLinkHtml = run.htmlUrl
-          ? `<a class="btn-pill" href="${escapeHtml(run.htmlUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem; padding:0.3rem 0.55rem; text-decoration:none;">Logs</a>`
-          : '';
-
-        card.innerHTML = `
-          <div class="render-job-meta">
-            <div class="render-job-title">${escapeHtml(run.displayTitle || `Run #${run.runNumber || run.id}`)}</div>
-            <div class="render-job-sub">${escapeHtml(created)}</div>
-          </div>
-          <div class="render-job-controls">
-            <span class="render-status-pill ${escapeHtml(state)}">${escapeHtml(state.replace('_', ' '))}</span>
-            ${controlsHtml}
-            ${logsLinkHtml}
-          </div>
-        `;
-        card.querySelectorAll('.btn-download-artifact').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            this.downloadRenderArtifact(btn.getAttribute('data-artifact-id'), btn.getAttribute('data-artifact-name'));
-          });
+      // 2. Ready MP4 Downloads (R2)
+      this.videoStudioReadyList.innerHTML = '';
+      if (r2Files.length === 0) {
+        this.videoStudioReadyList.innerHTML = '<div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.35rem 0;">No ready MP4 downloads on R2 yet.</div>';
+      } else {
+        r2Files.forEach((file) => {
+          const card = document.createElement('div');
+          card.className = 'render-job-card';
+          const mb = file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : '';
+          card.innerHTML = `
+            <div class="render-job-meta">
+              <div class="render-job-title">${escapeHtml(file.name || file.key)}</div>
+              <div class="render-job-sub">R2 Ready MP4 ${mb ? `• ${mb}` : ''}</div>
+            </div>
+            <div class="render-job-controls">
+              <span class="render-status-pill completed">Ready</span>
+              <a class="btn-pill" style="font-size:0.75rem; padding:0.35rem 0.7rem; text-decoration:none;" href="${escapeHtml(file.url)}" download>Download MP4</a>
+              <button type="button" class="btn-pill btn-delete-r2-render" data-key="${escapeHtml(file.key)}" style="font-size:0.75rem; padding:0.35rem 0.6rem; color:#fca5a5;">Delete</button>
+            </div>
+          `;
+          const delBtn = card.querySelector('.btn-delete-r2-render');
+          if (delBtn) {
+            delBtn.addEventListener('click', () => this.deleteRenderedVideo(file.key));
+          }
+          this.videoStudioReadyList.appendChild(card);
         });
-        this.videoStudioJobsList.appendChild(card);
-      });
+      }
 
-      const hasPending = runs.some((r) => r.status !== 'completed');
+      // 3. Collapsible Workflow Runs & ZIP Archives
+      if (this.videoStudioHistorySummary) {
+        this.videoStudioHistorySummary.textContent = `Workflow Runs & ZIP Archives (${historyRuns.length})`;
+      }
+      if (this.videoStudioHistoryList) {
+        this.videoStudioHistoryList.innerHTML = '';
+        if (historyRuns.length === 0) {
+          this.videoStudioHistoryList.innerHTML = '<div style="font-size:0.78rem; color:var(--color-text-dim); padding:0.35rem 0;">No completed workflow runs yet.</div>';
+        } else {
+          historyRuns.forEach((run) => {
+            const card = document.createElement('div');
+            card.className = 'render-job-card';
+            const state = run.conclusion === 'success' ? 'completed' : 'failed';
+            const created = run.createdAt ? new Date(run.createdAt).toLocaleString() : '';
+            const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
+            const titleText = run.trackTitle
+              ? `${run.trackTitle}${run.format ? ` (${run.format})` : ''}`
+              : (run.displayTitle || `Run #${run.runNumber || run.id}`);
+
+            const controlsHtml = artifacts.length > 0
+              ? artifacts.map((art) => `<button type="button" class="btn-pill btn-download-artifact" data-artifact-id="${escapeHtml(String(art.id))}" data-artifact-name="${escapeHtml(art.name || 'render')}.zip" style="font-size:0.75rem; padding:0.35rem 0.7rem;">Download ZIP</button>`).join('')
+              : '';
+            const logsLinkHtml = run.htmlUrl
+              ? `<a class="btn-pill" href="${escapeHtml(run.htmlUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem; padding:0.3rem 0.55rem; text-decoration:none;">Logs</a>`
+              : '';
+
+            card.innerHTML = `
+              <div class="render-job-meta">
+                <div class="render-job-title">${escapeHtml(titleText)}</div>
+                <div class="render-job-sub">${escapeHtml(created)}</div>
+              </div>
+              <div class="render-job-controls">
+                <span class="render-status-pill ${escapeHtml(state)}">${escapeHtml(state)}</span>
+                ${controlsHtml}
+                ${logsLinkHtml}
+              </div>
+            `;
+            card.querySelectorAll('.btn-download-artifact').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                this.downloadRenderArtifact(btn.getAttribute('data-artifact-id'), btn.getAttribute('data-artifact-name'));
+              });
+            });
+            this.videoStudioHistoryList.appendChild(card);
+          });
+        }
+      }
+
       if (this._renderPollTimer) clearTimeout(this._renderPollTimer);
-      if (hasPending && this.adminModal && this.adminModal.classList.contains('active')) {
-        this._renderPollTimer = setTimeout(() => this.refreshVideoStudioJobs(), 12000);
+      if (ongoingRuns.length > 0 && this.adminModal && this.adminModal.classList.contains('active')) {
+        this._renderPollTimer = setTimeout(() => this.refreshVideoStudioJobs(), 8000);
       }
     } catch (err) {
-      this.videoStudioJobsList.innerHTML = `<div style="font-size:0.8rem; color:#fca5a5; padding:0.5rem 0;">${escapeHtml(err.message || 'Unable to load cloud render jobs.')}</div>`;
+      this.videoStudioReadyList.innerHTML = `<div style="font-size:0.8rem; color:#fca5a5; padding:0.5rem 0;">${escapeHtml(err.message || 'Unable to load cloud render jobs.')}</div>`;
     }
   }
 

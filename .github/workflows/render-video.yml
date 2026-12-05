@@ -48,6 +48,10 @@ on:
         description: End time in seconds (blank for full track)
         required: false
         default: ''
+      only_clip_lyrics:
+        description: Show only lyrics within start_sec..end_sec
+        required: false
+        default: 'true'
 
 jobs:
   render:
@@ -119,6 +123,7 @@ jobs:
           FPS: ${{ github.event.inputs.fps }}
           START_SEC: ${{ github.event.inputs.start_sec }}
           END_SEC: ${{ github.event.inputs.end_sec }}
+          ONLY_CLIP_LYRICS: ${{ github.event.inputs.only_clip_lyrics }}
         run: |
           node scripts/render-video.mjs --out-dir ./render-output
 

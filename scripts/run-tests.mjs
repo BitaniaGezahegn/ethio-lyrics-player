@@ -751,6 +751,24 @@ async function run() {
   assert.ok(getRouteTitle(notFoundRoute).includes('404'));
   console.log('   OK');
 
+  console.log('18. Testing Video Studio clip lyric filtering, preview module & collapsible jobs UI...');
+  const { filterLyricsForRange } = await import('../js/video-canvas-renderer.js');
+  const clipSample = [
+    { time: 10, text: 'Before clip' },
+    { time: 20, text: 'Active at start' },
+    { time: 28, text: 'Inside clip' },
+    { time: 45, text: 'After clip' }
+  ];
+  const filtered = filterLyricsForRange(clipSample, 22, 35, true);
+  assert.deepEqual(filtered.map((l) => l.text), ['Active at start', 'Inside clip']);
+  const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
+  assert.equal(unfiltered.length, 4);
+  assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');
+  assert.ok(html.includes('id="videoStudioOnlyClipLyrics" type="checkbox" checked'), 'Clip lyrics checkbox must be checked by default');
+  assert.ok(html.includes('id="videoStudioHistoryDetails"') && !html.includes('id="videoStudioHistoryDetails" open'), 'Workflow history details must be collapsed by default');
+  assert.ok(html.includes('id="videoStudioPreviewCanvas"'), 'Video Studio must include live preview canvas');
+  console.log('   OK');
+
   console.log('\nALL TESTS PASSED!');
 }
 

@@ -182,6 +182,8 @@ export async function onRequestPost(context) {
     fps,
     startSec,
     endSec,
+    onlyClipLyrics: body.onlyClipLyrics !== false,
+    estimatedRenderSec: Math.max(15, Math.min(3600, Math.round(Number(body.estimatedRenderSec) || 60))),
     lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
       bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),
       viewMode: body.lyricsPrefs.viewMode === 'sheet' ? 'sheet' : 'synced',
@@ -224,7 +226,8 @@ export async function onRequestPost(context) {
           theme,
           fps: String(fps),
           start_sec: String(startSec),
-          end_sec: String(endSec)
+          end_sec: String(endSec),
+          only_clip_lyrics: String(jobSpec.onlyClipLyrics)
         }
       })
     }
@@ -292,6 +295,7 @@ export async function onRequestGet(context) {
 
   // Default: action === 'status'
   const r2Files = [];
+  const jobSpecs = [];
   if (env.MEDIA_BUCKET) {
     try {
       const listed = await env.MEDIA_BUCKET.list({ prefix: 'renders/', limit: 25 });
@@ -307,13 +311,31 @@ export async function onRequestGet(context) {
             url: `${R2_PUBLIC_BASE}/${encodeURIComponent(obj.key).replace(/%2F/g, '/')}`
           });
         });
+
+      const jobsListed = await env.MEDIA_BUCKET.list({ prefix: 'render-jobs/', limit: 15 });
+      const jobObjs = Array.isArray(jobsListed.objects) ? jobsListed.objects : [];
+      const recentJobObjs = jobObjs
+        .sort((a, b) => new Date(b.uploaded || 0) - new Date(a.uploaded || 0))
+        .slice(0, 10);
+      const specs = await Promise.all(
+        recentJobObjs.map(async (obj) => {
+          try {
+            const r2Obj = await env.MEDIA_BUCKET.get(obj.key);
+            if (!r2Obj) return null;
+            return await r2Obj.json();
+          } catch {
+            return null;
+          }
+        })
+      );
+      specs.filter(Boolean).forEach((s) => jobSpecs.push(s));
     } catch (err) {
       console.warn('R2 renders list warning:', err);
     }
   }
 
   const runsRes = await fetch(
-    `https://api.github.com/repos/${gh.repo}/actions/workflows/${encodeURIComponent(gh.workflowId)}/runs?per_page=8`,
+    `https://api.github.com/repos/${gh.repo}/actions/workflows/${encodeURIComponent(gh.workflowId)}/runs?per_page=10`,
     { headers: githubHeaders(gh.pat) }
   );
 
@@ -330,6 +352,7 @@ export async function onRequestGet(context) {
   const runs = await Promise.all(
     rawRuns.map(async (run) => {
       let artifacts = [];
+      let currentStep = '';
       if (run.status === 'completed' && run.conclusion === 'success') {
         try {
           const artRes = await fetch(
@@ -347,7 +370,35 @@ export async function onRequestGet(context) {
               }));
           }
         } catch { }
+      } else if (run.status !== 'completed') {
+        try {
+          const jobsRes = await fetch(
+            `https://api.github.com/repos/${gh.repo}/actions/runs/${run.id}/jobs`,
+            { headers: githubHeaders(gh.pat) }
+          );
+          if (jobsRes.ok) {
+            const jobsJson = await jobsRes.json();
+            const job = (jobsJson.jobs || [])[0];
+            if (job && Array.isArray(job.steps)) {
+              const activeStep = job.steps.find((s) => s.status === 'in_progress');
+              if (activeStep) currentStep = activeStep.name;
+            }
+          }
+        } catch { }
       }
+
+      const runTimeMs = Date.parse(run.created_at || '') || 0;
+      let matchedSpec = null;
+      let bestDiff = 180000; // match within 3 minutes of creation
+      for (const spec of jobSpecs) {
+        const specMs = Date.parse(spec.createdAt || '') || 0;
+        const diff = Math.abs(runTimeMs - specMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          matchedSpec = spec;
+        }
+      }
+
       return {
         id: run.id,
         runNumber: run.run_number,
@@ -355,7 +406,13 @@ export async function onRequestGet(context) {
         status: run.status,
         conclusion: run.conclusion,
         createdAt: run.created_at,
+        runStartedAt: run.run_started_at || run.created_at,
         htmlUrl: run.html_url,
+        currentStep,
+        trackTitle: matchedSpec ? matchedSpec.title : '',
+        format: matchedSpec ? matchedSpec.format : '',
+        fps: matchedSpec ? matchedSpec.fps : null,
+        estimatedTotalSec: matchedSpec ? matchedSpec.estimatedRenderSec : null,
         artifacts
       };
     })
