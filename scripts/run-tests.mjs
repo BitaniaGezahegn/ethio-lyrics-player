@@ -19,6 +19,7 @@ import {
   onRequestPost as uploadPostHandler,
   onRequestGet as uploadGetHandler,
   onRequestDelete as uploadDeleteHandler,
+  onRequestOptions as uploadOptionsHandler,
   checkUploadRateLimit,
   resetUploadRateLimitForTests,
   buildR2ObjectKey,
@@ -27,7 +28,8 @@ import {
 import {
   onRequestPost as renderPostHandler,
   onRequestGet as renderGetHandler,
-  onRequestDelete as renderDeleteHandler
+  onRequestDelete as renderDeleteHandler,
+  onRequestOptions as renderOptionsHandler
 } from '../functions/api/render.js';
 
 const ROOT = process.cwd();
@@ -708,6 +710,24 @@ async function run() {
     env: {}
   });
   assert.equal(unauthDel.status, 401);
+
+  const renderPreflight = await renderOptionsHandler({
+    request: new Request('https://example.com/api/render', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://ethio-lyrics-player.pages.dev' }
+    })
+  });
+  assert.equal(renderPreflight.status, 204);
+  assert.equal(renderPreflight.headers.get('Access-Control-Allow-Origin'), 'https://ethio-lyrics-player.pages.dev');
+
+  const uploadPreflight = await uploadOptionsHandler({
+    request: new Request('https://example.com/api/upload', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://ethio-lyrics-player.pages.dev' }
+    })
+  });
+  assert.ok((uploadPreflight.headers.get('Access-Control-Allow-Headers') || '').includes('X-Content-Hash'));
+  assert.ok(appJs.includes('_xhrUploadBlob('), 'app.js must use XHR upload with progress & retry for custom video backdrops');
   console.log('   OK');
 
   console.log('16. Testing client-side router, SPA base href, 404 view & SW precache...');

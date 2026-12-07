@@ -13,9 +13,45 @@ const R2_PUBLIC_BASE = 'https://pub-be2150892c704dc9b69b81b3d76f7984.r2.dev';
 const DEFAULT_GITHUB_REPO = 'BitaniaGezahegn/ethio-lyrics-player';
 const DEFAULT_WORKFLOW_ID = 'render-video.yml';
 const DEFAULT_GITHUB_REF = 'main';
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://ethio-lyrics-player.pages.dev',
+  'https://ethio-lyrics-player.web.app',
+  'https://ethio-lyrics-player.firebaseapp.com'
+]);
 
 let cachedCerts = null;
 let certsExpiresAt = 0;
+
+function getCorsHeaders(request) {
+  const origin = request?.headers?.get?.('Origin') || '';
+  if (!origin || !ALLOWED_CORS_ORIGINS.has(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Vary': 'Origin'
+  };
+}
+
+function withCors(response, request) {
+  const cors = getCorsHeaders(request);
+  const keys = Object.keys(cors);
+  if (keys.length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const k of keys) headers.set(k, cors[k]);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
+export async function onRequestOptions(context) {
+  return new Response(null, {
+    status: 204,
+    headers: getCorsHeaders(context.request)
+  });
+}
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -127,6 +163,14 @@ function githubHeaders(pat) {
 }
 
 export async function onRequestPost(context) {
+  try {
+    return withCors(await _handlePost(context), context.request);
+  } catch (err) {
+    return withCors(jsonResponse({ error: err?.message || 'Unexpected render dispatch error.' }, 500), context.request);
+  }
+}
+
+async function _handlePost(context) {
   const { request, env = {} } = context;
   const auth = await requireAdminUser(request);
   if (auth.errorResponse) return auth.errorResponse;
@@ -326,6 +370,14 @@ export async function onRequestPost(context) {
 }
 
 export async function onRequestGet(context) {
+  try {
+    return withCors(await _handleGet(context), context.request);
+  } catch (err) {
+    return withCors(jsonResponse({ error: err?.message || 'Unexpected render status error.' }, 500), context.request);
+  }
+}
+
+async function _handleGet(context) {
   const { request, env = {} } = context;
   const auth = await requireAdminUser(request);
   if (auth.errorResponse) return auth.errorResponse;
@@ -499,6 +551,14 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestDelete(context) {
+  try {
+    return withCors(await _handleDelete(context), context.request);
+  } catch (err) {
+    return withCors(jsonResponse({ error: err?.message || 'Unexpected render delete error.' }, 500), context.request);
+  }
+}
+
+async function _handleDelete(context) {
   const { request, env = {} } = context;
   const auth = await requireAdminUser(request);
   if (auth.errorResponse) return auth.errorResponse;

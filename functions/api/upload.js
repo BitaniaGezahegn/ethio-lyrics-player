@@ -41,7 +41,7 @@ function getCorsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Kind, X-File-Name, X-Upload-Scope',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Kind, X-File-Name, X-Upload-Scope, X-Content-Hash, X-File-Size',
     'Vary': 'Origin'
   };
 }
@@ -500,7 +500,11 @@ async function _handleGet(context) {
 }
 
 export async function onRequestPost(context) {
-  return withCors(await _handlePost(context), context.request);
+  try {
+    return withCors(await _handlePost(context), context.request);
+  } catch (err) {
+    return withCors(jsonResponse({ error: err?.message || 'Unexpected upload failure.' }, 500), context.request);
+  }
 }
 
 async function _handlePost(context) {
@@ -555,10 +559,97 @@ async function _handlePost(context) {
     'X-RateLimit-Reset': String(Math.ceil(rateCheck.result.resetAt / 1000))
   } : {};
 
+  let kind = (request.headers.get('X-Upload-Kind') || 'audio').toLowerCase();
+  const admin = isAdminUser(decodedUser);
+  const isRenderBg = kind === 'render-bg';
+  if (isRenderBg && !admin) {
+    return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
+  }
+
+  // Zero-RAM streaming fast path for large Video Studio backdrops inside Cloudflare Workers
+  const clientHashRaw = (request.headers.get('X-Content-Hash') || '').trim().toLowerCase();
+  const clientSizeRaw = Number(request.headers.get('X-File-Size') || request.headers.get('Content-Length') || 0);
+  const headerMime = contentType || 'video/mp4';
+  const headerName = (() => {
+    try {
+      return decodeURIComponent(request.headers.get('X-File-Name') || 'backdrop.mp4');
+    } catch {
+      return 'backdrop.mp4';
+    }
+  })();
+  const isHeaderBgVideo = isRenderBg && (headerMime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(headerName));
+  const streamMaxBytes = isHeaderBgVideo ? MAX_RENDER_BG_VIDEO_BYTES : MAX_RENDER_BG_IMAGE_BYTES;
+
+  if (
+    isRenderBg &&
+    !contentType.includes('multipart/form-data') &&
+    typeof FixedLengthStream === 'function' &&
+    request.body &&
+    /^[0-9a-f]{16,64}$/.test(clientHashRaw) &&
+    Number.isFinite(clientSizeRaw) &&
+    clientSizeRaw > 0
+  ) {
+    if (clientSizeRaw > streamMaxBytes) {
+      try { await request.body.cancel(); } catch { }
+      return jsonResponse({
+        error: `File too large (${(clientSizeRaw / (1024 * 1024)).toFixed(1)}MB). Max allowed is ${Math.round(streamMaxBytes / (1024 * 1024))}MB.`
+      }, 413, rateHeaders);
+    }
+    const validBgImg = headerMime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(headerName);
+    if (!isHeaderBgVideo && !validBgImg) {
+      try { await request.body.cancel(); } catch { }
+      return jsonResponse({ error: 'Video Studio backdrop must be an image or video (.mp4, .webm, .mov).' }, 400);
+    }
+
+    const hashHex = clientHashRaw.slice(0, 16);
+    const safeName = sanitizeFileName(headerName, isHeaderBgVideo ? 'mp4' : 'jpg');
+    const requestedScope = (request.headers.get('X-Upload-Scope') || '').toLowerCase();
+    const scope = admin && requestedScope !== 'pending' ? 'live' : 'pending';
+    const key = buildR2ObjectKey({ folder: 'render-bg', hashHex, safeName, scope });
+
+    let deduplicated = false;
+    if (typeof env.MEDIA_BUCKET.head === 'function') {
+      try {
+        const existing = await env.MEDIA_BUCKET.head(key);
+        if (existing) deduplicated = true;
+      } catch { }
+    }
+
+    if (deduplicated) {
+      try { await request.body.cancel(); } catch { }
+    } else {
+      const { readable, writable } = new FixedLengthStream(clientSizeRaw);
+      await Promise.all([
+        request.body.pipeTo(writable),
+        env.MEDIA_BUCKET.put(key, readable, {
+          httpMetadata: {
+            contentType: headerMime,
+            cacheControl: scope === 'live' ? 'public, max-age=31536000' : 'public, max-age=86400'
+          },
+          customMetadata: {
+            uploadedBy: decodedUser.email || decodedUser.sub || 'user',
+            uploadedBySub: String(decodedUser.sub || ''),
+            scope,
+            sha256: hashHex
+          }
+        })
+      ]);
+    }
+
+    return jsonResponse({
+      ok: true,
+      key,
+      url: buildPublicUrl(key),
+      scope,
+      deduplicated,
+      size: clientSizeRaw,
+      contentType: headerMime
+    }, 200, rateHeaders);
+  }
+
   let fileBuffer = null;
   let fileMime = 'audio/mpeg';
   let originalName = 'track.mp3';
-  let kind = (request.headers.get('X-Upload-Kind') || 'audio').toLowerCase();
 
   try {
     if (contentType.includes('multipart/form-data')) {
@@ -584,16 +675,15 @@ async function _handlePost(context) {
     return jsonResponse({ error: 'Empty upload payload.' }, 400);
   }
 
-  const admin = isAdminUser(decodedUser);
-  const isRenderBg = kind === 'render-bg';
-  if (isRenderBg && !admin) {
+  const isRenderBgEffective = kind === 'render-bg';
+  if (isRenderBgEffective && !admin) {
     return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
   }
 
   const isCover = kind === 'cover';
-  const isBgVideo = isRenderBg && (fileMime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(originalName));
-  const isBgImage = isRenderBg && !isBgVideo;
-  const maxBytes = isRenderBg
+  const isBgVideo = isRenderBgEffective && (fileMime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(originalName));
+  const isBgImage = isRenderBgEffective && !isBgVideo;
+  const maxBytes = isRenderBgEffective
     ? (isBgVideo ? MAX_RENDER_BG_VIDEO_BYTES : MAX_RENDER_BG_IMAGE_BYTES)
     : (isCover ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES);
 
@@ -603,7 +693,7 @@ async function _handlePost(context) {
     }, 413);
   }
 
-  if (isRenderBg) {
+  if (isRenderBgEffective) {
     const validBgImg = fileMime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(originalName);
     if (!isBgVideo && !validBgImg) {
       return jsonResponse({ error: 'Video Studio backdrop must be an image or video (.mp4, .webm, .mov).' }, 400);
@@ -614,7 +704,7 @@ async function _handlePost(context) {
     return jsonResponse({ error: 'Track upload must be an audio file.' }, 400);
   }
 
-  const folder = isRenderBg ? 'render-bg' : (isCover ? 'covers' : 'tracks');
+  const folder = isRenderBgEffective ? 'render-bg' : (isCover ? 'covers' : 'tracks');
   const fallbackExt = isBgVideo ? 'mp4' : (isCover || isBgImage ? 'jpg' : 'mp3');
   const safeName = sanitizeFileName(originalName, fallbackExt);
   const hashHex = await sha256Hex(fileBuffer, 16);

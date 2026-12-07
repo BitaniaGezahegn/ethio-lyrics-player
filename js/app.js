@@ -12744,6 +12744,33 @@ class LyricsApp {
     this._rebuildVideoStudioPreview();
   }
 
+  _xhrUploadBlob(url, headers, blob, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.timeout = 150000;
+      for (const [k, v] of Object.entries(headers || {})) {
+        xhr.setRequestHeader(k, String(v));
+      }
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.onprogress = (ev) => {
+          if (ev && ev.lengthComputable && ev.total > 0) {
+            onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+          }
+        };
+      }
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch { }
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+      };
+      xhr.onerror = () => reject(new Error('Network connection dropped during upload.'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out — try a shorter/smaller clip or stronger connection.'));
+      xhr.onabort = () => reject(new Error('Upload was cancelled.'));
+      xhr.send(blob);
+    });
+  }
+
   async _uploadVideoStudioCustomBg(token) {
     const custom = this._videoStudioCustomBg;
     if (!custom || !custom.file) return null;
@@ -12762,23 +12789,68 @@ class LyricsApp {
       uploadType = compressed.contentType || uploadType;
     }
 
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': uploadType,
-        'X-Upload-Kind': 'render-bg',
-        'X-File-Name': encodeURIComponent(uploadName),
-        'X-Upload-Scope': 'live'
-      },
-      body: uploadBlob
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.url) {
-      throw new Error(data.error || `Backdrop upload failed (${res.status})`);
+    // Materialize into memory & hash upfront so mobile file URIs don't expire mid-upload
+    // and Cloudflare Workers can stream directly to R2 via FixedLengthStream.
+    let rawBuf;
+    try {
+      rawBuf = await uploadBlob.arrayBuffer();
+    } catch {
+      throw new Error('Could not read the selected backdrop file — please re-pick it.');
     }
-    custom.uploadedUrl = data.url;
-    return { bgMediaUrl: data.url, bgMediaType: custom.kind };
+    const safeBlob = new Blob([rawBuf], { type: uploadType });
+    let contentHash = '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const digest = await crypto.subtle.digest('SHA-256', rawBuf);
+        contentHash = Array.from(new Uint8Array(digest))
+          .slice(0, 8)
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+      }
+    } catch { }
+
+    const headers = {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': uploadType,
+      'X-Upload-Kind': 'render-bg',
+      'X-File-Name': encodeURIComponent(uploadName),
+      'X-Upload-Scope': 'live',
+      'X-File-Size': String(safeBlob.size)
+    };
+    if (contentHash) headers['X-Content-Hash'] = contentHash;
+
+    const kindLabel = custom.kind === 'video' ? 'video' : 'photo';
+    const sizeLabel = formatBytesCompact(safeBlob.size);
+    const onProgress = (pct) => {
+      if (this.videoStudioStatusMsg) {
+        this.videoStudioStatusMsg.textContent = `Uploading custom ${kindLabel} backdrop (${sizeLabel}): ${pct}%...`;
+      }
+    };
+
+    let result = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (attempt > 0 && this.videoStudioStatusMsg) {
+          this.videoStudioStatusMsg.textContent = `Retrying ${kindLabel} backdrop upload (${sizeLabel})...`;
+        }
+        result = await this._xhrUploadBlob('/api/upload', headers, safeBlob, onProgress);
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 900));
+        }
+      }
+    }
+    if (!result) {
+      throw new Error(`Backdrop upload failed: ${lastErr ? lastErr.message : 'Network error'}`);
+    }
+    if (!result.ok || !result.data?.url) {
+      throw new Error(result.data?.error || `Backdrop upload failed (${result.status})`);
+    }
+    custom.uploadedUrl = result.data.url;
+    return { bgMediaUrl: result.data.url, bgMediaType: custom.kind };
   }
 
   switchAdminTab(tab) {
@@ -12832,6 +12904,11 @@ class LyricsApp {
     const est = this._estimateRenderSeconds(cfg);
     const { startSec, endSec, totalDur } = cfg;
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.showToast('You appear to be offline. Connect to the internet to render in cloud.');
+      return;
+    }
+
     if (this.btnStartCloudRender) {
       this.btnStartCloudRender.disabled = true;
       this.btnStartCloudRender.textContent = 'Dispatching...';
@@ -12845,7 +12922,7 @@ class LyricsApp {
       let bgMedia = null;
       if (this._videoStudioCustomBg && isFullBleedVideoTheme(cfg.theme)) {
         if (this.videoStudioStatusMsg) {
-          this.videoStudioStatusMsg.textContent = `Uploading custom ${this._videoStudioCustomBg.kind} backdrop to R2...`;
+          this.videoStudioStatusMsg.textContent = `Preparing ${this._videoStudioCustomBg.kind} backdrop...`;
         }
         bgMedia = await this._uploadVideoStudioCustomBg(token);
         if (this.videoStudioStatusMsg) {
@@ -12884,14 +12961,35 @@ class LyricsApp {
         }
       };
 
-      const res = await fetch('/api/render', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
+      let res = null;
+      let dispatchErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (attempt > 0 && this.videoStudioStatusMsg) {
+            this.videoStudioStatusMsg.textContent = 'Retrying render dispatch...';
+          }
+          res = await fetch('/api/render', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(payload)
+          });
+          break;
+        } catch (fetchErr) {
+          dispatchErr = fetchErr;
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 800));
+          }
+        }
+      }
+      if (!res) {
+        const msg = dispatchErr && /failed to fetch/i.test(String(dispatchErr.message || ''))
+          ? 'Could not reach Cloud Render API — check your connection and try again.'
+          : (dispatchErr?.message || 'Network error reaching Cloud Render API.');
+        throw new Error(msg);
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `Render dispatch failed (${res.status})`);
