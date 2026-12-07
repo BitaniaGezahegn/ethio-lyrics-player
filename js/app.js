@@ -11816,6 +11816,12 @@ class LyricsApp {
         spatial8d
       });
     }
+    const bgVideoEl = (this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video')
+      ? this._videoStudioCustomBg.mediaEl
+      : null;
+    if (bgVideoEl) {
+      try { bgVideoEl.playbackRate = Math.max(0.25, Math.min(4, speed)); } catch { }
+    }
   }
 
   toggleVideoStudioAuditionAudio() {
@@ -12359,6 +12365,7 @@ class LyricsApp {
       startSec: cfg.startSec,
       endSec: cfg.endSec,
       outputDurationSec: cfg.outputDurationSec,
+      playbackSpeed: cfg.audioFx?.speedRate || 1.0,
       onlyClipLyrics: cfg.onlyClipLyrics,
       renderOptions: cfg.renderOptions
     });
@@ -12385,14 +12392,15 @@ class LyricsApp {
     const outDur = Math.max(0.5, cfg.outputDurationSec || (cfg.endSec - cfg.startSec));
     const outSec = ratio * outDur;
     const sourceSpan = Math.max(0.5, cfg.endSec - cfg.startSec);
-    const activeStretch = Math.max(0.5, sourceSpan / (cfg.audioFx?.speedRate || 1.0));
+    const speedRate = cfg.audioFx?.speedRate || 1.0;
+    const activeStretch = Math.max(0.5, sourceSpan / speedRate);
     const sourceTimeSec = cfg.startSec + Math.min(1, outSec / activeStretch) * sourceSpan;
 
     const bgVideoEl = (this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video')
       ? this._videoStudioCustomBg.mediaEl
       : null;
     if (bgVideoEl && bgVideoEl.duration > 0) {
-      const targetVidTime = Math.max(0, outSec % bgVideoEl.duration);
+      const targetVidTime = Math.max(0, (outSec * speedRate) % bgVideoEl.duration);
       if (Math.abs((bgVideoEl.currentTime || 0) - targetVidTime) > 0.08) {
         bgVideoEl.addEventListener('seeked', () => {
           if (this._previewScene) this._previewScene.renderFrame(sourceTimeSec, 1000 / 30, snap, null, outSec);
@@ -12470,11 +12478,14 @@ class LyricsApp {
     const bgVideoEl = (this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video')
       ? this._videoStudioCustomBg.mediaEl
       : null;
-    if (restartMedia && bgVideoEl && bgVideoEl.duration > 0) {
-      try {
-        bgVideoEl.currentTime = Math.max(0, outTimeSec % bgVideoEl.duration);
-        bgVideoEl.play().catch(() => { });
-      } catch { }
+    if (bgVideoEl) {
+      try { bgVideoEl.playbackRate = Math.max(0.25, Math.min(4, speedRate)); } catch { }
+      if (restartMedia && bgVideoEl.duration > 0) {
+        try {
+          bgVideoEl.currentTime = Math.max(0, (outTimeSec * speedRate) % bgVideoEl.duration);
+          bgVideoEl.play().catch(() => { });
+        } catch { }
+      }
     }
 
     if (this.btnVideoStudioPlayPreview) {

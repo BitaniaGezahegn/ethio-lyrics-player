@@ -669,6 +669,7 @@ async function run() {
   assert.ok(renderScriptSrc.includes('@napi-rs/canvas') && renderScriptSrc.includes('rawvideo'), 'render-video.mjs must use native @napi-rs/canvas rawvideo pipe');
   assert.ok(renderScriptSrc.includes('normalizeVideoTheme') && renderScriptSrc.includes('isFullBleedVideoTheme'), 'render-video.mjs must use shared multi-screen theme helpers');
   assert.ok(renderScriptSrc.includes('overlay=0:0:shortest=1'), 'render-video.mjs must composite custom background videos cleanly via FFmpeg overlay');
+  assert.ok(renderScriptSrc.includes('setpts=PTS/') && renderScriptSrc.includes('playbackSpeed'), 'render-video.mjs must scale background video and canvas animation speed to match audio speedRate');
   assert.ok(renderScriptSrc.includes('prepareProcessedAudio') && renderScriptSrc.includes('buildFfmpegAudioFilters'), 'render-video.mjs must pre-process altered audio via shared FFmpeg FX builder');
   const videoCanvasSrc = fs.readFileSync(path.join(ROOT, 'js/video-canvas-renderer.js'), 'utf8');
   assert.ok(videoCanvasSrc.includes('createGrainTileSprite') && videoCanvasSrc.includes('drawSongProgressBar') && videoCanvasSrc.includes('drawStudioBeacon'), 'video-canvas-renderer.js must support Tier 1 grain, progress bar, and 1999 broadcast beacon');
@@ -832,6 +833,8 @@ async function run() {
     appJs.includes('_renderVideoStudioLyricPicker()'),
     'app.js must define core Video Studio config, Audio FX sync, audition, fullscreen, and lyric range picker methods'
   );
+  assert.ok(css.includes('.modal-body > *') && css.includes('flex-shrink: 0'), 'Modal body children must not crush tabs vertically on small viewports');
+  assert.ok(css.includes('.settings-admin-banner') && css.includes('flex-wrap: wrap'), 'Settings admin banner must wrap cleanly on mobile widths');
   assert.ok(html.includes('id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01"'), 'Speed slider must use step=0.01 so presets match cleanly');
   assert.ok(swSrc.includes('./js/utils/video-audio-fx.js'), 'sw.js must precache ./js/utils/video-audio-fx.js');
   assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');

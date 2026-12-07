@@ -1249,6 +1249,23 @@ body {
   gap: 1.25rem;
 }
 
+.modal-body > * {
+  flex-shrink: 0;
+}
+
+.admin-modal-card .library-tabs-nav {
+  width: 100%;
+  flex-shrink: 0;
+  overflow: visible;
+  margin-bottom: 0;
+}
+
+.admin-modal-card .library-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 /* Theme Cards Compact Strip & Makeover */
 .theme-compact-strip {
   display: grid;
@@ -4736,7 +4753,13 @@ body {
   border-radius: 14px;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.85rem;
+}
+
+.settings-admin-banner .settings-row-text {
+  flex: 1 1 210px;
+  min-width: 0;
 }
 
 /* Auth Pill Mini */

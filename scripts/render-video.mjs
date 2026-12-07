@@ -267,6 +267,8 @@ async function renderFormat({
   const totalFrames = Math.max(1, Math.ceil(outDur * fps));
   const deltaMs = 1000 / fps;
   const useVideoBg = Boolean(bgVideoPath && isFullBleedVideoTheme(theme));
+  const bgSpeedRate = Math.max(0.25, Math.min(4, Number(audioFx?.speedRate) || 1.0));
+  const bgPtsFilter = Math.abs(bgSpeedRate - 1.0) > 0.004 ? `setpts=PTS/${bgSpeedRate.toFixed(4)},` : '';
 
   const scene = createVideoScene({
     createCanvas,
@@ -280,13 +282,14 @@ async function renderFormat({
     startSec,
     endSec,
     outputDurationSec: outDur,
+    playbackSpeed: bgSpeedRate,
     onlyClipLyrics,
     transparentBg: useVideoBg,
     renderOptions
   });
 
   console.log(
-    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme}${useVideoBg ? ' [VIDEO BG]' : ''} | fx=${audioFx.preset} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | out=${outDur.toFixed(1)}s ===`
+    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme}${useVideoBg ? ' [VIDEO BG]' : ''} | fx=${audioFx.preset} (${bgSpeedRate.toFixed(2)}x) | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | out=${outDur.toFixed(1)}s ===`
   );
 
   const ffmpegArgs = useVideoBg
@@ -303,7 +306,7 @@ async function renderFormat({
         '-i', 'pipe:0',
         '-i', processedAudioPath,
         '-filter_complex',
-        `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},setsar=1,fps=${fps}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
+        `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},${bgPtsFilter}setsar=1,fps=${fps}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
         '-map', '[v]',
         '-map', '2:a:0',
         '-c:v', 'libx264',

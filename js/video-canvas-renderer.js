@@ -1441,6 +1441,7 @@ export function createVideoScene({
   startSec = 0,
   endSec = 0,
   outputDurationSec = null,
+  playbackSpeed = null,
   onlyClipLyrics = true,
   transparentBg = false,
   renderOptions = null
@@ -1453,6 +1454,10 @@ export function createVideoScene({
   const H = isVertical ? 1920 : 1080;
 
   const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+  const rawPlaybackSpeed = Number(playbackSpeed ?? opts.playbackSpeed ?? 1);
+  const resolvedPlaybackSpeed = isFinite(rawPlaybackSpeed)
+    ? Math.max(0.25, Math.min(4.0, rawPlaybackSpeed))
+    : 1.0;
   const fontSpec = resolveEthiopicFontSpec(opts.fontStyle);
   const filmGrainEnabled = opts.filmGrain !== false;
   const highContrastEnabled = opts.highContrastLyrics !== false;
@@ -1588,6 +1593,8 @@ export function createVideoScene({
       : Math.max(0, Math.min(timelineTotalSec, clipElapsedSource / Math.max(0.25, speedRatio)));
     const timelineRemaining = Math.max(0, timelineTotalSec - timelineElapsedSec);
     const animSec = (typeof outTimeSec === 'number' && isFinite(outTimeSec)) ? outTimeSec : timeSec;
+    const visualAnimSec = animSec * resolvedPlaybackSpeed;
+    const visualDeltaMs = deltaMs * resolvedPlaybackSpeed;
 
     // Smooth intro fade/settle (0..1.0s) and bilingual outro sanctuary card (last 3.0s)
     const introProgress = Math.min(1, timelineElapsedSec / 1.0);
@@ -1600,7 +1607,7 @@ export function createVideoScene({
     // Audio-reactive energy (real PCM energy in cloud render, or subtle synthetic musical swell in preview)
     const rawEnergy = typeof energyInput === 'number' && isFinite(energyInput)
       ? Math.max(0, Math.min(1, energyInput))
-      : (0.28 + 0.22 * Math.sin(animSec * 2.6) + 0.12 * Math.sin(animSec * 5.1));
+      : (0.28 + 0.22 * Math.sin(visualAnimSec * 2.6) + 0.12 * Math.sin(visualAnimSec * 5.1));
     const energy = audioReactive ? rawEnergy : 0;
 
     if (isFullBleed) {
@@ -1612,7 +1619,7 @@ export function createVideoScene({
         bgMedia || coverImg,
         bgPreset,
         resolvedPalette,
-        animSec,
+        visualAnimSec,
         energy,
         kenBurns,
         scrimLevel,
@@ -1620,7 +1627,7 @@ export function createVideoScene({
         isVertical
       );
       if (particlesEnabled) {
-        stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs, energy);
+        stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : visualDeltaMs, energy);
       }
 
       const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec + 0.12);
@@ -1722,7 +1729,7 @@ export function createVideoScene({
         const waveY = Math.min(isVertical ? H * 0.665 : H * 0.71, lyricRes.bottomY + 34);
         ctx.save();
         ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.75);
-        drawEqualizerWaveform(ctx, W / 2, waveY, isVertical ? 440 : 620, isVertical ? 46 : 52, animSec, Math.max(0.2, energy));
+        drawEqualizerWaveform(ctx, W / 2, waveY, isVertical ? 440 : 620, isVertical ? 46 : 52, visualAnimSec, Math.max(0.2, energy));
 
         const sigY = waveY + 46;
         const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
@@ -1771,8 +1778,8 @@ export function createVideoScene({
       }
 
       if (grainPattern) {
-        const ox = Math.floor((animSec * 37) % 256);
-        const oy = Math.floor((animSec * 53) % 256);
+        const ox = Math.floor((visualAnimSec * 37) % 256);
+        const oy = Math.floor((visualAnimSec * 53) % 256);
         ctx.save();
         ctx.translate(-ox, -oy);
         ctx.fillStyle = grainPattern;
@@ -1782,14 +1789,14 @@ export function createVideoScene({
       return canvas;
     }
 
-    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, animSec, classicBroadcast, energy);
+    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, visualAnimSec, classicBroadcast, energy);
     if (particlesEnabled) {
-      stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs, energy);
+      stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : visualDeltaMs, energy);
     }
 
-    const spinAngle = (animSec / 22) * Math.PI * 2;
+    const spinAngle = (visualAnimSec / 22) * Math.PI * 2;
     const artPulseScale = 1 + energy * 0.024;
-    const sleeveBobY = isClassic ? 0 : Math.sin(animSec * 1.15) * 3.5;
+    const sleeveBobY = isClassic ? 0 : Math.sin(visualAnimSec * 1.15) * 3.5;
 
     ctx.save();
     ctx.globalAlpha = introAlpha;
@@ -1805,7 +1812,7 @@ export function createVideoScene({
       const artCenterY = artCenterBaseY + introShiftY + sleeveBobY;
       const discCenterX = isClassic ? artCenterX : (artCenterX + 46);
       if (audioReactive || spectrumRing) {
-        drawAudioReactiveDiscHalo(ctx, discCenterX, artCenterY, vinylSize / 2, timeSec, energy, isClassic, resolvedPalette, spectrumRing);
+        drawAudioReactiveDiscHalo(ctx, discCenterX, artCenterY, vinylSize / 2, visualAnimSec, energy, isClassic, resolvedPalette, spectrumRing);
       }
 
       if (isClassic) {
@@ -1826,7 +1833,7 @@ export function createVideoScene({
         ctx.translate(artCenterX - 12, artCenterY);
         ctx.scale(artPulseScale, artPulseScale);
         ctx.drawImage(sleeveSprite, -sleeveSprite.width / 2, -sleeveSprite.height / 2);
-        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 26, timeSec);
+        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 26, visualAnimSec);
         ctx.restore();
       }
 
@@ -1891,7 +1898,7 @@ export function createVideoScene({
       ctx.restore();
 
       if (isClassic && classicBroadcast) {
-        drawStudioBeacon(ctx, 1396, 62, animSec);
+        drawStudioBeacon(ctx, 1396, 62, visualAnimSec);
       }
       if (hookText) {
         const hookAlpha = timelineTotalSec > 14 && timelineElapsedSec > 5.5
@@ -1904,7 +1911,7 @@ export function createVideoScene({
       const rightCenterY = 460 + introShiftY + sleeveBobY;
       const discCenterX = isClassic ? rightCenterX : (rightCenterX + 125);
       if (audioReactive || spectrumRing) {
-        drawAudioReactiveDiscHalo(ctx, discCenterX, rightCenterY, vinylSize / 2, timeSec, energy, isClassic, resolvedPalette, spectrumRing);
+        drawAudioReactiveDiscHalo(ctx, discCenterX, rightCenterY, vinylSize / 2, visualAnimSec, energy, isClassic, resolvedPalette, spectrumRing);
       }
 
       if (isClassic) {
@@ -1925,7 +1932,7 @@ export function createVideoScene({
         ctx.translate(rightCenterX - 42, rightCenterY);
         ctx.scale(artPulseScale, artPulseScale);
         ctx.drawImage(sleeveSprite, -sleeveSprite.width / 2, -sleeveSprite.height / 2);
-        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 30, timeSec);
+        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 30, visualAnimSec);
         ctx.restore();
       }
 
@@ -2096,8 +2103,8 @@ export function createVideoScene({
     }
 
     if (grainPattern) {
-      const ox = Math.floor((animSec * 37) % 256);
-      const oy = Math.floor((animSec * 53) % 256);
+      const ox = Math.floor((visualAnimSec * 37) % 256);
+      const oy = Math.floor((visualAnimSec * 53) % 256);
       ctx.save();
       ctx.translate(-ox, -oy);
       ctx.fillStyle = grainPattern;
