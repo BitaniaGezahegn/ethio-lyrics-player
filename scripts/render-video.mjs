@@ -131,6 +131,8 @@ function registerFonts() {
     { file: 'AbyssinicaSIL-Regular.ttf', family: 'Abyssinica SIL' },
     { file: 'Inter-Regular.ttf', family: 'Inter' },
     { file: 'Inter-Bold.ttf', family: 'Inter' },
+    { file: 'NotoSansSymbols-Bold.ttf', family: 'Noto Sans Symbols' },
+    { file: 'NotoSansSymbols2-Regular.ttf', family: 'Noto Sans Symbols 2' },
     { file: 'ebrima.ttf', family: 'Noto Sans Ethiopic' },
     { file: 'ebrimabd.ttf', family: 'Noto Sans Ethiopic Black' },
     { file: 'arial.ttf', family: 'Inter' },

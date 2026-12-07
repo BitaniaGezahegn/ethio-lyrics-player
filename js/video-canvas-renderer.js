@@ -6,8 +6,8 @@
 
 import { LyricsParser } from './lyrics-parser.js';
 
-export const FONT_ETHIOPIC = '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif';
-export const FONT_UI = '"Inter", "Noto Sans Ethiopic", sans-serif';
+export const FONT_ETHIOPIC = '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif';
+export const FONT_UI = '"Inter", "Noto Sans Ethiopic", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif';
 
 export const VIDEO_FONT_STYLES = ['poster-black', 'sacred-serif', 'manuscript', 'modern'];
 
@@ -16,29 +16,233 @@ export function resolveEthiopicFontSpec(fontStyle = 'poster-black') {
     case 'sacred-serif':
       return {
         id: 'sacred-serif',
-        family: '"Noto Serif Ethiopic Black", "Noto Serif Ethiopic", "Abyssinica SIL", serif',
+        family: '"Noto Serif Ethiopic Black", "Noto Serif Ethiopic", "Abyssinica SIL", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif',
         weight: '800'
       };
     case 'manuscript':
       return {
         id: 'manuscript',
-        family: '"Abyssinica SIL", "Noto Serif Ethiopic", "Noto Sans Ethiopic", serif',
+        family: '"Abyssinica SIL", "Noto Serif Ethiopic", "Noto Sans Ethiopic", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif',
         weight: '700'
       };
     case 'modern':
       return {
         id: 'modern',
-        family: '"Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif',
+        family: '"Noto Sans Ethiopic", "Abyssinica SIL", "Inter", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif',
         weight: '700'
       };
     case 'poster-black':
     default:
       return {
         id: 'poster-black',
-        family: '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif',
+        family: '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif',
         weight: '900'
       };
   }
+}
+
+const MUSIC_NOTE_RE = /([♪♫♬])/;
+
+function getCtxFontPx(ctx) {
+  const m = String(ctx?.font || '').match(/(\d+(?:\.\d+)?)px/i);
+  return m ? Math.max(10, Number(m[1])) : 48;
+}
+
+function getMusicNoteWidth(glyph, fontPx) {
+  return glyph === '♪' ? fontPx * 0.66 : fontPx * 0.94;
+}
+
+export function measureMusicTextWidth(ctx, text) {
+  const s = String(text || '');
+  if (!MUSIC_NOTE_RE.test(s)) {
+    return ctx.measureText(s).width;
+  }
+  const fontPx = getCtxFontPx(ctx);
+  const parts = s.split(/([♪♫♬])/g);
+  let total = 0;
+  for (const part of parts) {
+    if (!part) continue;
+    if (part === '♪' || part === '♫' || part === '♬') {
+      total += getMusicNoteWidth(part, fontPx);
+    } else {
+      total += ctx.measureText(part).width;
+    }
+  }
+  return total;
+}
+
+function drawVectorMusicNote(ctx, glyph, cx, cy, fontPx, strokePass = false) {
+  const isDouble = glyph === '♫' || glyph === '♬';
+  const isSixteenth = glyph === '♬';
+  const rx = fontPx * (isDouble ? 0.125 : 0.145);
+  const ry = fontPx * (isDouble ? 0.092 : 0.105);
+  const stemW = Math.max(2, fontPx * 0.088);
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const emitSingle = () => {
+    const nx = cx - fontPx * 0.07;
+    const ny = cy + fontPx * 0.18;
+    const sx = nx + rx * 0.72;
+    const topY = cy - fontPx * 0.34;
+
+    ctx.beginPath();
+    ctx.ellipse(nx, ny, rx, ry, -0.44, 0, Math.PI * 2);
+    if (strokePass) ctx.stroke();
+    else ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(sx, ny - ry * 0.15);
+    ctx.lineTo(sx, topY);
+    if (strokePass) {
+      const prevW = ctx.lineWidth;
+      ctx.lineWidth = prevW + stemW;
+      ctx.stroke();
+      ctx.lineWidth = prevW;
+    } else {
+      const prevW = ctx.lineWidth;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = stemW;
+      ctx.stroke();
+      ctx.lineWidth = prevW;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(sx - stemW * 0.4, topY);
+    ctx.quadraticCurveTo(sx + fontPx * 0.24, topY + fontPx * 0.08, sx + fontPx * 0.21, topY + fontPx * 0.30);
+    ctx.quadraticCurveTo(sx + fontPx * 0.17, topY + fontPx * 0.16, sx - stemW * 0.2, topY + fontPx * 0.12);
+    ctx.closePath();
+    if (strokePass) ctx.stroke();
+    else ctx.fill();
+  };
+
+  const emitDouble = () => {
+    const nx1 = cx - fontPx * 0.23;
+    const ny1 = cy + fontPx * 0.19;
+    const nx2 = cx + fontPx * 0.16;
+    const ny2 = cy + fontPx * 0.13;
+    const sx1 = nx1 + rx * 0.75;
+    const sx2 = nx2 + rx * 0.75;
+    const topY1 = cy - fontPx * 0.28;
+    const topY2 = cy - fontPx * 0.35;
+    const beamH = Math.max(3, fontPx * 0.115);
+
+    ctx.beginPath();
+    ctx.ellipse(nx1, ny1, rx, ry, -0.42, 0, Math.PI * 2);
+    if (strokePass) ctx.stroke();
+    else ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(nx2, ny2, rx, ry, -0.42, 0, Math.PI * 2);
+    if (strokePass) ctx.stroke();
+    else ctx.fill();
+
+    for (const [sx, ny, ty] of [[sx1, ny1, topY1], [sx2, ny2, topY2]]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, ny - ry * 0.1);
+      ctx.lineTo(sx, ty + beamH * 0.4);
+      if (strokePass) {
+        const prevW = ctx.lineWidth;
+        ctx.lineWidth = prevW + stemW;
+        ctx.stroke();
+        ctx.lineWidth = prevW;
+      } else {
+        const prevW = ctx.lineWidth;
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = stemW;
+        ctx.stroke();
+        ctx.lineWidth = prevW;
+      }
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(sx1 - stemW * 0.48, topY1);
+    ctx.lineTo(sx2 + stemW * 0.48, topY2);
+    ctx.lineTo(sx2 + stemW * 0.48, topY2 + beamH);
+    ctx.lineTo(sx1 - stemW * 0.48, topY1 + beamH);
+    ctx.closePath();
+    if (strokePass) ctx.stroke();
+    else ctx.fill();
+
+    if (isSixteenth) {
+      const gap = beamH * 1.45;
+      ctx.beginPath();
+      ctx.moveTo(sx1 - stemW * 0.48, topY1 + gap);
+      ctx.lineTo(sx2 + stemW * 0.48, topY2 + gap);
+      ctx.lineTo(sx2 + stemW * 0.48, topY2 + gap + beamH * 0.78);
+      ctx.lineTo(sx1 - stemW * 0.48, topY1 + gap + beamH * 0.78);
+      ctx.closePath();
+      if (strokePass) ctx.stroke();
+      else ctx.fill();
+    }
+  };
+
+  if (isDouble) emitDouble();
+  else emitSingle();
+  ctx.restore();
+}
+
+function renderMusicText(ctx, text, x, y, maxWidth, strokePass = false) {
+  const s = String(text || '');
+  if (!MUSIC_NOTE_RE.test(s)) {
+    if (strokePass) {
+      if (maxWidth > 0) ctx.strokeText(s, x, y, maxWidth);
+      else ctx.strokeText(s, x, y);
+    } else {
+      if (maxWidth > 0) ctx.fillText(s, x, y, maxWidth);
+      else ctx.fillText(s, x, y);
+    }
+    return;
+  }
+
+  const fontPx = getCtxFontPx(ctx);
+  const parts = s.split(/([♪♫♬])/g).filter(Boolean);
+  const rawW = measureMusicTextWidth(ctx, s);
+  const scaleX = (maxWidth > 0 && rawW > maxWidth) ? (maxWidth / rawW) : 1;
+
+  ctx.save();
+  let startOffset = 0;
+  if (ctx.textAlign === 'center') startOffset = -rawW / 2;
+  else if (ctx.textAlign === 'right' || ctx.textAlign === 'end') startOffset = -rawW;
+
+  ctx.translate(x, y);
+  if (scaleX < 1) ctx.scale(scaleX, 1);
+
+  let noteCyOffset = 0;
+  if (ctx.textBaseline === 'top' || ctx.textBaseline === 'hanging') noteCyOffset = fontPx * 0.5;
+  else if (ctx.textBaseline === 'bottom' || ctx.textBaseline === 'alphabetic' || ctx.textBaseline === 'ideographic') noteCyOffset = -fontPx * 0.32;
+
+  ctx.textAlign = 'left';
+  let cursor = startOffset;
+  for (const part of parts) {
+    if (part === '♪' || part === '♫' || part === '♬') {
+      const nw = getMusicNoteWidth(part, fontPx);
+      drawVectorMusicNote(ctx, part, cursor + nw / 2, noteCyOffset, fontPx, strokePass);
+      cursor += nw;
+    } else {
+      const pw = ctx.measureText(part).width;
+      if (strokePass) ctx.strokeText(part, cursor, 0);
+      else ctx.fillText(part, cursor, 0);
+      cursor += pw;
+    }
+  }
+  ctx.restore();
+}
+
+function drawVectorFourPointStar(ctx, cx, cy, r) {
+  ctx.save();
+  ctx.beginPath();
+  const inner = r * 0.24;
+  ctx.moveTo(cx, cy - r);
+  ctx.quadraticCurveTo(cx + inner * 0.4, cy - inner * 0.4, cx + r, cy);
+  ctx.quadraticCurveTo(cx + inner * 0.4, cy + inner * 0.4, cx, cy + r);
+  ctx.quadraticCurveTo(cx - inner * 0.4, cy + inner * 0.4, cx - r, cy);
+  ctx.quadraticCurveTo(cx - inner * 0.4, cy - inner * 0.4, cx, cy - r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 export const VIDEO_THEMES = [
@@ -687,11 +891,15 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     accentPalette,
     fontSpec,
     effectiveStartSec,
-    preRollProgress = -1
+    preRollProgress = -1,
+    preRollStar = true
   } = options;
 
   if (!parsedLyrics.length) return { bottomY: cy, rendered: false };
   if (activeIdx < 0 && preRollProgress >= 0 && preRollProgress < 1) {
+    if (!preRollStar) {
+      return { bottomY: cy, rendered: false };
+    }
     const pulse = Math.sin(preRollProgress * Math.PI);
     const orbScale = 0.72 + 0.42 * preRollProgress;
     ctx.save();
@@ -706,13 +914,10 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     ctx.arc(0, 0, 52, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `700 ${isVertical ? 36 : 40}px ${FONT_UI}`;
     ctx.fillStyle = '#ffd23f';
     ctx.shadowColor = 'rgba(255, 210, 63, 0.75)';
     ctx.shadowBlur = 18;
-    ctx.fillText('✦', 0, 0);
+    drawVectorFourPointStar(ctx, 0, 0, isVertical ? 18 : 20);
     ctx.restore();
     return { bottomY: cy + 36, rendered: false };
   }
@@ -749,7 +954,7 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
   let maxLineW = 0;
   for (let li = 0; li < lines.length; li++) {
     const txt = lines[li];
-    const lw = ctx.measureText(txt).width;
+    const lw = measureMusicTextWidth(ctx, txt);
     if (lw > maxLineW) maxLineW = lw;
     const ly = startY + li * lineH;
 
@@ -760,15 +965,15 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     ctx.shadowOffsetY = 4;
     ctx.strokeStyle = 'rgba(10, 6, 4, 0.92)';
     ctx.lineWidth = Math.max(5, Math.round(fontPx * 0.145));
-    ctx.strokeText(txt, 0, ly, maxWidth);
+    renderMusicText(ctx, txt, 0, ly, maxWidth, true);
     ctx.restore();
 
     ctx.fillStyle = (twoToneLyrics && li === 0) ? '#ffd23f' : '#ffffff';
-    ctx.fillText(txt, 0, ly, maxWidth);
+    renderMusicText(ctx, txt, 0, ly, maxWidth, false);
   }
 
   if (bulletEnabled && activeIdx >= 0 && lines.length > 0) {
-    const firstW = ctx.measureText(lines[0]).width;
+    const firstW = measureMusicTextWidth(ctx, lines[0]);
     ctx.fillStyle = '#ffd23f';
     ctx.beginPath();
     ctx.arc(-firstW / 2 - 22, startY, 6 * a, 0, Math.PI * 2);
@@ -937,7 +1142,7 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
     ctx.shadowBlur = 14;
     ctx.fillStyle = '#ffd23f';
     ctx.font = `${ethWeight} 36px ${ethFont}`;
-    ctx.fillText(songTitle, W / 2, titleY, cardW);
+    renderMusicText(ctx, songTitle, W / 2, titleY, cardW, false);
 
     const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
@@ -986,7 +1191,7 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#ffd23f';
   ctx.font = `${ethWeight} 30px ${ethFont}`;
-  ctx.fillText(songTitle, dockX + 108, dockY + 34, 420);
+  renderMusicText(ctx, songTitle, dockX + 108, dockY + 34, 420, false);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
   ctx.font = `600 19px ${ethFont}`;
   ctx.fillText(artistMain, dockX + 108, dockY + 76, 420);
@@ -1082,16 +1287,16 @@ function wrapTextLines(ctx, text, maxWidth) {
 
   for (const word of words) {
     const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth) {
+    if (measureMusicTextWidth(ctx, test) <= maxWidth) {
       current = test;
     } else {
       if (current) lines.push(current);
-      if (ctx.measureText(word).width <= maxWidth) {
+      if (measureMusicTextWidth(ctx, word) <= maxWidth) {
         current = word;
       } else {
         let chunk = '';
         for (const ch of word) {
-          if (ctx.measureText(chunk + ch).width <= maxWidth) {
+          if (measureMusicTextWidth(ctx, chunk + ch) <= maxWidth) {
             chunk += ch;
           } else {
             if (chunk) lines.push(chunk);
@@ -1377,13 +1582,13 @@ function drawSleeveSheen(ctx, x, y, size, radius, timeSec) {
   ctx.restore();
 }
 
-function drawBilingualIntroBanner(ctx, cx, y, text, alpha = 1, fontSpec = null) {
+function drawBilingualIntroBanner(ctx, cx, y, text, alpha = 1, fontSpec = null, showStars = true) {
   if (!text || alpha <= 0.01) return;
   const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.font = `700 22px ${ethFont}`;
-  const textW = Math.min(720, ctx.measureText(text).width);
+  const textW = Math.min(720, measureMusicTextWidth(ctx, text));
   const pillW = Math.min(820, textW + 76);
   const pillH = 44;
   const x = cx - pillW / 2;
@@ -1400,19 +1605,17 @@ function drawBilingualIntroBanner(ctx, cx, y, text, alpha = 1, fontSpec = null) 
   ctx.lineWidth = 1.25;
   ctx.stroke();
 
-  // Tiny gold corner diamond flourishes
-  ctx.fillStyle = 'rgba(255, 210, 63, 0.85)';
-  ctx.font = `700 14px ${FONT_UI}`;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillText('✦', x + 16, y + pillH / 2 + 0.5);
-  ctx.textAlign = 'right';
-  ctx.fillText('✦', x + pillW - 16, y + pillH / 2 + 0.5);
+  if (showStars) {
+    ctx.fillStyle = 'rgba(255, 210, 63, 0.85)';
+    drawVectorFourPointStar(ctx, x + 22, y + pillH / 2, 7);
+    drawVectorFourPointStar(ctx, x + pillW - 22, y + pillH / 2, 7);
+  }
 
   ctx.font = `700 21px ${ethFont}`;
   ctx.fillStyle = '#fef3c7';
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillText(text, cx, y + pillH / 2 + 1, pillW - 72);
+  renderMusicText(ctx, text, cx, y + pillH / 2 + 1, pillW - 72, false);
   ctx.restore();
 }
 
@@ -1515,6 +1718,8 @@ export function createVideoScene({
   const endCardEnabled = opts.endCard !== false;
   const twoToneLyrics = opts.twoToneLyrics !== false;
   const kenBurns = opts.kenBurns !== false;
+  const preRollStar = opts.preRollStar !== false;
+  const showLyrics = opts.showLyrics !== false;
   const textPosition = ['auto', 'upper', 'middle', 'lower'].includes(opts.textPosition) ? opts.textPosition : 'auto';
   const scrimLevel = ['light', 'balanced', 'moody'].includes(opts.scrimLevel) ? opts.scrimLevel : 'balanced';
   const bgPreset = ['auto', 'candlelight', 'midnight-cross', 'warm-gold', 'custom'].includes(opts.bgPreset)
@@ -1702,7 +1907,7 @@ export function createVideoScene({
         const hookAlpha = timelineTotalSec > 14 && timelineElapsedSec > 5.5
           ? Math.max(0, 1 - (timelineElapsedSec - 5.5) / 1.0)
           : 1;
-        drawBilingualIntroBanner(ctx, W / 2, isVertical ? 182 : 44, hookText, hookAlpha, fontSpec);
+        drawBilingualIntroBanner(ctx, W / 2, isVertical ? 182 : 44, hookText, hookAlpha, fontSpec, preRollStar);
       }
 
       let lyricCy;
@@ -1723,28 +1928,31 @@ export function createVideoScene({
       lyricCy += introShiftY;
 
       const lyricMaxW = isVertical ? W - 210 : W - 280;
-      const lyricRes = drawSpotlightTwoToneLyrics(ctx, {
-        cx: W / 2,
-        cy: lyricCy,
-        maxWidth: lyricMaxW,
-        parsedLyrics,
-        lyricBlocks,
-        activeness,
-        activeIdx,
-        timeSec,
-        effectiveEndSec,
-        isVertical,
-        fontScale,
-        twoToneLyrics,
-        lineSweep,
-        showTimestamps,
-        bulletEnabled,
-        outroAlpha,
-        accentPalette: resolvedPalette,
-        fontSpec,
-        effectiveStartSec: effectiveLyricStartSec !== null ? effectiveLyricStartSec : startSec,
-        preRollProgress
-      });
+      const lyricRes = showLyrics
+        ? drawSpotlightTwoToneLyrics(ctx, {
+            cx: W / 2,
+            cy: lyricCy,
+            maxWidth: lyricMaxW,
+            parsedLyrics,
+            lyricBlocks,
+            activeness,
+            activeIdx,
+            timeSec,
+            effectiveEndSec,
+            isVertical,
+            fontScale,
+            twoToneLyrics,
+            lineSweep,
+            showTimestamps,
+            bulletEnabled,
+            outroAlpha,
+            accentPalette: resolvedPalette,
+            fontSpec,
+            effectiveStartSec: effectiveLyricStartSec !== null ? effectiveLyricStartSec : startSec,
+            preRollProgress,
+            preRollStar
+          })
+        : { bottomY: lyricCy, rendered: false };
 
       if (resolvedTheme === 'theme-sacred-player') {
         drawSacredPlayerWidget(ctx, W, H, isVertical, {
@@ -1772,9 +1980,9 @@ export function createVideoScene({
         ctx.font = `${fontSpec.weight} ${isVertical ? 36 : 40}px ${fontSpec.family}`;
         ctx.strokeStyle = 'rgba(8, 5, 6, 0.9)';
         ctx.lineWidth = 6;
-        ctx.strokeText(songTitle, W / 2, sigY, lyricMaxW);
+        renderMusicText(ctx, songTitle, W / 2, sigY, lyricMaxW, true);
         ctx.fillStyle = twoToneLyrics ? '#ffd23f' : '#ffffff';
-        ctx.fillText(songTitle, W / 2, sigY, lyricMaxW);
+        renderMusicText(ctx, songTitle, W / 2, sigY, lyricMaxW, false);
 
         const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
         ctx.font = `600 ${isVertical ? 21 : 22}px ${fontSpec.family}`;
@@ -1802,9 +2010,9 @@ export function createVideoScene({
         ctx.font = `${fontSpec.weight} ${isVertical ? 32 : 36}px ${fontSpec.family}`;
         ctx.strokeStyle = 'rgba(8, 5, 6, 0.9)';
         ctx.lineWidth = 5;
-        ctx.strokeText(songTitle, W / 2, sigY, lyricMaxW);
+        renderMusicText(ctx, songTitle, W / 2, sigY, lyricMaxW, true);
         ctx.fillStyle = '#ffd23f';
-        ctx.fillText(songTitle, W / 2, sigY, lyricMaxW);
+        renderMusicText(ctx, songTitle, W / 2, sigY, lyricMaxW, false);
 
         ctx.font = `600 ${isVertical ? 19 : 21}px ${fontSpec.family}`;
         ctx.lineWidth = 3.5;
@@ -1914,7 +2122,7 @@ export function createVideoScene({
       }
       ctx.fillStyle = '#ffffff';
       ctx.font = `${fontSpec.weight} 38px ${fontSpec.family}`;
-      ctx.fillText(songTitle, W / 2, headerY + 2, W - 150);
+      renderMusicText(ctx, songTitle, W / 2, headerY + 2, W - 150, false);
       ctx.restore();
 
       if (showProgressBar) {
@@ -1953,7 +2161,7 @@ export function createVideoScene({
       }
       ctx.fillStyle = '#ffffff';
       ctx.font = `${fontSpec.weight} 48px ${fontSpec.family}`;
-      ctx.fillText(songTitle, 96, titleY, 1020);
+      renderMusicText(ctx, songTitle, 96, titleY, 1020, false);
       ctx.restore();
 
       if (isClassic && classicBroadcast) {
@@ -2038,7 +2246,7 @@ export function createVideoScene({
     }
     ctx.restore();
 
-    if (lyricBlocks.length > 0) {
+    if (showLyrics && lyricBlocks.length > 0) {
       const activeEase = snap ? 1 : (1 - Math.exp(-Math.max(1, deltaMs) / 130));
       const scrollEase = snap ? 1 : (1 - Math.exp(-Math.max(1, deltaMs) / 165));
       const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec + 0.12);
@@ -2096,9 +2304,9 @@ export function createVideoScene({
         const firstLineY = -((block.lines.length - 1) * lineHeight) / 2;
         let maxLineW = 0;
         for (let li = 0; li < block.lines.length; li++) {
-          const lw = lctx.measureText(block.lines[li]).width;
+          const lw = measureMusicTextWidth(lctx, block.lines[li]);
           if (lw > maxLineW) maxLineW = lw;
-          lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
+          renderMusicText(lctx, block.lines[li], 0, firstLineY + li * lineHeight, 0, false);
           if (highContrastEnabled && a > 0.12) {
             lctx.save();
             lctx.shadowOffsetY = 0;
@@ -2106,7 +2314,7 @@ export function createVideoScene({
               ? (classicBroadcast ? `rgba(229, 185, 90, ${(0.42 * a).toFixed(2)})` : `rgba(220, 50, 60, ${(0.45 * a).toFixed(2)})`)
               : `rgba(255, 255, 255, ${(0.36 * a).toFixed(2)})`;
             lctx.shadowBlur = 20 * a;
-            lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
+            renderMusicText(lctx, block.lines[li], 0, firstLineY + li * lineHeight, 0, false);
             lctx.restore();
           }
         }
@@ -2133,7 +2341,7 @@ export function createVideoScene({
         }
 
         if (bulletEnabled && a > 0.05) {
-          const firstW = lctx.measureText(block.lines[0]).width;
+          const firstW = measureMusicTextWidth(lctx, block.lines[0]);
           const dotX = isVertical ? -(firstW / 2) - 22 : -22;
           lctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
           lctx.beginPath();

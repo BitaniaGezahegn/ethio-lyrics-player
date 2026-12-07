@@ -794,7 +794,9 @@ async function run() {
     VIDEO_FONT_STYLES,
     normalizeVideoTheme,
     resolveEthiopicFontSpec,
-    splitTwoToneLyricLines
+    splitTwoToneLyricLines,
+    measureMusicTextWidth,
+    createVideoScene
   } = await import('../js/video-canvas-renderer.js');
   const {
     AUDIO_FX_PRESETS,
@@ -949,6 +951,8 @@ async function run() {
   assert.equal(buildFfmpegIntroSfxSpec('off', 1.0), null);
   assert.ok(
     htmlIds.has('videoStudioClipIntroFx') &&
+    htmlIds.has('videoStudioPreRollStar') &&
+    htmlIds.has('videoStudioShowLyrics') &&
     htmlIds.has('btnVideoStudioAudioBack1') &&
     htmlIds.has('btnVideoStudioAudioBack5') &&
     htmlIds.has('btnVideoStudioAudioFwd1') &&
@@ -958,8 +962,68 @@ async function run() {
     htmlIds.has('btnVideoStudioAudioLeadReset') &&
     appJs.includes('_formatTimelineExactSec(') &&
     appJs.includes('_nudgeVideoStudioAudioLead('),
-    'Clip intro FX selector, audio lead nudge controls, and exact centisecond formatter must be wired'
+    'Clip intro FX selector, star/lyrics toggles, audio lead nudge controls, and exact centisecond formatter must be wired'
   );
+
+  const noteW = measureMusicTextWidth(fakeMeasureCtx, '♪ ዘማሪ ♪');
+  const plainW = measureMusicTextWidth(fakeMeasureCtx, ' ዘማሪ ');
+  assert.ok(noteW > plainW, 'measureMusicTextWidth must allocate proportional width for vector music notes');
+
+  const ymlSrc = fs.readFileSync(path.join(ROOT, '.github/workflows/render-video.yml'), 'utf8');
+  assert.ok(ymlSrc.includes('NotoSansSymbols-Bold.ttf') && ymlSrc.includes('NotoSansSymbols2-Regular.ttf'), 'Workflow must download Noto Sans Symbols fonts for Linux fallback');
+
+  // Verify preRollStar=false removes the star cue cleanly during pre-roll (and showLyrics=false hides lyrics)
+  const mockCanvasFactory = (w, h) => {
+    const calls = [];
+    return {
+      width: w,
+      height: h,
+      _calls: calls,
+      getContext: () => ({
+        save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, beginPath() {}, closePath() {},
+        moveTo() { calls.push('moveTo'); }, lineTo() {}, arcTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
+        arc() {}, ellipse() { calls.push('ellipse'); }, rect() {}, setLineDash() {},
+        fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, clearRect() {}, clip() {}, drawImage() {},
+        measureText: (t) => ({ width: String(t).length * 20 }),
+        fillText(t) { calls.push(`fillText:${t}`); },
+        strokeText(t) { calls.push(`strokeText:${t}`); },
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+        createPattern: () => ({})
+      })
+    };
+  };
+  const starTestTrack = { title: '♪ መዝሙር ♪', artist: 'ዘማሪ', lrc: '[00:05.00]♪ መጀመሪያ ♪\n[00:10.00]ሁለተኛ' };
+  const noStarScene = createVideoScene({
+    createCanvas: mockCanvasFactory,
+    track: starTestTrack,
+    format: '9x16',
+    theme: 'theme-sacred-player',
+    startSec: 4,
+    lyricStartSec: 5,
+    endSec: 12,
+    renderOptions: { preRollStar: false, particlesEnabled: false, filmGrain: false, showLyrics: true }
+  });
+  const noStarCanvas = noStarScene.renderFrame(4.2, 16.7, true, 0.3, 0.2);
+  assert.ok(!noStarCanvas._calls.some((c) => c.includes('✦')), 'preRollStar=false must not draw ✦ during pre-roll');
+  const droppedLyricCanvas = noStarScene.renderFrame(5.2, 16.7, true, 0.3, 1.2);
+  assert.ok(
+    droppedLyricCanvas._calls.includes('ellipse') && droppedLyricCanvas._calls.some((c) => c.includes('መጀመሪያ')),
+    'Vector note line should render elliptical noteheads and lyric text chunks cleanly once lyrics begin'
+  );
+
+  const noLyricsScene = createVideoScene({
+    createCanvas: mockCanvasFactory,
+    track: starTestTrack,
+    format: '9x16',
+    theme: 'theme-sacred-player',
+    startSec: 5,
+    lyricStartSec: 5,
+    endSec: 12,
+    renderOptions: { showLyrics: false, particlesEnabled: false, filmGrain: false }
+  });
+  const noLyricsCanvas = noLyricsScene.renderFrame(6.0, 16.7, true, 0.3, 1.0);
+  assert.ok(!noLyricsCanvas._calls.some((c) => c.includes('መጀመሪያ') || c.includes('ሁለተኛ')), 'showLyrics=false must hide all synced lyric lines');
   const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
   assert.equal(unfiltered.length, 4);
   assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');

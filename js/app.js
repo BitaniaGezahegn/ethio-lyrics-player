@@ -1055,6 +1055,8 @@ class LyricsApp {
     this.videoStudioAudioWarmth = document.getElementById('videoStudioAudioWarmth');
     this.videoStudioAudioPitchShift = document.getElementById('videoStudioAudioPitchShift');
     this.videoStudioAudio8d = document.getElementById('videoStudioAudio8d');
+    this.videoStudioShowLyrics = document.getElementById('videoStudioShowLyrics');
+    this.videoStudioPreRollStar = document.getElementById('videoStudioPreRollStar');
     this.videoStudioTwoToneLyrics = document.getElementById('videoStudioTwoToneLyrics');
     this.videoStudioKenBurns = document.getElementById('videoStudioKenBurns');
     this.videoStudioNormalizeAudio = document.getElementById('videoStudioNormalizeAudio');
@@ -2002,6 +2004,8 @@ class LyricsApp {
       this.videoStudioAudioWarmth,
       this.videoStudioAudioPitchShift,
       this.videoStudioAudio8d,
+      this.videoStudioShowLyrics,
+      this.videoStudioPreRollStar,
       this.videoStudioTwoToneLyrics,
       this.videoStudioKenBurns,
       this.videoStudioNormalizeAudio,
@@ -11655,6 +11659,8 @@ class LyricsApp {
     if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'auto';
     if (this.videoStudioTextPosition) this.videoStudioTextPosition.value = 'auto';
     if (this.videoStudioScrimLevel) this.videoStudioScrimLevel.value = 'balanced';
+    if (this.videoStudioShowLyrics) this.videoStudioShowLyrics.checked = true;
+    if (this.videoStudioPreRollStar) this.videoStudioPreRollStar.checked = true;
     if (this.videoStudioTwoToneLyrics) this.videoStudioTwoToneLyrics.checked = true;
     if (this.videoStudioKenBurns) this.videoStudioKenBurns.checked = true;
     if (this.videoStudioNormalizeAudio) this.videoStudioNormalizeAudio.checked = true;
@@ -12110,6 +12116,8 @@ class LyricsApp {
       progressBarMode: this.videoStudioProgressBar ? this.videoStudioProgressBar.value : 'auto',
       textPosition: this.videoStudioTextPosition ? this.videoStudioTextPosition.value : 'auto',
       scrimLevel: this.videoStudioScrimLevel ? this.videoStudioScrimLevel.value : 'balanced',
+      showLyrics: this.videoStudioShowLyrics ? this.videoStudioShowLyrics.checked : true,
+      preRollStar: this.videoStudioPreRollStar ? this.videoStudioPreRollStar.checked : true,
       twoToneLyrics: this.videoStudioTwoToneLyrics ? this.videoStudioTwoToneLyrics.checked : true,
       kenBurns: this.videoStudioKenBurns ? this.videoStudioKenBurns.checked : true,
       bgPreset,
@@ -12169,6 +12177,8 @@ class LyricsApp {
       if (this.videoStudioProgressBar && p.progressBarMode) this.videoStudioProgressBar.value = p.progressBarMode;
       if (this.videoStudioTextPosition && p.textPosition) this.videoStudioTextPosition.value = p.textPosition;
       if (this.videoStudioScrimLevel && p.scrimLevel) this.videoStudioScrimLevel.value = p.scrimLevel;
+      if (this.videoStudioShowLyrics && typeof p.showLyrics === 'boolean') this.videoStudioShowLyrics.checked = p.showLyrics;
+      if (this.videoStudioPreRollStar && typeof p.preRollStar === 'boolean') this.videoStudioPreRollStar.checked = p.preRollStar;
       if (this.videoStudioTwoToneLyrics && typeof p.twoToneLyrics === 'boolean') this.videoStudioTwoToneLyrics.checked = p.twoToneLyrics;
       if (this.videoStudioKenBurns && typeof p.kenBurns === 'boolean') this.videoStudioKenBurns.checked = p.kenBurns;
       if (p.bgPreset && p.bgPreset !== 'custom' && !this._videoStudioCustomBg) {

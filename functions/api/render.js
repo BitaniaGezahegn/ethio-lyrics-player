@@ -268,6 +268,8 @@ async function _handlePost(context) {
       hookText: String(body.renderOptions.hookText || '').trim().slice(0, 90),
       twoToneLyrics: body.renderOptions.twoToneLyrics !== false,
       kenBurns: body.renderOptions.kenBurns !== false,
+      preRollStar: body.renderOptions.preRollStar !== false,
+      showLyrics: body.renderOptions.showLyrics !== false,
       textPosition: ['auto', 'upper', 'middle', 'lower'].includes(body.renderOptions.textPosition)
         ? body.renderOptions.textPosition
         : 'auto',

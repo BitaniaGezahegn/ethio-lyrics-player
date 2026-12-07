@@ -92,7 +92,7 @@ jobs:
           path: |
             ~/.local/ffmpeg
             ~/.local/share/fonts
-          key: ${{ runner.os }}-ffmpeg-fonts-v3
+          key: ${{ runner.os }}-ffmpeg-fonts-v4
 
       - name: Download Static FFmpeg & Fonts (Cache Miss)
         if: steps.tools-cache.outputs.cache-hit != 'true'
@@ -111,6 +111,8 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/abyssinicasil/AbyssinicaSIL-Regular.ttf" -o ~/.local/share/fonts/AbyssinicaSIL-Regular.ttf
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.ttf" -o ~/.local/share/fonts/Inter-Regular.ttf
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.ttf" -o ~/.local/share/fonts/Inter-Bold.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-symbols@latest/symbols-700-normal.ttf" -o ~/.local/share/fonts/NotoSansSymbols-Bold.ttf || true
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-symbols-2@latest/symbols-400-normal.ttf" -o ~/.local/share/fonts/NotoSansSymbols2-Regular.ttf || true
 
       - name: Configure FFmpeg PATH & Verify Tools
         run: |
