@@ -51,7 +51,7 @@
   <link rel="modulepreload" href="/js/storage.js">
   <link rel="modulepreload" href="/js/catalog-schema.js">
   <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Ethiopic:wght@300;400;600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Ethiopic:wght@300;400;600;700;900&family=Noto+Serif+Ethiopic:wght@600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap"
     media="print" onload="this.media='all'">
   <noscript>
     <link rel="stylesheet"
@@ -2146,10 +2146,35 @@
                 </div>
               </div>
 
+              <!-- Viral Audio FX Selector -->
+              <div class="video-studio-bg-card">
+                <div class="video-studio-bg-head">
+                  <span class="video-studio-section-label" style="margin:0;">Audio Mood / TikTok FX</span>
+                  <span id="videoStudioAudioFxSummary" style="font-size:0.72rem; color:var(--color-text-dim);">Original Studio (1.00x)</span>
+                </div>
+                <div id="videoStudioAudioFxChips" class="video-studio-chip-row">
+                  <button type="button" class="btn-pill video-studio-chip active" data-audio-fx="original">Original</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="slowed-reverb">Slowed + Reverb</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="sacred-reverb">Sanctuary Reverb</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="choir-clarity">Choir Clarity</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="8d-ethereal">8D Spatial</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="sped-up">Uplifting (1.12x)</button>
+                </div>
+              </div>
+
               <details id="videoStudioOptionsDetails" class="render-history-details">
                 <summary class="render-history-summary">Video &amp; Audio Export Settings</summary>
                 <div class="video-studio-options-body">
                   <div class="video-studio-grid">
+                    <div class="video-studio-field">
+                      <label for="videoStudioFontStyle">Amharic Display Font</label>
+                      <select id="videoStudioFontStyle" class="form-input">
+                        <option value="poster-black" selected>Poster Black (Viral Bold)</option>
+                        <option value="sacred-serif">Sacred Serif (Noto Serif)</option>
+                        <option value="manuscript">Manuscript (Abyssinica SIL)</option>
+                        <option value="modern">Modern Sans (Clean)</option>
+                      </select>
+                    </div>
                     <div class="video-studio-field">
                       <label for="videoStudioLyricSize">Video Lyric Size</label>
                       <select id="videoStudioLyricSize" class="form-input">
@@ -2185,8 +2210,39 @@
                         <option value="moody">Moody High Contrast</option>
                       </select>
                     </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioAudioSpeed">Playback Speed (<span id="videoStudioAudioSpeedLabel">1.00x</span>)</label>
+                      <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.02" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
+                    </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioAudioReverb">Reverb Space</label>
+                      <select id="videoStudioAudioReverb" class="form-input">
+                        <option value="none" selected>None (Dry Studio)</option>
+                        <option value="room">Warm Room</option>
+                        <option value="cathedral">Cathedral Hall</option>
+                        <option value="deep">Deep Sanctuary</option>
+                      </select>
+                    </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioAudioWarmth">Vocal Warmth / Mastering</label>
+                      <select id="videoStudioAudioWarmth" class="form-input">
+                        <option value="flat" selected>Flat (Original)</option>
+                        <option value="analog">Analog Warmth</option>
+                        <option value="choir">Choir &amp; Lyric Clarity</option>
+                        <option value="bass">Deep Sub Warmth</option>
+                        <option value="bright">Bright Praise</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="video-studio-checks-grid">
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioAudioPitchShift" type="checkbox">
+                      <span>Shift Pitch with Speed (Vinyl Feel)</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioAudio8d" type="checkbox">
+                      <span>8D Spatial Headphone Pan</span>
+                    </label>
                     <label class="video-studio-check-row">
                       <input id="videoStudioTwoToneLyrics" type="checkbox" checked>
                       <span>Two-Tone Gold + White Lyrics</span>
@@ -2264,6 +2320,9 @@
                 <div class="video-studio-preview-controls">
                   <button id="btnVideoStudioPlayPreview" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.32rem 0.7rem;">
                     Play Preview
+                  </button>
+                  <button id="btnVideoStudioAuditionAudio" type="button" class="btn-pill" style="font-size:0.72rem; padding:0.3rem 0.62rem;" title="Hear Audio FX live in preview">
+                    Sound: Off
                   </button>
                   <input id="videoStudioPreviewScrubber" type="range" min="0" max="1000" value="0" class="video-studio-preview-slider">
                   <span id="videoStudioPreviewTimeLabel" style="font-size:0.74rem; color:var(--color-text-dim); min-width:44px; text-align:right;">0:00</span>

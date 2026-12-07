@@ -220,7 +220,24 @@ export async function onRequestPost(context) {
         : 'balanced',
       bgPreset: ['auto', 'candlelight', 'midnight-cross', 'warm-gold', 'custom'].includes(body.renderOptions.bgPreset)
         ? body.renderOptions.bgPreset
-        : 'auto'
+        : 'auto',
+      fontStyle: ['poster-black', 'sacred-serif', 'manuscript', 'modern'].includes(body.renderOptions.fontStyle)
+        ? body.renderOptions.fontStyle
+        : 'poster-black'
+    } : null,
+    audioFx: body.audioFx && typeof body.audioFx === 'object' ? {
+      preset: ['original', 'slowed-reverb', 'sacred-reverb', 'choir-clarity', '8d-ethereal', 'sped-up'].includes(body.audioFx.preset)
+        ? body.audioFx.preset
+        : 'original',
+      speedRate: Math.max(0.75, Math.min(1.25, Number(body.audioFx.speedRate) || 1.0)),
+      shiftPitch: Boolean(body.audioFx.shiftPitch),
+      reverbLevel: ['none', 'room', 'cathedral', 'deep'].includes(body.audioFx.reverbLevel)
+        ? body.audioFx.reverbLevel
+        : 'none',
+      warmthPreset: ['flat', 'analog', 'choir', 'bass', 'bright'].includes(body.audioFx.warmthPreset)
+        ? body.audioFx.warmthPreset
+        : 'flat',
+      spatial8d: Boolean(body.audioFx.spatial8d)
     } : null,
     bgMedia: body.bgMedia && typeof body.bgMedia === 'object' ? {
       bgMediaUrl: /^https?:\/\//i.test(String(body.bgMedia.bgMediaUrl || '').trim())

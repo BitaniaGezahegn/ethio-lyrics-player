@@ -1,0 +1,417 @@
+/**
+ * Shared TikTok / YouTube Mezmur Audio FX Presets & FFmpeg Filter Builder.
+ * Consumed by both browser Web Audio live audition (js/app.js) and
+ * headless FFmpeg pre-processing (scripts/render-video.mjs).
+ */
+
+export const AUDIO_FX_PRESETS = {
+  original: {
+    id: 'original',
+    label: 'Original Master',
+    speedRate: 1.0,
+    shiftPitch: false,
+    reverbLevel: 'none',
+    warmthPreset: 'flat',
+    spatial8d: false
+  },
+  'slowed-reverb': {
+    id: 'slowed-reverb',
+    label: 'Slowed + Reverb',
+    speedRate: 0.88,
+    shiftPitch: true,
+    reverbLevel: 'cathedral',
+    warmthPreset: 'analog',
+    spatial8d: false
+  },
+  'sacred-reverb': {
+    id: 'sacred-reverb',
+    label: 'Sanctuary Reverb',
+    speedRate: 1.0,
+    shiftPitch: false,
+    reverbLevel: 'cathedral',
+    warmthPreset: 'analog',
+    spatial8d: false
+  },
+  'choir-clarity': {
+    id: 'choir-clarity',
+    label: 'Choir Clarity',
+    speedRate: 1.0,
+    shiftPitch: false,
+    reverbLevel: 'room',
+    warmthPreset: 'choir',
+    spatial8d: false
+  },
+  '8d-ethereal': {
+    id: '8d-ethereal',
+    label: '8D Spatial',
+    speedRate: 0.96,
+    shiftPitch: true,
+    reverbLevel: 'room',
+    warmthPreset: 'analog',
+    spatial8d: true
+  },
+  'sped-up': {
+    id: 'sped-up',
+    label: 'Uplifting (1.12x)',
+    speedRate: 1.12,
+    shiftPitch: true,
+    reverbLevel: 'room',
+    warmthPreset: 'bright',
+    spatial8d: false
+  }
+};
+
+const REVERB_LEVELS = new Set(['none', 'room', 'cathedral', 'deep']);
+const WARMTH_PRESETS = new Set(['flat', 'analog', 'choir', 'bass', 'bright']);
+
+export function normalizeAudioFxOptions(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const presetKey = AUDIO_FX_PRESETS[input.preset] ? input.preset : 'original';
+  const base = AUDIO_FX_PRESETS[presetKey];
+
+  const rawRate = Number(input.speedRate ?? base.speedRate);
+  const speedRate = isFinite(rawRate)
+    ? Math.round(Math.max(0.75, Math.min(1.25, rawRate)) * 100) / 100
+    : base.speedRate;
+
+  const shiftPitch = typeof input.shiftPitch === 'boolean' ? input.shiftPitch : base.shiftPitch;
+  const reverbLevel = REVERB_LEVELS.has(input.reverbLevel) ? input.reverbLevel : base.reverbLevel;
+  const warmthPreset = WARMTH_PRESETS.has(input.warmthPreset) ? input.warmthPreset : base.warmthPreset;
+  const spatial8d = typeof input.spatial8d === 'boolean' ? input.spatial8d : base.spatial8d;
+
+  return {
+    preset: presetKey,
+    speedRate,
+    shiftPitch,
+    reverbLevel,
+    warmthPreset,
+    spatial8d
+  };
+}
+
+export function getReverbTailSec(reverbLevel) {
+  switch (reverbLevel) {
+    case 'room': return 0.35;
+    case 'cathedral': return 0.75;
+    case 'deep': return 1.05;
+    default: return 0;
+  }
+}
+
+/**
+ * Calculates total rendered output clip duration after tempo alteration and reverb tail padding.
+ */
+export function estimateOutputDurationSec(sourceClipSec, rawFx) {
+  const clip = Math.max(0.5, Number(sourceClipSec) || 0.5);
+  const fx = normalizeAudioFxOptions(rawFx);
+  const stretched = clip / fx.speedRate;
+  return stretched + getReverbTailSec(fx.reverbLevel);
+}
+
+/**
+ * Builds an ordered FFmpeg -af filter array.
+ * Order: Sample Rate Lock -> Speed/Pitch -> Tonal EQ/Compression -> Reverb Pad & Echo -> 8D Pan -> Fades -> Loudnorm.
+ */
+export function buildFfmpegAudioFilters(rawFx, {
+  normalizeAudio = true,
+  smoothFades = true,
+  sourceClipSec = 30,
+  startSec = 0
+} = {}) {
+  const fx = normalizeAudioFxOptions(rawFx);
+  const filters = [];
+
+  // 1. Speed & Pitch alteration (force 48kHz base so asetrate ratio is source-rate independent)
+  if (Math.abs(fx.speedRate - 1.0) > 0.004) {
+    if (fx.shiftPitch) {
+      filters.push('aresample=48000', `asetrate=48000*${fx.speedRate.toFixed(4)}`, 'aresample=48000');
+    } else {
+      filters.push(`atempo=${fx.speedRate.toFixed(4)}`);
+    }
+  }
+
+  // 2. Warmth / Choir Clarity mastering chain
+  switch (fx.warmthPreset) {
+    case 'analog':
+      filters.push(
+        'lowshelf=f=130:g=2.5',
+        'equalizer=f=2200:t=q:w=1.3:g=1.4',
+        'lowpass=f=14500',
+        'acompressor=threshold=-17dB:ratio=2.2:attack=18:release=160'
+      );
+      break;
+    case 'choir':
+      filters.push(
+        'lowshelf=f=110:g=2.0',
+        'equalizer=f=2400:t=q:w=1.3:g=3.0',
+        'highshelf=f=9500:g=1.8',
+        'acompressor=threshold=-16dB:ratio=2.5:attack=15:release=140'
+      );
+      break;
+    case 'bass':
+      filters.push(
+        'lowshelf=f=95:g=5.2',
+        'equalizer=f=2000:t=q:w=1.4:g=1.5',
+        'acompressor=threshold=-15dB:ratio=2.6:attack=14:release=130'
+      );
+      break;
+    case 'bright':
+      filters.push(
+        'highshelf=f=7500:g=2.8',
+        'equalizer=f=2600:t=q:w=1.3:g=1.8',
+        'acompressor=threshold=-17dB:ratio=2.0:attack=16:release=140'
+      );
+      break;
+    default:
+      break;
+  }
+
+  // 3. Natural reverb tail padding + multi-tap reflections
+  const tailSec = getReverbTailSec(fx.reverbLevel);
+  if (tailSec > 0) {
+    filters.push(`apad=pad_dur=${tailSec.toFixed(2)}`);
+    if (fx.reverbLevel === 'room') {
+      filters.push('aecho=0.88:0.90:42|95:0.26|0.14');
+    } else if (fx.reverbLevel === 'cathedral') {
+      filters.push('aecho=0.82:0.86:55|135|280|490:0.42|0.34|0.24|0.14');
+    } else if (fx.reverbLevel === 'deep') {
+      filters.push('aecho=0.78:0.84:75|185|390|720:0.48|0.38|0.28|0.18');
+    }
+  }
+
+  // 4. Optional 8D binaural pan rotation
+  if (fx.spatial8d) {
+    filters.push('apulsator=mode=sine:amount=0.82:hz=0.095');
+  }
+
+  // 5. Smooth Fade In / Out aligned to altered output duration
+  const outDuration = estimateOutputDurationSec(sourceClipSec, fx);
+  if (smoothFades) {
+    const fadeInSec = startSec > 0.5
+      ? Math.min(1.5, outDuration * 0.15)
+      : Math.min(0.4, outDuration * 0.05);
+    const fadeOutSec = Math.min(2.2, outDuration * 0.2);
+    const fadeOutStart = Math.max(0, outDuration - fadeOutSec);
+    filters.push(
+      `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin`,
+      `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`
+    );
+  }
+
+  // 6. Broadcast loudness normalization (-14 LUFS) or protective ceiling limiter
+  if (normalizeAudio) {
+    filters.push('loudnorm=I=-14:TP=-1.5:LRA=11');
+  } else if (fx.reverbLevel !== 'none' || fx.warmthPreset !== 'flat' || fx.spatial8d) {
+    filters.push('alimiter=limit=0.94');
+  }
+
+  return filters;
+}
+
+/**
+ * Real-time browser Web Audio preview chain for Cloud Video Studio Live Preview.
+ * Auditions Speed/Pitch, Warmth/Choir EQ, algorithmic Cathedral Reverb, and 8D Panning.
+ */
+export class VideoAudioFxPreview {
+  constructor() {
+    this.audioEl = null;
+    this.audioCtx = null;
+    this.sourceNode = null;
+    this.lowShelf = null;
+    this.midPeak = null;
+    this.highShelf = null;
+    this.dryGain = null;
+    this.wetGain = null;
+    this.convolver = null;
+    this.panner = null;
+    this.lfoOsc = null;
+    this.lfoDepth = null;
+    this.compressor = null;
+    this.currentUrl = '';
+    this.graphReady = false;
+    this.corsBlocked = false;
+    this.currentFx = normalizeAudioFxOptions({});
+    this._impulseCache = new Map();
+  }
+
+  _ensureAudioElement() {
+    if (this.audioEl || typeof Audio === 'undefined') return;
+    const el = new Audio();
+    el.preload = 'auto';
+    el.crossOrigin = 'anonymous';
+    el.volume = 0.9;
+    el.addEventListener('error', () => {
+      if (el.crossOrigin && this.currentUrl && !this.corsBlocked) {
+        this.corsBlocked = true;
+        el.removeAttribute('crossOrigin');
+        el.src = this.currentUrl;
+        el.load();
+      }
+    });
+    this.audioEl = el;
+  }
+
+  _buildImpulseBuffer(ctx, durationSec, decay) {
+    const key = `${ctx.sampleRate}:${durationSec}:${decay}`;
+    if (this._impulseCache.has(key)) return this._impulseCache.get(key);
+    const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buf = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        const env = Math.pow(1 - i / length, decay);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+    }
+    this._impulseCache.set(key, buf);
+    return buf;
+  }
+
+  _ensureGraph() {
+    if (this.graphReady || this.corsBlocked || !this.audioEl || typeof window === 'undefined') return false;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return false;
+    try {
+      if (!this.audioCtx) this.audioCtx = new AudioCtx();
+      if (this.audioCtx.state === 'suspended') this.audioCtx.resume().catch(() => { });
+
+      const ctx = this.audioCtx;
+      this.sourceNode = ctx.createMediaElementSource(this.audioEl);
+      this.lowShelf = ctx.createBiquadFilter();
+      this.lowShelf.type = 'lowshelf';
+      this.lowShelf.frequency.value = 130;
+
+      this.midPeak = ctx.createBiquadFilter();
+      this.midPeak.type = 'peaking';
+      this.midPeak.frequency.value = 2300;
+      this.midPeak.Q.value = 1.25;
+
+      this.highShelf = ctx.createBiquadFilter();
+      this.highShelf.type = 'highshelf';
+      this.highShelf.frequency.value = 8500;
+
+      this.dryGain = ctx.createGain();
+      this.wetGain = ctx.createGain();
+      this.convolver = ctx.createConvolver();
+
+      this.panner = ctx.createStereoPanner();
+      this.lfoOsc = ctx.createOscillator();
+      this.lfoOsc.type = 'sine';
+      this.lfoOsc.frequency.value = 0.095;
+      this.lfoDepth = ctx.createGain();
+      this.lfoDepth.gain.value = 0;
+      this.lfoOsc.connect(this.lfoDepth);
+      this.lfoDepth.connect(this.panner.pan);
+      this.lfoOsc.start();
+
+      this.compressor = ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -16;
+      this.compressor.ratio.value = 2.4;
+
+      this.sourceNode.connect(this.lowShelf);
+      this.lowShelf.connect(this.midPeak);
+      this.midPeak.connect(this.highShelf);
+
+      this.highShelf.connect(this.dryGain);
+      this.highShelf.connect(this.convolver);
+      this.convolver.connect(this.wetGain);
+
+      this.dryGain.connect(this.panner);
+      this.wetGain.connect(this.panner);
+      this.panner.connect(this.compressor);
+      this.compressor.connect(ctx.destination);
+
+      this.graphReady = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  applyFx(rawFx) {
+    const fx = normalizeAudioFxOptions(rawFx);
+    this.currentFx = fx;
+    if (this.audioEl) {
+      this.audioEl.playbackRate = fx.speedRate;
+      const keepPitch = !fx.shiftPitch;
+      this.audioEl.preservesPitch = keepPitch;
+      if ('mozPreservesPitch' in this.audioEl) this.audioEl.mozPreservesPitch = keepPitch;
+      if ('webkitPreservesPitch' in this.audioEl) this.audioEl.webkitPreservesPitch = keepPitch;
+    }
+    if (!this.graphReady || !this.audioCtx) return;
+
+    const eqMap = {
+      flat: [0, 0, 0],
+      analog: [2.5, 1.4, -1.2],
+      choir: [2.0, 3.0, 1.8],
+      bass: [5.2, 1.5, 0],
+      bright: [0, 1.8, 2.8]
+    };
+    const [low, mid, high] = eqMap[fx.warmthPreset] || eqMap.flat;
+    this.lowShelf.gain.value = low;
+    this.midPeak.gain.value = mid;
+    this.highShelf.gain.value = high;
+
+    if (fx.reverbLevel === 'none') {
+      this.dryGain.gain.value = 1.0;
+      this.wetGain.gain.value = 0;
+    } else if (fx.reverbLevel === 'room') {
+      this.convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 0.9, 2.8);
+      this.dryGain.gain.value = 0.88;
+      this.wetGain.gain.value = 0.24;
+    } else if (fx.reverbLevel === 'cathedral') {
+      this.convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 1.8, 2.4);
+      this.dryGain.gain.value = 0.80;
+      this.wetGain.gain.value = 0.42;
+    } else {
+      this.convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 2.5, 2.1);
+      this.dryGain.gain.value = 0.74;
+      this.wetGain.gain.value = 0.52;
+    }
+
+    this.lfoDepth.gain.value = fx.spatial8d ? 0.82 : 0;
+    if (!fx.spatial8d) {
+      this.panner.pan.value = 0;
+    }
+  }
+
+  loadSource(url) {
+    const clean = String(url || '').trim();
+    if (!clean) return;
+    this._ensureAudioElement();
+    if (!this.audioEl) return;
+    if (this.currentUrl === clean) return;
+    this.currentUrl = clean;
+    this.corsBlocked = false;
+    this.audioEl.crossOrigin = 'anonymous';
+    this.audioEl.src = clean;
+    this.audioEl.load();
+  }
+
+  async playFromSourceTime(sourceSec, rawFx) {
+    this._ensureAudioElement();
+    if (!this.audioEl || !this.currentUrl) return;
+    this._ensureGraph();
+    this.applyFx(rawFx);
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      try { await this.audioCtx.resume(); } catch { }
+    }
+    try {
+      this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
+      await this.audioEl.play();
+    } catch { }
+  }
+
+  seekToSourceTime(sourceSec) {
+    if (!this.audioEl || !this.currentUrl) return;
+    try {
+      this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
+    } catch { }
+  }
+
+  pause() {
+    if (this.audioEl) {
+      try { this.audioEl.pause(); } catch { }
+    }
+  }
+}

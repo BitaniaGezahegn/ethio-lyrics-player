@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v74';
+const CACHE_NAME = 'ethio-lyrics-cache-v75';
 
 const STATIC_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const STATIC_ASSETS = [
   './js/app.js',
   './js/router.js',
   './js/video-canvas-renderer.js',
+  './js/utils/video-audio-fx.js',
   './js/components/app-dialog.js',
   './js/components/custom-dropdown.js',
   './js/components/track-menu.js',

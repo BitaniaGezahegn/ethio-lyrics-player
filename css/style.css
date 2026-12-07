@@ -10588,6 +10588,12 @@ elm-logo {
   color: #dbeafe;
 }
 
+.video-studio-audition-active {
+  background: rgba(229, 185, 90, 0.22) !important;
+  border-color: var(--color-gold, #e5b95a) !important;
+  color: #fce7b2 !important;
+}
+
 .render-section-heading {
   font-size: 0.74rem;
   font-weight: 700;

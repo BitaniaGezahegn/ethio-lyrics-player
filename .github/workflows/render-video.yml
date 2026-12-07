@@ -92,7 +92,7 @@ jobs:
           path: |
             ~/.local/ffmpeg
             ~/.local/share/fonts
-          key: ${{ runner.os }}-ffmpeg-fonts-v2
+          key: ${{ runner.os }}-ffmpeg-fonts-v3
 
       - name: Download Static FFmpeg & Fonts (Cache Miss)
         if: steps.tools-cache.outputs.cache-hit != 'true'
@@ -104,6 +104,10 @@ jobs:
           rm -f /tmp/ffmpeg.tar.xz
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-400-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-Regular.ttf
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-700-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-Bold.ttf
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-800-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-ExtraBold.ttf || true
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-ethiopic@latest/ethiopic-900-normal.ttf" -o ~/.local/share/fonts/NotoSansEthiopic-Black.ttf || true
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-serif-ethiopic@latest/ethiopic-700-normal.ttf" -o ~/.local/share/fonts/NotoSerifEthiopic-Bold.ttf || true
+          curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/noto-serif-ethiopic@latest/ethiopic-900-normal.ttf" -o ~/.local/share/fonts/NotoSerifEthiopic-Black.ttf || true
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/abyssinicasil/AbyssinicaSIL-Regular.ttf" -o ~/.local/share/fonts/AbyssinicaSIL-Regular.ttf
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-400-normal.ttf" -o ~/.local/share/fonts/Inter-Regular.ttf
           curl -fsSL "https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-700-normal.ttf" -o ~/.local/share/fonts/Inter-Bold.ttf

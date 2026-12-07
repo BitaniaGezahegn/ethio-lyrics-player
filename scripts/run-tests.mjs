@@ -669,12 +669,10 @@ async function run() {
   assert.ok(renderScriptSrc.includes('@napi-rs/canvas') && renderScriptSrc.includes('rawvideo'), 'render-video.mjs must use native @napi-rs/canvas rawvideo pipe');
   assert.ok(renderScriptSrc.includes('normalizeVideoTheme') && renderScriptSrc.includes('isFullBleedVideoTheme'), 'render-video.mjs must use shared multi-screen theme helpers');
   assert.ok(renderScriptSrc.includes('overlay=0:0:shortest=1'), 'render-video.mjs must composite custom background videos cleanly via FFmpeg overlay');
-  assert.ok(renderScriptSrc.includes('afade=t=in') && renderScriptSrc.includes('afade=t=out'), 'render-video.mjs must apply smooth audio fade-in/out');
-  assert.ok(renderScriptSrc.includes('loudnorm=I=-14'), 'render-video.mjs must support -14 LUFS loudness normalization');
-  assert.ok(renderScriptSrc.includes('extractAudioEnergyCurve'), 'render-video.mjs must extract audio energy envelope for reactive video effects');
+  assert.ok(renderScriptSrc.includes('prepareProcessedAudio') && renderScriptSrc.includes('buildFfmpegAudioFilters'), 'render-video.mjs must pre-process altered audio via shared FFmpeg FX builder');
   const videoCanvasSrc = fs.readFileSync(path.join(ROOT, 'js/video-canvas-renderer.js'), 'utf8');
   assert.ok(videoCanvasSrc.includes('createGrainTileSprite') && videoCanvasSrc.includes('drawSongProgressBar') && videoCanvasSrc.includes('drawStudioBeacon'), 'video-canvas-renderer.js must support Tier 1 grain, progress bar, and 1999 broadcast beacon');
-  assert.ok(videoCanvasSrc.includes('drawAudioReactiveDiscHalo') && videoCanvasSrc.includes('drawSleeveSheen') && videoCanvasSrc.includes('drawBannerPill'), 'video-canvas-renderer.js must support Tier 2/3 audio-reactive halo, sleeve sheen, and banner/CTA pills');
+  assert.ok(videoCanvasSrc.includes('drawAudioReactiveDiscHalo') && videoCanvasSrc.includes('drawSleeveSheen') && videoCanvasSrc.includes('drawBilingualIntroBanner') && videoCanvasSrc.includes('drawBilingualOutroCard'), 'video-canvas-renderer.js must support Tier 2/3 audio-reactive halo, sleeve sheen, and bilingual intro/outro cards');
   assert.ok(
     htmlIds.has('btnPresetTikTokShort') &&
     htmlIds.has('btnPresetYouTubeFull') &&
@@ -769,7 +767,57 @@ async function run() {
   console.log('   OK');
 
   console.log('18. Testing Video Studio clip lyric filtering, preview module & collapsible jobs UI...');
-  const { filterLyricsForRange, VIDEO_THEMES, normalizeVideoTheme, splitTwoToneLyricLines } = await import('../js/video-canvas-renderer.js');
+  const {
+    filterLyricsForRange,
+    VIDEO_THEMES,
+    VIDEO_FONT_STYLES,
+    normalizeVideoTheme,
+    resolveEthiopicFontSpec,
+    splitTwoToneLyricLines
+  } = await import('../js/video-canvas-renderer.js');
+  const {
+    AUDIO_FX_PRESETS,
+    normalizeAudioFxOptions,
+    estimateOutputDurationSec,
+    buildFfmpegAudioFilters
+  } = await import('../js/utils/video-audio-fx.js');
+
+  assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
+  assert.equal(VIDEO_FONT_STYLES.length, 4, 'Video renderer must expose 4 Amharic font styles');
+  assert.ok(resolveEthiopicFontSpec('poster-black').family.includes('Noto Sans Ethiopic'));
+  assert.ok(resolveEthiopicFontSpec('sacred-serif').family.includes('Noto Serif Ethiopic'));
+  assert.equal(Object.keys(AUDIO_FX_PRESETS).length, 6, 'Should expose 6 viral audio FX presets');
+
+  const slowedFx = normalizeAudioFxOptions({ preset: 'slowed-reverb' });
+  assert.equal(slowedFx.speedRate, 0.88);
+  assert.equal(slowedFx.shiftPitch, true);
+  assert.equal(slowedFx.reverbLevel, 'cathedral');
+  const stretchedDur = estimateOutputDurationSec(30, slowedFx);
+  assert.ok(stretchedDur > 34 && stretchedDur < 36, `Slowed 30s clip should stretch to ~34.8s, got ${stretchedDur}`);
+
+  const slowedFilters = buildFfmpegAudioFilters(slowedFx, { normalizeAudio: true, smoothFades: true, sourceClipSec: 30, startSec: 10 });
+  assert.ok(slowedFilters.some((f) => f.includes('asetrate=48000*0.88')), 'Slowed pitch-shift must use rate-normalized asetrate');
+  assert.ok(slowedFilters.some((f) => f.includes('aecho=')), 'Cathedral reverb must emit multi-tap aecho filter');
+  assert.ok(slowedFilters.some((f) => f.includes('loudnorm=I=-14')), 'Must apply -14 LUFS loudness normalization');
+
+  const spatialFilters = buildFfmpegAudioFilters({ preset: '8d-ethereal' }, { normalizeAudio: true, smoothFades: true, sourceClipSec: 20, startSec: 0 });
+  assert.ok(spatialFilters.some((f) => f.includes('apulsator=')), '8D spatial must include apulsator panning filter');
+
+  const naturalSlowFilters = buildFfmpegAudioFilters({ preset: 'slowed-reverb', shiftPitch: false }, { sourceClipSec: 20 });
+  assert.ok(naturalSlowFilters.some((f) => f.startsWith('atempo=0.88')), 'Keeping natural pitch must use atempo instead of asetrate');
+
+  assert.ok(
+    htmlIds.has('videoStudioAudioFxChips') &&
+    htmlIds.has('videoStudioAudioSpeed') &&
+    htmlIds.has('videoStudioAudioPitchShift') &&
+    htmlIds.has('videoStudioAudioReverb') &&
+    htmlIds.has('videoStudioAudioWarmth') &&
+    htmlIds.has('videoStudioAudio8d') &&
+    htmlIds.has('videoStudioFontStyle') &&
+    htmlIds.has('btnVideoStudioAuditionAudio'),
+    'index.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, and Sound Audition toggle'
+  );
+  assert.ok(swSrc.includes('./js/utils/video-audio-fx.js'), 'sw.js must precache ./js/utils/video-audio-fx.js');
   assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
   assert.equal(normalizeVideoTheme('theme-sacred-player'), 'theme-sacred-player');
   assert.equal(normalizeVideoTheme('theme-minimal-devotion'), 'theme-minimal-devotion');

@@ -6,8 +6,40 @@
 
 import { LyricsParser } from './lyrics-parser.js';
 
-export const FONT_ETHIOPIC = '"Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif';
+export const FONT_ETHIOPIC = '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif';
 export const FONT_UI = '"Inter", "Noto Sans Ethiopic", sans-serif';
+
+export const VIDEO_FONT_STYLES = ['poster-black', 'sacred-serif', 'manuscript', 'modern'];
+
+export function resolveEthiopicFontSpec(fontStyle = 'poster-black') {
+  switch (fontStyle) {
+    case 'sacred-serif':
+      return {
+        id: 'sacred-serif',
+        family: '"Noto Serif Ethiopic Black", "Noto Serif Ethiopic", "Abyssinica SIL", serif',
+        weight: '800'
+      };
+    case 'manuscript':
+      return {
+        id: 'manuscript',
+        family: '"Abyssinica SIL", "Noto Serif Ethiopic", "Noto Sans Ethiopic", serif',
+        weight: '700'
+      };
+    case 'modern':
+      return {
+        id: 'modern',
+        family: '"Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif',
+        weight: '700'
+      };
+    case 'poster-black':
+    default:
+      return {
+        id: 'poster-black',
+        family: '"Noto Sans Ethiopic Black", "Noto Sans Ethiopic", "Abyssinica SIL", "Inter", sans-serif',
+        weight: '900'
+      };
+  }
+}
 
 export const VIDEO_THEMES = [
   'theme-apple-kinetic',
@@ -396,58 +428,53 @@ function createSleeveSprite(createCanvas, size, radius, coverImg, palette) {
 }
 
 function createWatermarkSprite(createCanvas, elmIconImg) {
-  const w = 360;
-  const h = 58;
+  const w = 340;
+  const h = 38;
   const c = createCanvas(w, h);
   const ctx = c.getContext('2d');
-
-  const pillW = 336;
-  const pillH = 44;
-  const px = (w - pillW) / 2;
-  const py = (h - pillH) / 2;
+  const midY = h / 2;
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 4;
-  drawRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
-  ctx.fillStyle = 'rgba(14, 8, 12, 0.76)';
-  ctx.fill();
-  ctx.restore();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 2;
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
-  ctx.lineWidth = 1.5;
-  drawRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
-  ctx.stroke();
-
-  let cursorX = px + 18;
-  const midY = py + pillH / 2;
+  // Center an engraved, non-boxy translucent brand signature inside safe area
+  ctx.font = `700 15px ${FONT_UI}`;
+  const elmW = ctx.measureText('ELM').width;
+  ctx.font = `600 14px ${FONT_UI}`;
+  const handleW = ctx.measureText('@EthioLyricsMedia').width;
+  const totalW = 24 + elmW + 18 + handleW;
+  let cursorX = (w - totalW) / 2;
 
   if (elmIconImg && (elmIconImg.width > 0 || elmIconImg.naturalWidth > 0)) {
-    ctx.drawImage(elmIconImg, cursorX, midY - 10, 20, 20);
+    ctx.globalAlpha = 0.88;
+    ctx.drawImage(elmIconImg, cursorX, midY - 8, 16, 16);
+    ctx.globalAlpha = 1;
   } else {
-    ctx.fillStyle = '#e5b95a';
+    ctx.fillStyle = 'rgba(255, 210, 63, 0.85)';
     ctx.beginPath();
-    ctx.arc(cursorX + 10, midY, 5, 0, Math.PI * 2);
+    ctx.arc(cursorX + 8, midY, 4, 0, Math.PI * 2);
     ctx.fill();
   }
-  cursorX += 29;
+  cursorX += 24;
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.font = `800 17px ${FONT_UI}`;
-  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 15px ${FONT_UI}`;
+  ctx.fillStyle = 'rgba(255, 224, 130, 0.88)';
   ctx.fillText('ELM', cursorX, midY + 0.5);
-  cursorX += ctx.measureText('ELM').width + 10;
+  cursorX += elmW + 7;
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.font = `600 15px ${FONT_UI}`;
+  ctx.font = `600 13px ${FONT_UI}`;
   ctx.fillText('•', cursorX, midY + 0.5);
-  cursorX += ctx.measureText('•').width + 10;
+  cursorX += 11;
 
-  ctx.fillStyle = '#93c5fd';
-  ctx.font = `600 16px ${FONT_UI}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.font = `600 14px ${FONT_UI}`;
   ctx.fillText('@EthioLyricsMedia', cursorX, midY + 0.5);
+  ctx.restore();
 
   return c;
 }
@@ -640,7 +667,9 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     showTimestamps,
     bulletEnabled,
     outroAlpha,
-    accentPalette
+    accentPalette,
+    fontSpec,
+    effectiveStartSec
   } = options;
 
   if (!parsedLyrics.length) return { bottomY: cy, rendered: false };
@@ -649,12 +678,14 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
   if (!item) return { bottomY: cy, rendered: false };
 
   const a = activeIdx >= 0 ? Math.max(0.35, activeness[idx] || 1) : 0.72;
-  const fontPx = Math.round((isVertical ? 52 : 58) * Math.max(0.82, fontScale * 0.92));
+  const fontPx = Math.round((isVertical ? 54 : 60) * Math.max(0.82, fontScale * 0.92));
   const lineH = Math.round(fontPx * 1.24);
-  const displayText = showTimestamps ? `[${formatTs(item.time)}] ${item.text}` : item.text;
+  const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
+  const ethWeight = (fontSpec && fontSpec.weight) || '900';
+  const displayText = showTimestamps ? `[${formatTs(Math.max(0, item.time - (effectiveStartSec || 0)))}] ${item.text}` : item.text;
 
   ctx.save();
-  ctx.font = `800 ${fontPx}px ${FONT_ETHIOPIC}`;
+  ctx.font = `${ethWeight} ${fontPx}px ${ethFont}`;
   const lines = twoToneLyrics
     ? splitTwoToneLyricLines(ctx, displayText, maxWidth)
     : wrapTextLines(ctx, displayText, maxWidth).slice(0, 3);
@@ -666,7 +697,7 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
 
   ctx.translate(cx, cy + slideY);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = Math.max(0.15, Math.min(1, (0.35 + 0.65 * a) * (1 - outroAlpha * 0.45)));
+  ctx.globalAlpha = Math.max(0.08, Math.min(1, (0.35 + 0.65 * a) * (1 - outroAlpha * 0.72)));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -762,28 +793,31 @@ function drawPlayerTransportIcon(ctx, type, x, y, r) {
 
 function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
   const {
-    timeSec,
-    startSec,
-    effectiveEndSec,
-    totalDuration,
+    elapsedOutputSec,
+    totalOutputSec,
     songTitle,
     artistMain,
     artistSub,
     elmIconImg,
-    showWatermark
+    showWatermark,
+    fontSpec,
+    outroAlpha = 0
   } = opts;
 
-  const clipSpan = Math.max(0.5, effectiveEndSec - startSec);
-  const progress = Math.max(0, Math.min(1, (timeSec - startSec) / clipSpan));
+  const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
+  const ethWeight = (fontSpec && fontSpec.weight) || '900';
+  const totalSec = Math.max(0.5, Number(totalOutputSec) || 1);
+  const curSec = Math.max(0, Math.min(totalSec, Number(elapsedOutputSec) || 0));
+  const progress = Math.max(0, Math.min(1, curSec / totalSec));
 
   if (isVertical) {
     const cardW = 660;
     const barW = 540;
-    const cardX = (W - cardW) / 2;
     const barX = (W - barW) / 2;
-    const barY = H * 0.618;
+    const barY = H * 0.578; // 1110px: cleanly inside TikTok safe zone
 
     ctx.save();
+    ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.72);
     // Thin glassy white scrubber bar
     drawRoundedRect(ctx, barX, barY, barW, 5, 2.5);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
@@ -802,17 +836,17 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Elapsed & total times
+    // Elapsed & total video duration (00:00 -> clip length)
     ctx.font = `600 18px ${FONT_UI}`;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText(formatTs(timeSec), barX, barY + 14);
+    ctx.fillText(formatTs(curSec), barX, barY + 14);
     ctx.textAlign = 'right';
-    ctx.fillText(formatTs(effectiveEndSec || totalDuration), barX + barW, barY + 14);
+    ctx.fillText(formatTs(totalSec), barX + barW, barY + 14);
 
     // Transport icons row
-    const ctrlY = barY + 62;
+    const ctrlY = barY + 58;
     drawPlayerTransportIcon(ctx, 'heart', W / 2 - 224, ctrlY, 13);
     drawPlayerTransportIcon(ctx, 'prev', W / 2 - 114, ctrlY, 13);
     drawPlayerTransportIcon(ctx, 'next', W / 2 + 114, ctrlY, 13);
@@ -830,9 +864,9 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
     ctx.fillRect(W / 2 - 7, ctrlY - 10, 4.8, 20);
     ctx.fillRect(W / 2 + 2.5, ctrlY - 10, 4.8, 20);
 
-    // Circular ELM brand avatar below transport
-    const avatarY = ctrlY + 74;
-    const avatarR = 32;
+    // Circular ELM brand avatar below transport (built cleanly into core composition)
+    const avatarY = ctrlY + 68;
+    const avatarR = 30;
     ctx.save();
     ctx.fillStyle = '#0d0907';
     ctx.beginPath();
@@ -841,11 +875,11 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
     ctx.strokeStyle = 'rgba(255, 210, 63, 0.72)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    if (getMediaDimensions(elmIconImg, 34, 34)) {
-      ctx.drawImage(elmIconImg, W / 2 - 17, avatarY - 17, 34, 34);
+    if (getMediaDimensions(elmIconImg, 32, 32)) {
+      ctx.drawImage(elmIconImg, W / 2 - 16, avatarY - 16, 32, 32);
     } else {
       ctx.fillStyle = '#ffd23f';
-      ctx.font = `800 16px ${FONT_UI}`;
+      ctx.font = `800 15px ${FONT_UI}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('ELM', W / 2, avatarY);
@@ -853,25 +887,25 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
     ctx.restore();
 
     // Gold song title + Zemari subtitle
-    const titleY = avatarY + 56;
+    const titleY = avatarY + 50;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
     ctx.shadowBlur = 14;
     ctx.fillStyle = '#ffd23f';
-    ctx.font = `800 36px ${FONT_ETHIOPIC}`;
+    ctx.font = `${ethWeight} 36px ${ethFont}`;
     ctx.fillText(songTitle, W / 2, titleY, cardW);
 
     const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-    ctx.font = `600 20px ${FONT_ETHIOPIC}`;
-    ctx.fillText(creditText, W / 2, titleY + 48, cardW);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.font = `600 20px ${ethFont}`;
+    ctx.fillText(creditText, W / 2, titleY + 46, cardW);
 
     if (showWatermark) {
       ctx.shadowBlur = 8;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.font = `600 16px ${FONT_UI}`;
-      ctx.fillText('ELM  •  @EthioLyricsMedia', W / 2, titleY + 86, cardW);
+      ctx.font = `600 15px ${FONT_UI}`;
+      ctx.fillText('ELM  •  @EthioLyricsMedia', W / 2, titleY + 80, cardW);
     }
     ctx.restore();
     return;
@@ -883,6 +917,7 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
   const dockX = (W - dockW) / 2;
   const dockY = H - dockH - 54;
   ctx.save();
+  ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.72);
   drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 24);
   ctx.fillStyle = 'rgba(12, 8, 6, 0.64)';
   ctx.fill();
@@ -907,10 +942,10 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#ffd23f';
-  ctx.font = `800 30px ${FONT_ETHIOPIC}`;
+  ctx.font = `${ethWeight} 30px ${ethFont}`;
   ctx.fillText(songTitle, dockX + 108, dockY + 34, 420);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.font = `600 19px ${FONT_ETHIOPIC}`;
+  ctx.font = `600 19px ${ethFont}`;
   ctx.fillText(artistMain, dockX + 108, dockY + 76, 420);
   if (showWatermark) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
@@ -935,9 +970,9 @@ function drawSacredPlayerWidget(ctx, W, H, isVertical, opts) {
   ctx.font = `600 16px ${FONT_UI}`;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.76)';
   ctx.textAlign = 'left';
-  ctx.fillText(formatTs(timeSec), barX, barY + 12);
+  ctx.fillText(formatTs(curSec), barX, barY + 12);
   ctx.textAlign = 'right';
-  ctx.fillText(formatTs(effectiveEndSec || totalDuration), barX + barW, barY + 12);
+  ctx.fillText(formatTs(totalSec), barX + barW, barY + 12);
 
   const ctrlY = dockY + 104;
   const ctrlCx = barX + barW / 2;
@@ -1219,9 +1254,10 @@ function drawStudioBeacon(ctx, x, y, timeSec) {
   ctx.restore();
 }
 
-function drawSongProgressBar(ctx, x, y, width, timeSec, startSec, endSec, totalDuration, isClassic, palette) {
-  const clipSpan = Math.max(0.5, endSec - startSec);
-  const progress = Math.max(0, Math.min(1, (timeSec - startSec) / clipSpan));
+function drawSongProgressBar(ctx, x, y, width, elapsedOutputSec, totalOutputSec, isClassic, palette) {
+  const totalSec = Math.max(0.5, Number(totalOutputSec) || 1);
+  const curSec = Math.max(0, Math.min(totalSec, Number(elapsedOutputSec) || 0));
+  const progress = Math.max(0, Math.min(1, curSec / totalSec));
   const barH = 6;
 
   ctx.save();
@@ -1252,17 +1288,16 @@ function drawSongProgressBar(ctx, x, y, width, timeSec, startSec, endSec, totalD
   ctx.arc(dotX, dotY, 5.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Timestamps
+  // Timestamps (always 00:00 -> exported video duration)
   ctx.shadowBlur = 0;
   ctx.font = `600 17px ${FONT_UI}`;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(formatTs(timeSec), x, y + 14);
+  ctx.fillText(formatTs(curSec), x, y + 14);
 
-  const displayEnd = endSec > 0 ? endSec : totalDuration;
   ctx.textAlign = 'right';
-  ctx.fillText(formatTs(displayEnd), x + width, y + 14);
+  ctx.fillText(formatTs(totalSec), x + width, y + 14);
   ctx.restore();
 }
 
@@ -1331,32 +1366,97 @@ function drawSleeveSheen(ctx, x, y, size, radius, timeSec) {
   ctx.restore();
 }
 
-function drawBannerPill(ctx, cx, y, text, alpha = 1, accentGold = true) {
+function drawBilingualIntroBanner(ctx, cx, y, text, alpha = 1, fontSpec = null) {
   if (!text || alpha <= 0.01) return;
+  const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.font = `600 20px ${FONT_ETHIOPIC}`;
-  const textW = ctx.measureText(text).width;
-  const pillW = Math.min(920, textW + 52);
-  const pillH = 42;
+  ctx.font = `700 22px ${ethFont}`;
+  const textW = Math.min(720, ctx.measureText(text).width);
+  const pillW = Math.min(820, textW + 76);
+  const pillH = 44;
   const x = cx - pillW / 2;
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = 14;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 16;
   ctx.shadowOffsetY = 4;
-  drawRoundedRect(ctx, x, y, pillW, pillH, pillH / 2);
-  ctx.fillStyle = 'rgba(14, 10, 16, 0.78)';
+  drawRoundedRect(ctx, x, y, pillW, pillH, 14);
+  ctx.fillStyle = 'rgba(12, 9, 14, 0.66)';
   ctx.fill();
 
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = accentGold ? 'rgba(229, 185, 90, 0.45)' : 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(255, 210, 63, 0.42)';
+  ctx.lineWidth = 1.25;
   ctx.stroke();
 
-  ctx.fillStyle = accentGold ? '#fce7b2' : '#ffffff';
+  // Tiny gold corner diamond flourishes
+  ctx.fillStyle = 'rgba(255, 210, 63, 0.85)';
+  ctx.font = `700 14px ${FONT_UI}`;
   ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('✦', x + 16, y + pillH / 2 + 0.5);
+  ctx.textAlign = 'right';
+  ctx.fillText('✦', x + pillW - 16, y + pillH / 2 + 0.5);
+
+  ctx.font = `700 21px ${ethFont}`;
+  ctx.fillStyle = '#fef3c7';
   ctx.textAlign = 'center';
-  ctx.fillText(text, cx, y + pillH / 2 + 1, pillW - 28);
+  ctx.fillText(text, cx, y + pillH / 2 + 1, pillW - 72);
+  ctx.restore();
+}
+
+function drawBilingualOutroCard(ctx, cx, y, maxW, alpha = 1, fontSpec = null, elmIconImg = null) {
+  if (alpha <= 0.01) return;
+  const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
+  const cardW = Math.min(760, maxW);
+  const cardH = 168;
+  const x = cx - cardW / 2;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+
+  drawRoundedRect(ctx, x, y, cardW, cardH, 20);
+  ctx.fillStyle = 'rgba(10, 8, 12, 0.82)';
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255, 210, 63, 0.46)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Subtle inner gold accent line across top center
+  const barW = Math.min(180, cardW * 0.28);
+  const grad = ctx.createLinearGradient(cx - barW / 2, y, cx + barW / 2, y);
+  grad.addColorStop(0, 'rgba(255, 210, 63, 0)');
+  grad.addColorStop(0.5, 'rgba(255, 210, 63, 0.85)');
+  grad.addColorStop(1, 'rgba(255, 210, 63, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx - barW / 2, y + 18, barW, 2);
+
+  // Small emblem + Bilingual Amharic & English invitation
+  if (getMediaDimensions(elmIconImg, 22, 22)) {
+    ctx.drawImage(elmIconImg, cx - 11, y + 8, 22, 22);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 10;
+
+  ctx.font = `800 26px ${ethFont}`;
+  ctx.fillStyle = '#ffd23f';
+  ctx.fillText('ሙሉውን መዝሙር በዩቲዩብ እና በELM ያድምጡ', cx, y + 40, cardW - 44);
+
+  ctx.font = `600 18px ${FONT_UI}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillText('Full Mezmur on YouTube & Ethio Lyrics Media', cx, y + 86, cardW - 44);
+
+  ctx.font = `700 16px ${FONT_UI}`;
+  ctx.fillStyle = '#93c5fd';
+  ctx.fillText('@EthioLyricsMedia', cx, y + 122, cardW - 44);
   ctx.restore();
 }
 
@@ -1372,6 +1472,7 @@ export function createVideoScene({
   theme = 'theme-apple-kinetic',
   startSec = 0,
   endSec = 0,
+  outputDurationSec = null,
   onlyClipLyrics = true,
   transparentBg = false,
   renderOptions = null
@@ -1384,6 +1485,7 @@ export function createVideoScene({
   const H = isVertical ? 1920 : 1080;
 
   const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+  const fontSpec = resolveEthiopicFontSpec(opts.fontStyle);
   const filmGrainEnabled = opts.filmGrain !== false;
   const highContrastEnabled = opts.highContrastLyrics !== false;
   const particlesEnabled = opts.particlesEnabled !== false;
@@ -1423,19 +1525,22 @@ export function createVideoScene({
   const songTitle = track.title || 'Untitled Mezmur';
   const albumTag = `${track.album || 'Single'}  |  ${track.year || '2024'}`;
   const effectiveEndSec = endSec > startSec ? endSec : (Number(track.duration) || 180);
+  const sourceClipSpan = Math.max(0.5, effectiveEndSec - startSec);
+  const timelineTotalSec = Math.max(0.5, Number(outputDurationSec) || sourceClipSpan);
 
-  const extraHookY = hookText ? 46 : 0;
+  const extraHookY = hookText ? 58 : 0;
   const extraSubY = artistSub ? 28 : 0;
-  const headerStartY = 380 + extraHookY;
-  const progressBarY = 484 + extraHookY + extraSubY;
-  const verticalLyricsTop = showProgressBar ? (progressBarY + 56) : (508 + extraHookY + extraSubY);
+  const artCenterBaseY = hookText ? 352 : 294;
+  const headerStartY = 432 + extraHookY;
+  const progressBarY = 536 + extraHookY + extraSubY;
+  const verticalLyricsTop = showProgressBar ? (progressBarY + 56) : (headerStartY + 120 + extraSubY);
 
   const lyricsBox = isVertical
     ? {
-        x: 44,
+        x: 64,
         y: verticalLyricsTop,
-        w: W - 140,
-        h: H - verticalLyricsTop - 264
+        w: W - 160,
+        h: Math.max(360, 1442 - verticalLyricsTop)
       }
     : { x: 88, y: 235, w: 1030, h: H - 235 - 110 };
 
@@ -1457,14 +1562,14 @@ export function createVideoScene({
   const blockGap = Math.round((isVertical ? 32 : 34) * fontScale);
 
   const measureCtx = createCanvas(10, 10).getContext('2d');
-  measureCtx.font = `700 ${Math.round(baseFontPx * activeScale)}px ${FONT_ETHIOPIC}`;
-  const maxTextWidth = isVertical ? (lyricsBox.w - 84) : (lyricsBox.w - 110);
+  measureCtx.font = `${fontSpec.weight} ${Math.round(baseFontPx * activeScale)}px ${fontSpec.family}`;
+  const maxTextWidth = isVertical ? (lyricsBox.w - 72) : (lyricsBox.w - 110);
 
   const lyricBlocks = [];
   let cursorY = 0;
   for (let i = 0; i < parsedLyrics.length; i++) {
     const item = parsedLyrics[i];
-    const displayText = showTimestamps ? `[${formatTs(item.time)}] ${item.text}` : item.text;
+    const displayText = showTimestamps ? `[${formatTs(Math.max(0, item.time - startSec))}] ${item.text}` : item.text;
     const wrapped = wrapTextLines(measureCtx, displayText, maxTextWidth);
     const blockH = wrapped.length * lineHeight;
     lyricBlocks.push({
@@ -1504,25 +1609,30 @@ export function createVideoScene({
 
   snapToTime(startSec);
 
-  function renderFrame(timeSec, deltaMs = 16.67, snap = false, energyInput = null) {
+  function renderFrame(timeSec, deltaMs = 16.67, snap = false, energyInput = null, outTimeSec = null) {
     if (snap) snapToTime(timeSec);
 
-    const clipElapsed = Math.max(0, timeSec - startSec);
+    const clipElapsedSource = Math.max(0, timeSec - startSec);
     const clipSpan = Math.max(0.5, effectiveEndSec - startSec);
-    const clipRemaining = Math.max(0, effectiveEndSec - timeSec);
+    const speedRatio = clipSpan / timelineTotalSec;
+    const timelineElapsedSec = (typeof outTimeSec === 'number' && isFinite(outTimeSec))
+      ? Math.max(0, Math.min(timelineTotalSec, outTimeSec))
+      : Math.max(0, Math.min(timelineTotalSec, clipElapsedSource / Math.max(0.25, speedRatio)));
+    const timelineRemaining = Math.max(0, timelineTotalSec - timelineElapsedSec);
+    const animSec = (typeof outTimeSec === 'number' && isFinite(outTimeSec)) ? outTimeSec : timeSec;
 
-    // Smooth intro fade/settle (0..1.1s) and optional outro CTA fade-in (last 2.8s)
-    const introProgress = Math.min(1, clipElapsed / 1.0);
+    // Smooth intro fade/settle (0..1.0s) and bilingual outro sanctuary card (last 3.0s)
+    const introProgress = Math.min(1, timelineElapsedSec / 1.0);
     const introAlpha = 0.25 + 0.75 * (1 - Math.pow(1 - introProgress, 3));
     const introShiftY = (1 - introProgress) * 14;
-    const outroAlpha = (endCardEnabled && clipSpan >= 6 && clipRemaining < 2.8)
-      ? Math.max(0, Math.min(1, (2.8 - clipRemaining) / 1.1))
+    const outroAlpha = (endCardEnabled && timelineTotalSec >= 6 && timelineRemaining < 3.0)
+      ? Math.max(0, Math.min(1, (3.0 - timelineRemaining) / 1.1))
       : 0;
 
     // Audio-reactive energy (real PCM energy in cloud render, or subtle synthetic musical swell in preview)
     const rawEnergy = typeof energyInput === 'number' && isFinite(energyInput)
       ? Math.max(0, Math.min(1, energyInput))
-      : (0.28 + 0.22 * Math.sin(timeSec * 2.6) + 0.12 * Math.sin(timeSec * 5.1));
+      : (0.28 + 0.22 * Math.sin(animSec * 2.6) + 0.12 * Math.sin(animSec * 5.1));
     const energy = audioReactive ? rawEnergy : 0;
 
     if (isFullBleed) {
@@ -1534,7 +1644,7 @@ export function createVideoScene({
         bgMedia || coverImg,
         bgPreset,
         resolvedPalette,
-        timeSec,
+        animSec,
         energy,
         kenBurns,
         scrimLevel,
@@ -1555,19 +1665,11 @@ export function createVideoScene({
       ctx.save();
       ctx.globalAlpha = introAlpha;
 
-      if (watermarkSprite) {
-        if (isVertical) {
-          ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, hookText ? 58 : 74);
-        } else {
-          ctx.drawImage(watermarkSprite, 52, 40);
-        }
-      }
-
       if (hookText) {
-        const hookAlpha = clipSpan > 16 && clipElapsed > 6.5
-          ? Math.max(0, 1 - (clipElapsed - 6.5) / 1.0)
+        const hookAlpha = timelineTotalSec > 14 && timelineElapsedSec > 5.5
+          ? Math.max(0, 1 - (timelineElapsedSec - 5.5) / 1.0)
           : 1;
-        drawBannerPill(ctx, W / 2, isVertical ? 122 : 44, hookText, hookAlpha, true);
+        drawBilingualIntroBanner(ctx, W / 2, isVertical ? 182 : 44, hookText, hookAlpha, fontSpec);
       }
 
       let lyricCy;
@@ -1576,18 +1678,18 @@ export function createVideoScene({
       } else if (textPosition === 'middle') {
         lyricCy = isVertical ? H * 0.42 : H * 0.44;
       } else if (textPosition === 'lower') {
-        lyricCy = isVertical ? H * 0.61 : H * 0.59;
+        lyricCy = isVertical ? H * 0.56 : H * 0.57;
       } else if (resolvedTheme === 'theme-sacred-player') {
-        lyricCy = isVertical ? H * 0.515 : H * 0.43;
+        lyricCy = isVertical ? H * 0.48 : H * 0.43;
       } else if (resolvedTheme === 'theme-live-stage') {
-        lyricCy = isVertical ? H * 0.615 : H * 0.58;
+        lyricCy = isVertical ? H * 0.555 : H * 0.56;
       } else {
         // theme-minimal-devotion
-        lyricCy = isVertical ? H * 0.40 : H * 0.44;
+        lyricCy = isVertical ? H * 0.39 : H * 0.44;
       }
       lyricCy += introShiftY;
 
-      const lyricMaxW = isVertical ? W - 180 : W - 280;
+      const lyricMaxW = isVertical ? W - 210 : W - 280;
       const lyricRes = drawSpotlightTwoToneLyrics(ctx, {
         cx: W / 2,
         cy: lyricCy,
@@ -1605,24 +1707,27 @@ export function createVideoScene({
         showTimestamps,
         bulletEnabled,
         outroAlpha,
-        accentPalette: resolvedPalette
+        accentPalette: resolvedPalette,
+        fontSpec,
+        effectiveStartSec: startSec
       });
 
       if (resolvedTheme === 'theme-sacred-player') {
         drawSacredPlayerWidget(ctx, W, H, isVertical, {
-          timeSec,
-          startSec,
-          effectiveEndSec,
-          totalDuration: track.duration || effectiveEndSec,
+          elapsedOutputSec: timelineElapsedSec,
+          totalOutputSec: timelineTotalSec,
           songTitle,
           artistMain,
           artistSub,
           elmIconImg,
-          showWatermark
+          showWatermark,
+          fontSpec,
+          outroAlpha
         });
       } else if (resolvedTheme === 'theme-minimal-devotion') {
-        const sigY = isVertical ? H * 0.775 : H - 184;
+        const sigY = isVertical ? H * 0.695 : H - 220;
         ctx.save();
+        ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.75);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.lineJoin = 'round';
@@ -1630,7 +1735,7 @@ export function createVideoScene({
         ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
         ctx.shadowBlur = 16;
 
-        ctx.font = `800 ${isVertical ? 36 : 40}px ${FONT_ETHIOPIC}`;
+        ctx.font = `${fontSpec.weight} ${isVertical ? 36 : 40}px ${fontSpec.family}`;
         ctx.strokeStyle = 'rgba(8, 5, 6, 0.9)';
         ctx.lineWidth = 6;
         ctx.strokeText(songTitle, W / 2, sigY, lyricMaxW);
@@ -1638,7 +1743,7 @@ export function createVideoScene({
         ctx.fillText(songTitle, W / 2, sigY, lyricMaxW);
 
         const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
-        ctx.font = `600 ${isVertical ? 21 : 22}px ${FONT_ETHIOPIC}`;
+        ctx.font = `600 ${isVertical ? 21 : 22}px ${fontSpec.family}`;
         ctx.lineWidth = 4;
         ctx.strokeText(creditText, W / 2, sigY + (isVertical ? 48 : 52), lyricMaxW);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
@@ -1646,12 +1751,13 @@ export function createVideoScene({
         ctx.restore();
       } else {
         // theme-live-stage
-        const waveY = Math.min(isVertical ? H * 0.73 : H * 0.735, lyricRes.bottomY + 34);
-        drawEqualizerWaveform(ctx, W / 2, waveY, isVertical ? 440 : 620, isVertical ? 46 : 52, timeSec, Math.max(0.2, energy));
-
-        const sigY = waveY + 48;
-        const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
+        const waveY = Math.min(isVertical ? H * 0.665 : H * 0.71, lyricRes.bottomY + 34);
         ctx.save();
+        ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.75);
+        drawEqualizerWaveform(ctx, W / 2, waveY, isVertical ? 440 : 620, isVertical ? 46 : 52, animSec, Math.max(0.2, energy));
+
+        const sigY = waveY + 46;
+        const creditText = artistSub ? `${artistMain} • ${artistSub}` : artistMain;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.lineJoin = 'round';
@@ -1659,14 +1765,14 @@ export function createVideoScene({
         ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
         ctx.shadowBlur = 14;
 
-        ctx.font = `800 ${isVertical ? 32 : 36}px ${FONT_ETHIOPIC}`;
+        ctx.font = `${fontSpec.weight} ${isVertical ? 32 : 36}px ${fontSpec.family}`;
         ctx.strokeStyle = 'rgba(8, 5, 6, 0.9)';
         ctx.lineWidth = 5;
         ctx.strokeText(songTitle, W / 2, sigY, lyricMaxW);
         ctx.fillStyle = '#ffd23f';
         ctx.fillText(songTitle, W / 2, sigY, lyricMaxW);
 
-        ctx.font = `600 ${isVertical ? 19 : 21}px ${FONT_ETHIOPIC}`;
+        ctx.font = `600 ${isVertical ? 19 : 21}px ${fontSpec.family}`;
         ctx.lineWidth = 3.5;
         ctx.strokeText(creditText, W / 2, sigY + 42, lyricMaxW);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
@@ -1674,11 +1780,22 @@ export function createVideoScene({
         ctx.restore();
       }
 
+      if (watermarkSprite && resolvedTheme !== 'theme-sacred-player') {
+        ctx.save();
+        ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.75);
+        if (isVertical) {
+          ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, 1456);
+        } else {
+          ctx.drawImage(watermarkSprite, 48, H - watermarkSprite.height - 28);
+        }
+        ctx.restore();
+      }
+
       const nextLyric = activeIdx + 1 < parsedLyrics.length ? parsedLyrics[activeIdx + 1] : null;
       const gapStart = activeIdx >= 0 ? parsedLyrics[activeIdx].time : 0;
       if (nextLyric && nextLyric.time - gapStart >= 6 && nextLyric.time - timeSec > 3.2 && (activeIdx === -1 || timeSec - gapStart > 3.5)) {
-        const rem = Math.ceil(nextLyric.time - timeSec);
-        const cueY = Math.max(isVertical ? 184 : 112, lyricRes.topY - 56);
+        const rem = Math.ceil((nextLyric.time - timeSec) / Math.max(0.25, speedRatio));
+        const cueY = Math.max(isVertical ? 236 : 112, lyricRes.topY - 56);
         drawInstrumentalCue(ctx, W / 2, cueY, rem);
       }
 
@@ -1686,16 +1803,16 @@ export function createVideoScene({
 
       if (outroAlpha > 0.01) {
         if (isVertical) {
-          drawBannerPill(ctx, W / 2, H - 220, 'Full Mezmur on YouTube & ELM • @EthioLyricsMedia', outroAlpha, true);
+          drawBilingualOutroCard(ctx, W / 2, 1272, 740, outroAlpha, fontSpec, elmIconImg);
         } else {
-          const outroY = resolvedTheme === 'theme-sacred-player' ? (H - 262) : (H - 72);
-          drawBannerPill(ctx, W / 2, outroY, 'Ethio Lyrics Media • Subscribe for more Mezmur', outroAlpha, true);
+          const outroY = resolvedTheme === 'theme-sacred-player' ? (H - 392) : (H - 224);
+          drawBilingualOutroCard(ctx, W / 2, outroY, 820, outroAlpha, fontSpec, elmIconImg);
         }
       }
 
       if (grainPattern) {
-        const ox = Math.floor((timeSec * 37) % 256);
-        const oy = Math.floor((timeSec * 53) % 256);
+        const ox = Math.floor((animSec * 37) % 256);
+        const oy = Math.floor((animSec * 53) % 256);
         ctx.save();
         ctx.translate(-ox, -oy);
         ctx.fillStyle = grainPattern;
@@ -1705,31 +1822,27 @@ export function createVideoScene({
       return canvas;
     }
 
-    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, timeSec, classicBroadcast, energy);
+    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, animSec, classicBroadcast, energy);
     if (particlesEnabled) {
       stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs, energy);
     }
 
-    const spinAngle = (timeSec / 22) * Math.PI * 2;
+    const spinAngle = (animSec / 22) * Math.PI * 2;
     const artPulseScale = 1 + energy * 0.024;
-    const sleeveBobY = isClassic ? 0 : Math.sin(timeSec * 1.15) * 3.5;
+    const sleeveBobY = isClassic ? 0 : Math.sin(animSec * 1.15) * 3.5;
 
     ctx.save();
     ctx.globalAlpha = introAlpha;
     if (isVertical) {
-      if (watermarkSprite) {
-        ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, hookText ? 54 : 64);
-      }
-
       if (hookText) {
-        const hookAlpha = clipSpan > 16 && clipElapsed > 6.5
-          ? Math.max(0, 1 - (clipElapsed - 6.5) / 1.0)
+        const hookAlpha = timelineTotalSec > 14 && timelineElapsedSec > 5.5
+          ? Math.max(0, 1 - (timelineElapsedSec - 5.5) / 1.0)
           : 1;
-        drawBannerPill(ctx, W / 2, 114, hookText, hookAlpha, true);
+        drawBilingualIntroBanner(ctx, W / 2, 182, hookText, hookAlpha, fontSpec);
       }
 
       const artCenterX = W / 2;
-      const artCenterY = (hookText ? 294 : 246) + introShiftY + sleeveBobY;
+      const artCenterY = artCenterBaseY + introShiftY + sleeveBobY;
       const discCenterX = isClassic ? artCenterX : (artCenterX + 46);
       if (audioReactive || spectrumRing) {
         drawAudioReactiveDiscHalo(ctx, discCenterX, artCenterY, vinylSize / 2, timeSec, energy, isClassic, resolvedPalette, spectrumRing);
@@ -1764,18 +1877,18 @@ export function createVideoScene({
       ctx.shadowBlur = 16;
       let headerY = headerStartY + introShiftY;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.font = `600 28px ${FONT_ETHIOPIC}`;
-      ctx.fillText(artistMain, W / 2, headerY, W - 120);
+      ctx.font = `600 28px ${fontSpec.family}`;
+      ctx.fillText(artistMain, W / 2, headerY, W - 160);
       headerY += 36;
       if (artistSub) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
         ctx.font = `600 18px ${FONT_UI}`;
-        ctx.fillText(artistSub.toUpperCase(), W / 2, headerY, W - 120);
+        ctx.fillText(artistSub.toUpperCase(), W / 2, headerY, W - 160);
         headerY += 28;
       }
       ctx.fillStyle = '#ffffff';
-      ctx.font = `700 38px ${FONT_ETHIOPIC}`;
-      ctx.fillText(songTitle, W / 2, headerY + 2, W - 110);
+      ctx.font = `${fontSpec.weight} 38px ${fontSpec.family}`;
+      ctx.fillText(songTitle, W / 2, headerY + 2, W - 150);
       ctx.restore();
 
       if (showProgressBar) {
@@ -1784,13 +1897,17 @@ export function createVideoScene({
           (W - 460) / 2,
           progressBarY + introShiftY,
           460,
-          timeSec,
-          startSec,
-          effectiveEndSec,
-          track.duration || effectiveEndSec,
+          timelineElapsedSec,
+          timelineTotalSec,
           isClassic,
           resolvedPalette
         );
+      }
+      if (watermarkSprite) {
+        ctx.save();
+        ctx.globalAlpha *= Math.max(0.18, 1 - outroAlpha * 0.75);
+        ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, 1456);
+        ctx.restore();
       }
     } else {
       ctx.save();
@@ -1799,7 +1916,7 @@ export function createVideoScene({
       ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
       ctx.shadowBlur = 16;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-      ctx.font = `600 32px ${FONT_ETHIOPIC}`;
+      ctx.font = `600 32px ${fontSpec.family}`;
       ctx.fillText(artistMain, 96, 56 + introShiftY, 1020);
       let titleY = 98 + introShiftY;
       if (artistSub) {
@@ -1809,18 +1926,18 @@ export function createVideoScene({
         titleY += 30;
       }
       ctx.fillStyle = '#ffffff';
-      ctx.font = `800 48px ${FONT_ETHIOPIC}`;
+      ctx.font = `${fontSpec.weight} 48px ${fontSpec.family}`;
       ctx.fillText(songTitle, 96, titleY, 1020);
       ctx.restore();
 
       if (isClassic && classicBroadcast) {
-        drawStudioBeacon(ctx, 1396, 62, timeSec);
+        drawStudioBeacon(ctx, 1396, 62, animSec);
       }
       if (hookText) {
-        const hookAlpha = clipSpan > 16 && clipElapsed > 6.5
-          ? Math.max(0, 1 - (clipElapsed - 6.5) / 1.0)
+        const hookAlpha = timelineTotalSec > 14 && timelineElapsedSec > 5.5
+          ? Math.max(0, 1 - (timelineElapsedSec - 5.5) / 1.0)
           : 1;
-        drawBannerPill(ctx, 1500, 118, hookText, hookAlpha, true);
+        drawBilingualIntroBanner(ctx, 1500, 118, hookText, hookAlpha, fontSpec);
       }
 
       const rightCenterX = isClassic ? 1500 : 1470;
@@ -1882,17 +1999,15 @@ export function createVideoScene({
           rightCenterX - 210,
           showAlbumPill ? 808 : 750,
           420,
-          timeSec,
-          startSec,
-          effectiveEndSec,
-          track.duration || effectiveEndSec,
+          timelineElapsedSec,
+          timelineTotalSec,
           isClassic,
           resolvedPalette
         );
       }
 
       if (watermarkSprite) {
-        ctx.drawImage(watermarkSprite, 64, H - watermarkSprite.height - 32);
+        ctx.drawImage(watermarkSprite, 52, H - watermarkSprite.height - 28);
       }
     }
     ctx.restore();
@@ -1931,8 +2046,8 @@ export function createVideoScene({
 
         lctx.textAlign = isVertical ? 'center' : 'left';
         lctx.textBaseline = 'middle';
-        const weight = a > 0.35 ? '700' : '600';
-        lctx.font = `${weight} ${baseFontPx}px ${FONT_ETHIOPIC}`;
+        const weight = a > 0.35 ? fontSpec.weight : '600';
+        lctx.font = `${weight} ${baseFontPx}px ${fontSpec.family}`;
 
         if (highContrastEnabled) {
           lctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
@@ -2023,15 +2138,15 @@ export function createVideoScene({
 
     if (outroAlpha > 0.01) {
       if (isVertical) {
-        drawBannerPill(ctx, W / 2, H - 256, 'Full Mezmur on YouTube & ELM • @EthioLyricsMedia', outroAlpha, true);
+        drawBilingualOutroCard(ctx, W / 2, 1272, 740, outroAlpha, fontSpec, elmIconImg);
       } else {
-        drawBannerPill(ctx, 590, H - 110, 'Ethio Lyrics Media • Subscribe for more Mezmur', outroAlpha, true);
+        drawBilingualOutroCard(ctx, 590, H - 224, 780, outroAlpha, fontSpec, elmIconImg);
       }
     }
 
     if (grainPattern) {
-      const ox = Math.floor((timeSec * 37) % 256);
-      const oy = Math.floor((timeSec * 53) % 256);
+      const ox = Math.floor((animSec * 37) % 256);
+      const oy = Math.floor((animSec * 53) % 256);
       ctx.save();
       ctx.translate(-ox, -oy);
       ctx.fillStyle = grainPattern;

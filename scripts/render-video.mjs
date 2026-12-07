@@ -17,6 +17,11 @@ import {
   isFullBleedVideoTheme,
   normalizeVideoTheme
 } from '../js/video-canvas-renderer.js';
+import {
+  buildFfmpegAudioFilters,
+  estimateOutputDurationSec,
+  normalizeAudioFxOptions
+} from '../js/utils/video-audio-fx.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -113,12 +118,19 @@ function registerFonts() {
   const candidates = [
     { file: 'NotoSansEthiopic-Regular.ttf', family: 'Noto Sans Ethiopic' },
     { file: 'NotoSansEthiopic-Bold.ttf', family: 'Noto Sans Ethiopic' },
+    { file: 'NotoSansEthiopic-ExtraBold.ttf', family: 'Noto Sans Ethiopic' },
+    { file: 'NotoSansEthiopic-ExtraBold.ttf', family: 'Noto Sans Ethiopic ExtraBold' },
+    { file: 'NotoSansEthiopic-Black.ttf', family: 'Noto Sans Ethiopic' },
+    { file: 'NotoSansEthiopic-Black.ttf', family: 'Noto Sans Ethiopic Black' },
+    { file: 'NotoSerifEthiopic-Bold.ttf', family: 'Noto Serif Ethiopic' },
+    { file: 'NotoSerifEthiopic-Black.ttf', family: 'Noto Serif Ethiopic' },
+    { file: 'NotoSerifEthiopic-Black.ttf', family: 'Noto Serif Ethiopic Black' },
     { file: 'NotoSansEthiopic.ttf', family: 'Noto Sans Ethiopic' },
     { file: 'AbyssinicaSIL-Regular.ttf', family: 'Abyssinica SIL' },
     { file: 'Inter-Regular.ttf', family: 'Inter' },
     { file: 'Inter-Bold.ttf', family: 'Inter' },
     { file: 'ebrima.ttf', family: 'Noto Sans Ethiopic' },
-    { file: 'ebrimabd.ttf', family: 'Noto Sans Ethiopic' },
+    { file: 'ebrimabd.ttf', family: 'Noto Sans Ethiopic Black' },
     { file: 'arial.ttf', family: 'Inter' },
     { file: 'arialbd.ttf', family: 'Inter' }
   ];
@@ -206,6 +218,30 @@ function extractVideoSampleFrame(videoPath, destPngPath) {
   }
 }
 
+function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec, audioFx, normalizeAudio, smoothFades }) {
+  const filters = buildFfmpegAudioFilters(audioFx, {
+    normalizeAudio,
+    smoothFades,
+    sourceClipSec,
+    startSec
+  });
+  const args = [
+    '-y',
+    '-ss', startSec.toFixed(3),
+    '-t', sourceClipSec.toFixed(3),
+    '-i', audioPath,
+    ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+    '-c:a', 'pcm_s16le',
+    '-ar', '48000',
+    '-ac', '2',
+    destWavPath
+  ];
+  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d})...`);
+  execFileSync('ffmpeg', args, { stdio: 'pipe' });
+  const probed = probeAudioDuration(destWavPath);
+  return probed > 0 ? probed : estimateOutputDurationSec(sourceClipSec, audioFx);
+}
+
 async function renderFormat({
   track,
   coverImg,
@@ -213,7 +249,9 @@ async function renderFormat({
   bgVideoPath = '',
   elmIconImg,
   palette,
-  audioPath,
+  processedAudioPath,
+  outputDurationSec,
+  audioFx,
   energyCurve,
   format,
   theme,
@@ -224,8 +262,9 @@ async function renderFormat({
   renderOptions,
   outputMp4Path
 }) {
-  const clipDurationSec = Math.max(0.5, endSec - startSec);
-  const totalFrames = Math.max(1, Math.ceil(clipDurationSec * fps));
+  const sourceClipSpan = Math.max(0.5, endSec - startSec);
+  const outDur = Math.max(0.5, Number(outputDurationSec) || sourceClipSpan);
+  const totalFrames = Math.max(1, Math.ceil(outDur * fps));
   const deltaMs = 1000 / fps;
   const useVideoBg = Boolean(bgVideoPath && isFullBleedVideoTheme(theme));
 
@@ -240,31 +279,15 @@ async function renderFormat({
     theme,
     startSec,
     endSec,
+    outputDurationSec: outDur,
     onlyClipLyrics,
     transparentBg: useVideoBg,
     renderOptions
   });
 
   console.log(
-    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme}${useVideoBg ? ' [VIDEO BG]' : ''} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | ${startSec.toFixed(1)}s -> ${endSec.toFixed(1)}s ===`
+    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme}${useVideoBg ? ' [VIDEO BG]' : ''} | fx=${audioFx.preset} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | out=${outDur.toFixed(1)}s ===`
   );
-
-  const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
-  const audioFilters = [];
-  if (opts.normalizeAudio !== false) {
-    audioFilters.push('loudnorm=I=-14:TP=-1.5:LRA=11');
-  }
-  if (opts.smoothFades !== false) {
-    const fadeInSec = startSec > 0.5
-      ? Math.min(1.5, clipDurationSec * 0.15)
-      : Math.min(0.4, clipDurationSec * 0.05);
-    const fadeOutSec = Math.min(2.2, clipDurationSec * 0.2);
-    const fadeOutStart = Math.max(0, clipDurationSec - fadeOutSec);
-    audioFilters.push(
-      `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin`,
-      `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`
-    );
-  }
 
   const ffmpegArgs = useVideoBg
     ? [
@@ -278,14 +301,11 @@ async function renderFormat({
         '-s', `${scene.width}x${scene.height}`,
         '-r', String(fps),
         '-i', 'pipe:0',
-        '-ss', startSec.toFixed(3),
-        '-t', clipDurationSec.toFixed(3),
-        '-i', audioPath,
+        '-i', processedAudioPath,
         '-filter_complex',
         `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},setsar=1,fps=${fps}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
         '-map', '[v]',
         '-map', '2:a:0',
-        ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
         '-c:v', 'libx264',
         '-preset', 'fast',
         '-crf', '18',
@@ -305,12 +325,9 @@ async function renderFormat({
         '-s', `${scene.width}x${scene.height}`,
         '-r', String(fps),
         '-i', 'pipe:0',
-        '-ss', startSec.toFixed(3),
-        '-t', clipDurationSec.toFixed(3),
-        '-i', audioPath,
+        '-i', processedAudioPath,
         '-map', '0:v:0',
         '-map', '1:a:0',
-        ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
         '-c:v', 'libx264',
         '-preset', 'fast',
         '-crf', '18',
@@ -338,11 +355,14 @@ async function renderFormat({
 
   const logStep = Math.max(1, Math.floor(totalFrames / 20));
   const t0 = Date.now();
+  const activeStretchDur = Math.max(0.5, sourceClipSpan / Math.max(0.25, audioFx.speedRate));
 
   for (let frame = 0; frame < totalFrames; frame++) {
-    const timeSec = startSec + (frame / fps);
+    const outTimeSec = frame / fps;
+    const progress = Math.min(1, outTimeSec / activeStretchDur);
+    const sourceTimeSec = startSec + progress * sourceClipSpan;
     const frameEnergy = energyCurve ? energyCurve[Math.min(frame, energyCurve.length - 1)] : null;
-    scene.renderFrame(timeSec, deltaMs, false, frameEnergy);
+    scene.renderFrame(sourceTimeSec, deltaMs, false, frameEnergy, outTimeSec);
 
     const rawPixels = scene.canvas.data();
     const frameBuf = Buffer.from(rawPixels.buffer, rawPixels.byteOffset, rawPixels.byteLength);
@@ -496,9 +516,20 @@ async function main() {
   };
 
   const opts = jobSpec.renderOptions && typeof jobSpec.renderOptions === 'object' ? jobSpec.renderOptions : {};
+  const audioFx = normalizeAudioFxOptions(jobSpec.audioFx);
   const needEnergy = opts.audioReactive !== false || opts.spectrumRing !== false;
   const clipDurationSec = Math.max(0.5, endSec - startSec);
-  const energyCurve = needEnergy ? extractAudioEnergyCurve(audioPath, startSec, clipDurationSec, fps) : null;
+  const processedAudioPath = path.join(tmpDir, 'processed_audio.wav');
+  const outputDurationSec = prepareProcessedAudio({
+    audioPath,
+    destWavPath: processedAudioPath,
+    startSec,
+    sourceClipSec: clipDurationSec,
+    audioFx,
+    normalizeAudio: opts.normalizeAudio !== false,
+    smoothFades: opts.smoothFades !== false
+  });
+  const energyCurve = needEnergy ? extractAudioEnergyCurve(processedAudioPath, 0, outputDurationSec, fps) : null;
 
   try {
     const slug = sanitizeFileSlug(trackPayload.title || trackPayload.id, 'mezmur');
@@ -512,7 +543,9 @@ async function main() {
         bgVideoPath,
         elmIconImg,
         palette,
-        audioPath,
+        processedAudioPath,
+        outputDurationSec,
+        audioFx,
         energyCurve,
         format: fmt,
         theme,
