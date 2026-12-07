@@ -146,6 +146,7 @@ async function renderFormat({
   startSec,
   endSec,
   onlyClipLyrics,
+  renderOptions,
   outputMp4Path
 }) {
   const clipDurationSec = Math.max(0.5, endSec - startSec);
@@ -162,19 +163,30 @@ async function renderFormat({
     theme,
     startSec,
     endSec,
-    onlyClipLyrics
+    onlyClipLyrics,
+    renderOptions
   });
 
   console.log(
     `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | ${startSec.toFixed(1)}s -> ${endSec.toFixed(1)}s ===`
   );
 
-  const fadeInSec = startSec > 0.5
-    ? Math.min(1.5, clipDurationSec * 0.15)
-    : Math.min(0.4, clipDurationSec * 0.05);
-  const fadeOutSec = Math.min(2.2, clipDurationSec * 0.2);
-  const fadeOutStart = Math.max(0, clipDurationSec - fadeOutSec);
-  const audioFilter = `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`;
+  const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+  const audioFilters = [];
+  if (opts.normalizeAudio !== false) {
+    audioFilters.push('loudnorm=I=-14:TP=-1.5:LRA=11');
+  }
+  if (opts.smoothFades !== false) {
+    const fadeInSec = startSec > 0.5
+      ? Math.min(1.5, clipDurationSec * 0.15)
+      : Math.min(0.4, clipDurationSec * 0.05);
+    const fadeOutSec = Math.min(2.2, clipDurationSec * 0.2);
+    const fadeOutStart = Math.max(0, clipDurationSec - fadeOutSec);
+    audioFilters.push(
+      `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin`,
+      `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`
+    );
+  }
 
   const ffmpegArgs = [
     '-y',
@@ -189,7 +201,7 @@ async function renderFormat({
     '-i', audioPath,
     '-map', '0:v:0',
     '-map', '1:a:0',
-    '-af', audioFilter,
+    ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
     '-c:v', 'libx264',
     '-preset', 'fast',
     '-crf', '18',
@@ -358,6 +370,7 @@ async function main() {
         startSec,
         endSec,
         onlyClipLyrics,
+        renderOptions: jobSpec.renderOptions || null,
         outputMp4Path
       });
     }

@@ -2085,6 +2085,66 @@
                 <span>Only show lyrics within the Start–End timeframe</span>
               </label>
 
+              <details id="videoStudioOptionsDetails" class="render-history-details">
+                <summary class="render-history-summary">Video &amp; Audio Export Settings</summary>
+                <div class="video-studio-options-body">
+                  <div class="video-studio-grid">
+                    <div class="video-studio-field">
+                      <label for="videoStudioLyricSize">Video Lyric Size</label>
+                      <select id="videoStudioLyricSize" class="form-input">
+                        <option value="auto" selected>Auto (9:16 Boosted)</option>
+                        <option value="standard">Standard</option>
+                        <option value="large">Large</option>
+                        <option value="xlarge">Extra Large</option>
+                        <option value="compact">Compact</option>
+                      </select>
+                    </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioProgressBar">Song Progress Bar</label>
+                      <select id="videoStudioProgressBar" class="form-input">
+                        <option value="auto" selected>Auto (YouTube 16:9 Only)</option>
+                        <option value="on">Always On</option>
+                        <option value="off">Off</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="video-studio-checks-grid">
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioNormalizeAudio" type="checkbox" checked>
+                      <span>Normalize Audio (-14 LUFS)</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioSmoothFades" type="checkbox" checked>
+                      <span>Smooth Audio Fade In/Out</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioFilmGrain" type="checkbox" checked>
+                      <span>Anti-Banding Film Grain</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioHighContrast" type="checkbox" checked>
+                      <span>High-Contrast Lyric Shadow</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioParticles" type="checkbox" checked>
+                      <span>Floating Particles</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioClassicBroadcast" type="checkbox" checked>
+                      <span>1999 Classic Studio Beacon</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioShowWatermark" type="checkbox" checked>
+                      <span>Show @EthioLyricsMedia Tag</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioShowAlbumPill" type="checkbox" checked>
+                      <span>Show Album | Year (16:9)</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
               <!-- Live Canvas Frame Preview -->
               <div id="videoStudioPreviewSection" class="video-studio-preview-box">
                 <div class="video-studio-preview-header">

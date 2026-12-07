@@ -184,6 +184,22 @@ export async function onRequestPost(context) {
     endSec,
     onlyClipLyrics: body.onlyClipLyrics !== false,
     estimatedRenderSec: Math.max(15, Math.min(3600, Math.round(Number(body.estimatedRenderSec) || 60))),
+    renderOptions: body.renderOptions && typeof body.renderOptions === 'object' ? {
+      lyricSize: ['auto', 'compact', 'standard', 'large', 'xlarge'].includes(body.renderOptions.lyricSize)
+        ? body.renderOptions.lyricSize
+        : 'auto',
+      progressBarMode: ['auto', 'on', 'off'].includes(body.renderOptions.progressBarMode)
+        ? body.renderOptions.progressBarMode
+        : 'auto',
+      normalizeAudio: body.renderOptions.normalizeAudio !== false,
+      smoothFades: body.renderOptions.smoothFades !== false,
+      filmGrain: body.renderOptions.filmGrain !== false,
+      highContrastLyrics: body.renderOptions.highContrastLyrics !== false,
+      particlesEnabled: body.renderOptions.particlesEnabled !== false,
+      classicBroadcast: body.renderOptions.classicBroadcast !== false,
+      showWatermark: body.renderOptions.showWatermark !== false,
+      showAlbumPill: body.renderOptions.showAlbumPill !== false
+    } : null,
     lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
       bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),
       viewMode: body.lyricsPrefs.viewMode === 'sheet' ? 'sheet' : 'synced',

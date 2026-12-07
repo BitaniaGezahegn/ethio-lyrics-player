@@ -10286,6 +10286,25 @@ elm-logo {
   cursor: pointer;
 }
 
+.video-studio-options-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 0.65rem;
+}
+
+.video-studio-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@media (max-width: 600px) {
+  .video-studio-checks-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .video-studio-preview-box {
   display: flex;
   flex-direction: column;

@@ -197,6 +197,25 @@ function drawCoverImageCropped(ctx, img, x, y, w, h) {
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
+function createGrainTileSprite(createCanvas) {
+  const size = 256;
+  const c = createCanvas(size, size);
+  const ctx = c.getContext('2d');
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+  const rand = mulberry32(991177);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const v = Math.floor(rand() * 255);
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 11; // subtle ~4.3% alpha prevents H.264 banding cleanly
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return c;
+}
+
 function createVinylSprite(createCanvas, diameter, coverImg, isClassic) {
   const pad = 48;
   const size = diameter + pad * 2;
@@ -433,12 +452,15 @@ function wrapTextLines(ctx, text, maxWidth) {
   return lines.length > 0 ? lines : [''];
 }
 
-function getLyricsFontScale(fontSizePref) {
+function getLyricsFontScale(fontSizePref, isVertical) {
   switch (fontSizePref) {
-    case 'compact': return 0.84;
-    case 'large': return 1.14;
-    case 'xlarge': return 1.28;
-    default: return 1.0;
+    case 'compact': return 0.86;
+    case 'standard': return 1.0;
+    case 'large': return 1.18;
+    case 'xlarge': return 1.32;
+    case 'auto':
+    default:
+      return isVertical ? 1.18 : 1.04;
   }
 }
 
@@ -449,7 +471,7 @@ function formatTs(sec) {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
-function drawBackdrop(ctx, W, H, theme, palette, timeSec) {
+function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast) {
   if (theme === 'theme-ethio-classic') {
     const grad = ctx.createRadialGradient(
       W * 0.48, H * 0.45, 0,
@@ -461,6 +483,19 @@ function drawBackdrop(ctx, W, H, theme, palette, timeSec) {
     grad.addColorStop(1, '#0c0204');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+
+    if (classicBroadcast) {
+      // Subtle 1999 broadcast edge vignette & warm gold center shimmer
+      const vig = ctx.createRadialGradient(
+        W * 0.5, H * 0.5, Math.min(W, H) * 0.25,
+        W * 0.5, H * 0.5, Math.max(W, H) * 0.76
+      );
+      vig.addColorStop(0, 'rgba(229, 185, 90, 0.05)');
+      vig.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(0, 0, 0, 0.46)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+    }
     return;
   }
 
@@ -583,6 +618,84 @@ function drawInstrumentalCue(ctx, cx, y, countdownSec) {
   ctx.restore();
 }
 
+function drawStudioBeacon(ctx, x, y, timeSec) {
+  const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.2);
+  ctx.save();
+  ctx.font = `700 15px ${FONT_UI}`;
+  const label = 'LIVE STUDIO • 1999';
+  const textW = ctx.measureText(label).width;
+  const pillW = textW + 46;
+  const pillH = 30;
+
+  drawRoundedRect(ctx, x, y, pillW, pillH, pillH / 2);
+  ctx.fillStyle = 'rgba(28, 6, 10, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(229, 185, 90, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.shadowColor = `rgba(239, 68, 68, ${pulse.toFixed(2)})`;
+  ctx.shadowBlur = 12 * pulse;
+  ctx.fillStyle = `rgba(239, 68, 68, ${(0.65 + 0.35 * pulse).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(x + 17, y + pillH / 2, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#fce7b2';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, x + 30, y + pillH / 2 + 0.5);
+  ctx.restore();
+}
+
+function drawSongProgressBar(ctx, x, y, width, timeSec, startSec, endSec, totalDuration, isClassic, palette) {
+  const clipSpan = Math.max(0.5, endSec - startSec);
+  const progress = Math.max(0, Math.min(1, (timeSec - startSec) / clipSpan));
+  const barH = 6;
+
+  ctx.save();
+  drawRoundedRect(ctx, x, y, width, barH, barH / 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.fill();
+
+  const fillW = Math.max(barH, width * progress);
+  const grad = ctx.createLinearGradient(x, y, x + width, y);
+  if (isClassic) {
+    grad.addColorStop(0, '#dc2626');
+    grad.addColorStop(1, '#e5b95a');
+  } else {
+    grad.addColorStop(0, `rgb(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b})`);
+    grad.addColorStop(1, '#ffffff');
+  }
+  drawRoundedRect(ctx, x, y, fillW, barH, barH / 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Playhead glow dot
+  const dotX = x + width * progress;
+  const dotY = y + barH / 2;
+  ctx.shadowColor = isClassic ? 'rgba(229, 185, 90, 0.85)' : 'rgba(255, 255, 255, 0.85)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Timestamps
+  ctx.shadowBlur = 0;
+  ctx.font = `600 17px ${FONT_UI}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText(formatTs(timeSec), x, y + 14);
+
+  const displayEnd = endSec > 0 ? endSec : totalDuration;
+  ctx.textAlign = 'right';
+  ctx.fillText(formatTs(displayEnd), x + width, y + 14);
+  ctx.restore();
+}
+
 export function createVideoScene({
   createCanvas,
   targetCanvas = null,
@@ -594,13 +707,24 @@ export function createVideoScene({
   theme = 'theme-apple-kinetic',
   startSec = 0,
   endSec = 0,
-  onlyClipLyrics = true
+  onlyClipLyrics = true,
+  renderOptions = null
 }) {
   const isVertical = format !== '16x9';
   const resolvedTheme = theme === 'theme-ethio-classic' ? 'theme-ethio-classic' : 'theme-apple-kinetic';
   const isClassic = resolvedTheme === 'theme-ethio-classic';
   const W = isVertical ? 1080 : 1920;
   const H = isVertical ? 1920 : 1080;
+
+  const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+  const filmGrainEnabled = opts.filmGrain !== false;
+  const highContrastEnabled = opts.highContrastLyrics !== false;
+  const particlesEnabled = opts.particlesEnabled !== false;
+  const classicBroadcast = opts.classicBroadcast !== false;
+  const showWatermark = opts.showWatermark !== false;
+  const showAlbumPill = opts.showAlbumPill !== false;
+  const pbMode = opts.progressBarMode || 'auto';
+  const showProgressBar = pbMode === 'on' || (pbMode === 'auto' && !isVertical);
 
   const canvas = targetCanvas || createCanvas(W, H);
   if (canvas.width !== W) canvas.width = W;
@@ -611,10 +735,11 @@ export function createVideoScene({
   const prefs = track.lyricsPrefs || {};
   const bulletEnabled = Boolean(prefs.bulletEnabled);
   const showTimestamps = Boolean(prefs.showTimestamps);
-  const fontScale = getLyricsFontScale(prefs.fontSize);
+  const sizeChoice = opts.lyricSize || prefs.fontSize || 'auto';
+  const fontScale = getLyricsFontScale(sizeChoice, isVertical);
 
   const lyricsBox = isVertical
-    ? { x: 44, y: 515, w: W - 140, h: H - 515 - 264 }
+    ? { x: 44, y: showProgressBar ? 540 : 515, w: W - 140, h: H - (showProgressBar ? 540 : 515) - 264 }
     : { x: 88, y: 235, w: 1030, h: H - 235 - 110 };
 
   const lyricsCanvas = createCanvas(lyricsBox.w, lyricsBox.h);
@@ -655,18 +780,21 @@ export function createVideoScene({
     cursorY += blockH + blockGap;
   }
 
-  const watermarkSprite = createWatermarkSprite(createCanvas, elmIconImg);
+  const watermarkSprite = showWatermark ? createWatermarkSprite(createCanvas, elmIconImg) : null;
   const vinylSize = isVertical ? (isClassic ? 182 : 164) : (isClassic ? 450 : 380);
   const vinylSprite = createVinylSprite(createCanvas, vinylSize, coverImg, isClassic);
   const sleeveSize = isVertical ? 182 : 410;
   const sleeveSprite = !isClassic ? createSleeveSprite(createCanvas, sleeveSize, isVertical ? 26 : 30, coverImg, resolvedPalette) : null;
-  const particles = createParticles(W, H, 82);
+  const particles = particlesEnabled ? createParticles(W, H, 82) : [];
+  const grainTile = filmGrainEnabled ? createGrainTileSprite(createCanvas) : null;
+  const grainPattern = grainTile ? ctx.createPattern(grainTile, 'repeat') : null;
 
   const artistMain = track.artist || 'Unknown Zemari';
   const hasDistinctEn = track.artistEn && track.artistEn.trim().toLowerCase() !== artistMain.trim().toLowerCase();
   const artistSub = hasDistinctEn ? track.artistEn.trim() : '';
   const songTitle = track.title || 'Untitled Mezmur';
   const albumTag = `${track.album || 'Single'}  |  ${track.year || '2024'}`;
+  const effectiveEndSec = endSec > startSec ? endSec : (Number(track.duration) || 180);
 
   const activeness = new Float32Array(lyricBlocks.length);
   const nearness = new Float32Array(lyricBlocks.length);
@@ -688,12 +816,16 @@ export function createVideoScene({
   function renderFrame(timeSec, deltaMs = 16.67, snap = false) {
     if (snap) snapToTime(timeSec);
 
-    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, timeSec);
-    stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs);
+    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, timeSec, classicBroadcast);
+    if (particlesEnabled) {
+      stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs);
+    }
 
     const spinAngle = (timeSec / 22) * Math.PI * 2;
     if (isVertical) {
-      ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, 86);
+      if (watermarkSprite) {
+        ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, 86);
+      }
 
       const artCenterX = W / 2;
       const artCenterY = 250;
@@ -715,8 +847,8 @@ export function createVideoScene({
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
+      ctx.shadowBlur = 16;
       let headerY = 368;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.font = `600 28px ${FONT_ETHIOPIC}`;
@@ -732,11 +864,26 @@ export function createVideoScene({
       ctx.font = `700 38px ${FONT_ETHIOPIC}`;
       ctx.fillText(songTitle, W / 2, headerY + 2, W - 110);
       ctx.restore();
+
+      if (showProgressBar) {
+        drawSongProgressBar(
+          ctx,
+          (W - 460) / 2,
+          482,
+          460,
+          timeSec,
+          startSec,
+          effectiveEndSec,
+          track.duration || effectiveEndSec,
+          isClassic,
+          resolvedPalette
+        );
+      }
     } else {
       ctx.save();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
       ctx.shadowBlur = 16;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
       ctx.font = `600 32px ${FONT_ETHIOPIC}`;
@@ -753,8 +900,12 @@ export function createVideoScene({
       ctx.fillText(songTitle, 96, titleY, 1020);
       ctx.restore();
 
+      if (isClassic && classicBroadcast) {
+        drawStudioBeacon(ctx, 1396, 62, timeSec);
+      }
+
       const rightCenterX = isClassic ? 1500 : 1470;
-      const rightCenterY = 475;
+      const rightCenterY = 460;
       if (isClassic) {
         ctx.save();
         ctx.translate(rightCenterX, rightCenterY);
@@ -770,29 +921,48 @@ export function createVideoScene({
         ctx.drawImage(sleeveSprite, rightCenterX - sleeveSprite.width / 2 - 42, rightCenterY - sleeveSprite.height / 2);
       }
 
-      ctx.save();
-      ctx.font = `600 24px ${FONT_ETHIOPIC}`;
-      const tagW = Math.min(540, ctx.measureText(albumTag).width + 64);
-      const tagH = 50;
-      const tagX = rightCenterX - tagW / 2;
-      const tagY = 748;
-      if (!isClassic) {
-        drawRoundedRect(ctx, tagX, tagY, tagW, tagH, tagH / 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+      if (showAlbumPill) {
+        ctx.save();
+        ctx.font = `600 24px ${FONT_ETHIOPIC}`;
+        const tagW = Math.min(540, ctx.measureText(albumTag).width + 64);
+        const tagH = 50;
+        const tagX = rightCenterX - tagW / 2;
+        const tagY = 732;
+        if (!isClassic) {
+          drawRoundedRect(ctx, tagX, tagY, tagW, tagH, tagH / 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+        ctx.shadowBlur = 10;
+        ctx.fillText(albumTag, rightCenterX, tagY + tagH / 2 + 1, tagW - 24);
+        ctx.restore();
       }
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-      ctx.shadowBlur = 10;
-      ctx.fillText(albumTag, rightCenterX, tagY + tagH / 2 + 1, tagW - 24);
-      ctx.restore();
 
-      ctx.drawImage(watermarkSprite, 64, H - watermarkSprite.height - 32);
+      if (showProgressBar) {
+        drawSongProgressBar(
+          ctx,
+          rightCenterX - 210,
+          showAlbumPill ? 808 : 750,
+          420,
+          timeSec,
+          startSec,
+          effectiveEndSec,
+          track.duration || effectiveEndSec,
+          isClassic,
+          resolvedPalette
+        );
+      }
+
+      if (watermarkSprite) {
+        ctx.drawImage(watermarkSprite, 64, H - watermarkSprite.height - 32);
+      }
     }
 
     if (lyricBlocks.length > 0) {
@@ -832,14 +1002,16 @@ export function createVideoScene({
         const weight = a > 0.35 ? '700' : '600';
         lctx.font = `${weight} ${baseFontPx}px ${FONT_ETHIOPIC}`;
 
-        if (a > 0.08) {
+        if (highContrastEnabled) {
+          // Grounded dark legibility shadow behind every line
+          lctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+          lctx.shadowBlur = a > 0.08 ? 16 : 10;
+          lctx.shadowOffsetY = 3;
+        } else if (a > 0.08) {
           lctx.shadowColor = isClassic
             ? `rgba(220, 50, 60, ${(0.45 * a).toFixed(2)})`
             : `rgba(255, 255, 255, ${(0.34 * a).toFixed(2)})`;
           lctx.shadowBlur = 18 * a;
-        } else {
-          lctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-          lctx.shadowBlur = 8;
         }
 
         if (isClassic) {
@@ -852,6 +1024,17 @@ export function createVideoScene({
         const firstLineY = -((block.lines.length - 1) * lineHeight) / 2;
         for (let li = 0; li < block.lines.length; li++) {
           lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
+          if (highContrastEnabled && a > 0.12) {
+            // Second soft luminous glow pass for active Ethiopic glyphs
+            lctx.save();
+            lctx.shadowOffsetY = 0;
+            lctx.shadowColor = isClassic
+              ? (classicBroadcast ? `rgba(229, 185, 90, ${(0.42 * a).toFixed(2)})` : `rgba(220, 50, 60, ${(0.45 * a).toFixed(2)})`)
+              : `rgba(255, 255, 255, ${(0.36 * a).toFixed(2)})`;
+            lctx.shadowBlur = 20 * a;
+            lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
+            lctx.restore();
+          }
         }
 
         if (bulletEnabled && a > 0.05) {
@@ -882,6 +1065,17 @@ export function createVideoScene({
         const cueY = isVertical ? (lyricsBox.y - 4) : (lyricsBox.y + 8);
         drawInstrumentalCue(ctx, cueX, cueY, rem);
       }
+    }
+
+    if (grainPattern) {
+      // Shift pattern slightly per frame to break up static H.264 banding
+      const ox = Math.floor((timeSec * 37) % 256);
+      const oy = Math.floor((timeSec * 53) % 256);
+      ctx.save();
+      ctx.translate(-ox, -oy);
+      ctx.fillStyle = grainPattern;
+      ctx.fillRect(ox, oy, W, H);
+      ctx.restore();
     }
 
     return canvas;
