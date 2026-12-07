@@ -10110,6 +10110,7 @@ elm-logo {
 #app.render-mode .mobile-bottom-nav,
 #app.render-mode .active-room-floating-bar,
 #app.render-mode #btnLyricsResumeSync,
+#app.render-mode #lyricsInstrumentalCue,
 #app.render-mode .lyrics-stage-quickbar,
 #app.render-mode .app-global-toast {
   display: none !important;

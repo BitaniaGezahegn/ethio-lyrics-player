@@ -1191,38 +1191,6 @@ function stepAndDrawParticles(ctx, particles, W, H, deltaMs, energy = 0) {
   }
 }
 
-function drawInstrumentalCue(ctx, cx, y, countdownSec) {
-  const label = countdownSec > 0 ? `Instrumental • Next in ${countdownSec}s` : 'Instrumental';
-  ctx.save();
-  ctx.font = `600 22px ${FONT_UI}`;
-  const textW = ctx.measureText(label).width;
-  const pillW = textW + 84;
-  const pillH = 44;
-  const x = cx - pillW / 2;
-
-  drawRoundedRect(ctx, x, y, pillW, pillH, pillH / 2);
-  ctx.fillStyle = 'rgba(20, 12, 18, 0.72)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(229, 185, 90, 0.42)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  const dotStartX = x + 22;
-  const midY = y + pillH / 2;
-  ctx.fillStyle = '#e5b95a';
-  for (let d = 0; d < 3; d++) {
-    ctx.beginPath();
-    ctx.arc(dotStartX + d * 10, midY, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.fillText(label, dotStartX + 34, midY + 1);
-  ctx.restore();
-}
-
 function drawStudioBeacon(ctx, x, y, timeSec) {
   const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.2);
   ctx.save();
@@ -1791,14 +1759,6 @@ export function createVideoScene({
         ctx.restore();
       }
 
-      const nextLyric = activeIdx + 1 < parsedLyrics.length ? parsedLyrics[activeIdx + 1] : null;
-      const gapStart = activeIdx >= 0 ? parsedLyrics[activeIdx].time : 0;
-      if (nextLyric && nextLyric.time - gapStart >= 6 && nextLyric.time - timeSec > 3.2 && (activeIdx === -1 || timeSec - gapStart > 3.5)) {
-        const rem = Math.ceil((nextLyric.time - timeSec) / Math.max(0.25, speedRatio));
-        const cueY = Math.max(isVertical ? 236 : 112, lyricRes.topY - 56);
-        drawInstrumentalCue(ctx, W / 2, cueY, rem);
-      }
-
       ctx.restore();
 
       if (outroAlpha > 0.01) {
@@ -2125,15 +2085,6 @@ export function createVideoScene({
       lctx.restore();
 
       ctx.drawImage(lyricsCanvas, lyricsBox.x, lyricsBox.y);
-
-      const nextLyric = activeIdx + 1 < parsedLyrics.length ? parsedLyrics[activeIdx + 1] : null;
-      const gapStart = activeIdx >= 0 ? parsedLyrics[activeIdx].time : 0;
-      if (nextLyric && nextLyric.time - gapStart >= 6 && nextLyric.time - timeSec > 3.2 && (activeIdx === -1 || timeSec - gapStart > 3.5)) {
-        const rem = Math.ceil(nextLyric.time - timeSec);
-        const cueX = isVertical ? W / 2 : (lyricsBox.x + lyricsBox.w / 2);
-        const cueY = isVertical ? (lyricsBox.y - 4) : (lyricsBox.y + 8);
-        drawInstrumentalCue(ctx, cueX, cueY, rem);
-      }
     }
 
     if (outroAlpha > 0.01) {
