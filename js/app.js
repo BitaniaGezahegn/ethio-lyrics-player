@@ -204,7 +204,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v75';
+    this.cacheVersion = 'v76';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -997,8 +997,23 @@ class LyricsApp {
     this.adminSubmissionsList = document.getElementById('adminSubmissionsList');
     this.adminSubmissionsBadge = document.getElementById('adminSubmissionsBadge');
     this.r2StorageUsageText = document.getElementById('r2StorageUsageText');
+    this.r2StorageProgressBar = document.getElementById('r2StorageProgressBar');
+    this.r2StorageProgressFill = document.getElementById('r2StorageProgressFill');
     this.btnRefreshR2Stats = document.getElementById('btnRefreshR2Stats');
+    this.btnOpenR2Cleaner = document.getElementById('btnOpenR2Cleaner');
     this.btnCleanR2Orphans = document.getElementById('btnCleanR2Orphans');
+    this.r2CleanerDrawer = document.getElementById('r2CleanerDrawer');
+    this.r2CleanerFilters = document.getElementById('r2CleanerFilters');
+    this.r2CleanerSearch = document.getElementById('r2CleanerSearch');
+    this.r2CleanerSort = document.getElementById('r2CleanerSort');
+    this.btnR2SelectSafeJunk = document.getElementById('btnR2SelectSafeJunk');
+    this.btnR2SelectOld7d = document.getElementById('btnR2SelectOld7d');
+    this.btnR2SelectVisible = document.getElementById('btnR2SelectVisible');
+    this.btnR2ClearSelection = document.getElementById('btnR2ClearSelection');
+    this.r2CleanerList = document.getElementById('r2CleanerList');
+    this.r2CleanerSelectionSummary = document.getElementById('r2CleanerSelectionSummary');
+    this.btnCloseR2Cleaner = document.getElementById('btnCloseR2Cleaner');
+    this.btnR2DeleteSelected = document.getElementById('btnR2DeleteSelected');
 
     // Cloud Video Studio Elements
     this.videoStudioCover = document.getElementById('videoStudioCover');
@@ -1979,8 +1994,83 @@ class LyricsApp {
     if (this.btnRefreshR2Stats) {
       this.btnRefreshR2Stats.addEventListener('click', () => this.refreshR2StorageAudit(true));
     }
+    if (this.btnOpenR2Cleaner) {
+      this.btnOpenR2Cleaner.addEventListener('click', () => this.toggleR2CleanerDrawer());
+    }
+    if (this.btnCloseR2Cleaner) {
+      this.btnCloseR2Cleaner.addEventListener('click', () => this.toggleR2CleanerDrawer(false));
+    }
     if (this.btnCleanR2Orphans) {
       this.btnCleanR2Orphans.addEventListener('click', () => this.cleanOrphanedR2Files());
+    }
+    if (this.r2CleanerSearch) {
+      this.r2CleanerSearch.addEventListener('input', () => {
+        this._r2CleanerQuery = this.r2CleanerSearch.value || '';
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.r2CleanerSort) {
+      this.r2CleanerSort.addEventListener('change', () => {
+        this._r2CleanerSort = this.r2CleanerSort.value || 'size-desc';
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.r2CleanerFilters) {
+      this.r2CleanerFilters.addEventListener('click', (e) => {
+        const chip = e.target.closest('.r2-filter-chip');
+        if (!chip) return;
+        this._r2CleanerFilter = chip.dataset.filter || 'all';
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.r2CleanerList) {
+      this.r2CleanerList.addEventListener('change', (e) => {
+        const cb = e.target.closest('input[type="checkbox"][data-r2-key]');
+        if (!cb) return;
+        if (!this._r2SelectedKeys) this._r2SelectedKeys = new Set();
+        const key = cb.dataset.r2Key;
+        if (cb.checked) this._r2SelectedKeys.add(key);
+        else this._r2SelectedKeys.delete(key);
+        const row = cb.closest('.r2-cleaner-row');
+        if (row) row.classList.toggle('is-selected', cb.checked);
+        this._updateR2CleanerSelectionSummary();
+      });
+    }
+    if (this.btnR2SelectSafeJunk) {
+      this.btnR2SelectSafeJunk.addEventListener('click', () => {
+        const items = Array.isArray(this._r2CleanableItems) ? this._r2CleanableItems : [];
+        this._r2SelectedKeys = new Set(items.filter((i) => i.safeJunk).map((i) => i.key));
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.btnR2SelectOld7d) {
+      this.btnR2SelectOld7d.addEventListener('click', () => {
+        if (!this._r2SelectedKeys) this._r2SelectedKeys = new Set();
+        const cutoffMs = Date.now() - 7 * 24 * 3600 * 1000;
+        const visible = this._getFilteredR2CleanerItems();
+        visible.forEach((item) => {
+          if (item.uploadedMs > 0 && item.uploadedMs < cutoffMs) {
+            this._r2SelectedKeys.add(item.key);
+          }
+        });
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.btnR2SelectVisible) {
+      this.btnR2SelectVisible.addEventListener('click', () => {
+        if (!this._r2SelectedKeys) this._r2SelectedKeys = new Set();
+        this._getFilteredR2CleanerItems().forEach((item) => this._r2SelectedKeys.add(item.key));
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.btnR2ClearSelection) {
+      this.btnR2ClearSelection.addEventListener('click', () => {
+        this._r2SelectedKeys = new Set();
+        this.renderR2CleanerList();
+      });
+    }
+    if (this.btnR2DeleteSelected) {
+      this.btnR2DeleteSelected.addEventListener('click', () => this.cleanSelectedR2Files());
     }
     if (this.videoStudioRangeMode) {
       this.videoStudioRangeMode.addEventListener('change', () => {
@@ -7945,40 +8035,122 @@ class LyricsApp {
         }
       };
 
-      (tracks || []).forEach((t) => { addRef(t.audioUrl); addRef(t.cover); addRef(t.discCenter); addRef(t.artistCover); });
+      (tracks || []).forEach((t) => { addRef(t.audioUrl); addRef(t.cover); addRef(t.discCenter); addRef(t.artistCover); addRef(t.albumCover); });
       (artists || []).forEach((a) => addRef(a.cover));
       (albums || []).forEach((al) => addRef(al.cover));
       (submissions || []).forEach((s) => { addRef(s.audioUrl); addRef(s.cover); addRef(s.discCenter); });
 
       const nowMs = Date.now();
-      const orphans = (audit.objects || []).filter((obj) => {
+      const cleanable = [];
+      const orphans = [];
+
+      for (const obj of (audit.objects || [])) {
         const key = this._extractR2Key(obj.key);
-        if (!key) return false;
-        if (key.startsWith('renders/')) return false; // Managed explicitly in Cloud Video Studio
-        if (key.startsWith('render-jobs/')) {
-          const ageMs = obj.uploaded ? (nowMs - new Date(obj.uploaded).getTime()) : 0;
-          return ageMs > 24 * 3600 * 1000;
+        if (!key) continue;
+        const uploadedMs = obj.uploaded ? new Date(obj.uploaded).getTime() : 0;
+        const ageMs = uploadedMs > 0 ? Math.max(0, nowMs - uploadedMs) : 0;
+        const size = Number(obj.size) || 0;
+        const url = obj.url || '';
+
+        if (key.startsWith('renders/')) {
+          cleanable.push({
+            key, url, size, uploadedMs, ageMs,
+            category: 'render',
+            label: 'Video Render',
+            reason: 'Cloud Video Studio MP4 export',
+            safeJunk: false
+          });
+          continue;
         }
-        return !referencedKeys.has(key);
-      });
+        if (key.startsWith('render-bg/')) {
+          cleanable.push({
+            key, url, size, uploadedMs, ageMs,
+            category: 'backdrop',
+            label: 'Backdrop',
+            reason: 'Video Studio custom backdrop media',
+            safeJunk: false
+          });
+          continue;
+        }
+        if (key.startsWith('render-jobs/')) {
+          if (ageMs > 24 * 3600 * 1000) {
+            const item = {
+              key, url, size, uploadedMs, ageMs,
+              category: 'stale_job',
+              label: 'Stale Job',
+              reason: 'Render job manifest > 24h old',
+              safeJunk: true
+            };
+            cleanable.push(item);
+            orphans.push(item);
+          }
+          continue;
+        }
+        if (!referencedKeys.has(key)) {
+          const isPending = key.startsWith('pending/');
+          const item = {
+            key, url, size, uploadedMs, ageMs,
+            category: isPending ? 'pending' : 'orphan',
+            label: isPending ? 'Abandoned Pending' : 'Orphan',
+            reason: isPending ? 'Pending upload not linked to any submission' : 'Unreferenced in catalog or submissions',
+            safeJunk: true
+          };
+          cleanable.push(item);
+          orphans.push(item);
+        }
+      }
 
       this._lastR2Orphans = orphans;
-      const orphanBytes = orphans.reduce((acc, o) => acc + (o.size || 0), 0);
-      const pendingInfo = audit.byPrefix?.pending ? ` • ${audit.byPrefix.pending.count} pending` : '';
-      this.r2StorageUsageText.innerHTML =
-        `Used: <strong style="color:#fff;">${formatBytesCompact(audit.totalBytes)}</strong> / 10 GB Free (${audit.totalCount} files${pendingInfo})` +
-        (orphans.length > 0
-          ? ` • <span style="color:#fca5a5;">${orphans.length} orphan(s) (${formatBytesCompact(orphanBytes)})</span>`
-          : ` • <span style="color:#86efac;">0 orphans</span>`);
+      this._r2CleanableItems = cleanable;
+      // Pre-select safe junk by default; preserve any manual selections still present
+      const validCleanableKeys = new Set(cleanable.map((c) => c.key));
+      const nextSelected = new Set();
+      if (this._r2SelectedKeys) {
+        this._r2SelectedKeys.forEach((k) => {
+          if (validCleanableKeys.has(k)) nextSelected.add(k);
+        });
+      }
+      orphans.forEach((o) => nextSelected.add(o.key));
+      this._r2SelectedKeys = nextSelected;
 
+      const orphanBytes = orphans.reduce((acc, o) => acc + (o.size || 0), 0);
+      const rendersCount = cleanable.filter((c) => c.category === 'render').length;
+      const rendersBytes = cleanable.filter((c) => c.category === 'render').reduce((acc, c) => acc + c.size, 0);
+      const backdropsCount = cleanable.filter((c) => c.category === 'backdrop').length;
+      const freeLimitBytes = 10 * 1024 * 1024 * 1024;
+      const usedPct = Math.min(100, Math.max(0, (audit.totalBytes / freeLimitBytes) * 100));
+
+      if (this.r2StorageProgressFill) {
+        this.r2StorageProgressFill.style.width = `${Math.max(audit.totalBytes > 0 ? 1.5 : 0, usedPct).toFixed(1)}%`;
+      }
+
+      const pendingInfo = audit.byPrefix?.pending ? ` • ${audit.byPrefix.pending.count} pending` : '';
+      const renderInfo = rendersCount > 0 ? ` • ${rendersCount} render${rendersCount === 1 ? '' : 's'} (${formatBytesCompact(rendersBytes)})` : '';
+      const backdropInfo = backdropsCount > 0 ? ` • ${backdropsCount} backdrop${backdropsCount === 1 ? '' : 's'}` : '';
+      const truncWarn = audit.truncated ? ' • <span style="color:#fcd34d;">List truncated</span>' : '';
+
+      this.r2StorageUsageText.innerHTML =
+        `Used: <strong style="color:#fff;">${formatBytesCompact(audit.totalBytes)}</strong> / 10 GB Free (${audit.totalCount} files${pendingInfo}${renderInfo}${backdropInfo})` +
+        (orphans.length > 0
+          ? ` • <span style="color:#fca5a5;">${orphans.length} junk (${formatBytesCompact(orphanBytes)})</span>`
+          : ` • <span style="color:#86efac;">0 orphans</span>`) +
+        truncWarn;
+
+      if (this.btnOpenR2Cleaner) {
+        this.btnOpenR2Cleaner.style.display = cleanable.length > 0 ? 'inline-flex' : 'none';
+        this.btnOpenR2Cleaner.textContent = `Inspect & Clean (${cleanable.length})`;
+      }
       if (this.btnCleanR2Orphans) {
         this.btnCleanR2Orphans.style.display = orphans.length > 0 ? 'inline-flex' : 'none';
-        this.btnCleanR2Orphans.textContent = `Clean ${orphans.length} Orphan${orphans.length === 1 ? '' : 's'} (${formatBytesCompact(orphanBytes)})`;
+        this.btnCleanR2Orphans.textContent = `Quick Clean ${orphans.length} Junk (${formatBytesCompact(orphanBytes)})`;
+      }
+      if (this.r2CleanerDrawer && this.r2CleanerDrawer.style.display !== 'none') {
+        this.renderR2CleanerList();
       }
       if (showToastOnComplete) {
         this.showToast(orphans.length > 0
-          ? `Found ${orphans.length} orphaned R2 file(s) (${formatBytesCompact(orphanBytes)}).`
-          : 'R2 bucket is clean — no orphaned files found!');
+          ? `Found ${orphans.length} junk file(s) (${formatBytesCompact(orphanBytes)}) + ${rendersCount} render(s).`
+          : `R2 catalog is clean (${cleanable.length} cleanable studio/render item(s) available).`);
       }
     } catch (err) {
       console.warn('R2 audit error:', err);
@@ -7988,39 +8160,191 @@ class LyricsApp {
     }
   }
 
-  async cleanOrphanedR2Files() {
-    const orphans = Array.isArray(this._lastR2Orphans) ? this._lastR2Orphans : [];
-    if (orphans.length === 0) return;
+  toggleR2CleanerDrawer(forceState = null) {
+    if (!this.r2CleanerDrawer) return;
+    const isOpen = this.r2CleanerDrawer.style.display !== 'none';
+    const nextOpen = forceState === null ? !isOpen : Boolean(forceState);
+    this.r2CleanerDrawer.style.display = nextOpen ? 'flex' : 'none';
+    if (nextOpen) {
+      this.renderR2CleanerList();
+    }
+  }
 
-    const totalBytes = orphans.reduce((acc, o) => acc + (o.size || 0), 0);
-    const previewList = orphans.slice(0, 10).map((o) => `${o.key} (${formatBytesCompact(o.size)})`).join('\n')
-      + (orphans.length > 10 ? `\n...and ${orphans.length - 10} more` : '');
+  _formatR2Age(ageMs) {
+    if (!ageMs || ageMs < 60000) return 'just now';
+    const mins = Math.floor(ageMs / 60000);
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+  }
+
+  _getFilteredR2CleanerItems() {
+    const items = Array.isArray(this._r2CleanableItems) ? this._r2CleanableItems : [];
+    const filter = this._r2CleanerFilter || 'all';
+    const q = (this._r2CleanerQuery || '').trim().toLowerCase();
+    const sort = this._r2CleanerSort || 'size-desc';
+
+    const filtered = items.filter((item) => {
+      if (filter !== 'all' && item.category !== filter) return false;
+      if (q && !item.key.toLowerCase().includes(q) && !item.label.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (sort === 'age-desc') return (a.uploadedMs || 0) - (b.uploadedMs || 0);
+      if (sort === 'age-asc') return (b.uploadedMs || 0) - (a.uploadedMs || 0);
+      if (sort === 'name-asc') return a.key.localeCompare(b.key);
+      return (b.size || 0) - (a.size || 0);
+    });
+    return filtered;
+  }
+
+  _updateR2CleanerSelectionSummary() {
+    const items = Array.isArray(this._r2CleanableItems) ? this._r2CleanableItems : [];
+    const selected = this._r2SelectedKeys || new Set();
+    let count = 0;
+    let bytes = 0;
+    for (const item of items) {
+      if (selected.has(item.key)) {
+        count++;
+        bytes += item.size || 0;
+      }
+    }
+    if (this.r2CleanerSelectionSummary) {
+      this.r2CleanerSelectionSummary.textContent = `${count} file${count === 1 ? '' : 's'} selected (${formatBytesCompact(bytes)} to reclaim)`;
+    }
+    if (this.btnR2DeleteSelected) {
+      this.btnR2DeleteSelected.disabled = count === 0;
+      this.btnR2DeleteSelected.textContent = count > 0 ? `Delete ${count} (${formatBytesCompact(bytes)})` : 'Delete Selected';
+    }
+  }
+
+  renderR2CleanerList() {
+    if (!this.r2CleanerList) return;
+    const allItems = Array.isArray(this._r2CleanableItems) ? this._r2CleanableItems : [];
+    const filter = this._r2CleanerFilter || 'all';
+    const selected = this._r2SelectedKeys || new Set();
+
+    if (this.r2CleanerFilters) {
+      const counts = {
+        all: allItems.length,
+        orphan: allItems.filter((i) => i.category === 'orphan').length,
+        pending: allItems.filter((i) => i.category === 'pending').length,
+        stale_job: allItems.filter((i) => i.category === 'stale_job').length,
+        backdrop: allItems.filter((i) => i.category === 'backdrop').length,
+        render: allItems.filter((i) => i.category === 'render').length
+      };
+      const defs = [
+        ['all', 'All'],
+        ['orphan', 'Orphans'],
+        ['pending', 'Abandoned Pending'],
+        ['stale_job', 'Stale Jobs'],
+        ['backdrop', 'Backdrops'],
+        ['render', 'Video Renders']
+      ];
+      this.r2CleanerFilters.innerHTML = defs
+        .filter(([id]) => id === 'all' || counts[id] > 0)
+        .map(([id, label]) => `<button type="button" class="r2-filter-chip${filter === id ? ' active' : ''}" data-filter="${id}">${label} (${counts[id]})</button>`)
+        .join('');
+    }
+
+    const visible = this._getFilteredR2CleanerItems();
+    if (visible.length === 0) {
+      this.r2CleanerList.innerHTML = `<div style="padding:1rem; text-align:center; font-size:0.76rem; color:var(--color-text-dim);">No R2 files match this filter.</div>`;
+      this._updateR2CleanerSelectionSummary();
+      return;
+    }
+
+    this.r2CleanerList.innerHTML = visible.map((item) => {
+      const checked = selected.has(item.key);
+      const shortName = item.key.split('/').pop() || item.key;
+      const ageLabel = this._formatR2Age(item.ageMs);
+      const safeUrl = sanitizeUrl(item.url);
+      const openLink = safeUrl
+        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="r2-cleaner-open" onclick="event.stopPropagation()">View</a>`
+        : '';
+      return `
+        <label class="r2-cleaner-row${checked ? ' is-selected' : ''}">
+          <input type="checkbox" data-r2-key="${escapeHtml(item.key)}" ${checked ? 'checked' : ''} />
+          <div class="r2-cleaner-row-main">
+            <div class="r2-cleaner-row-title">
+              <span class="r2-cleaner-badge r2-badge-${escapeHtml(item.category)}">${escapeHtml(item.label)}</span>
+              <span class="r2-cleaner-key" title="${escapeHtml(item.key)}">${escapeHtml(shortName)}</span>
+            </div>
+            <div class="r2-cleaner-row-sub" title="${escapeHtml(item.key)}">${escapeHtml(item.reason)} • ${escapeHtml(ageLabel)} • ${escapeHtml(item.key)}</div>
+          </div>
+          <div class="r2-cleaner-row-right">
+            <span class="r2-cleaner-size">${formatBytesCompact(item.size)}</span>
+            ${openLink}
+          </div>
+        </label>
+      `;
+    }).join('');
+
+    this._updateR2CleanerSelectionSummary();
+  }
+
+  async cleanSelectedR2Files(explicitItems = null) {
+    const allItems = Array.isArray(this._r2CleanableItems) ? this._r2CleanableItems : [];
+    const selectedSet = this._r2SelectedKeys || new Set();
+    const targets = Array.isArray(explicitItems)
+      ? explicitItems
+      : allItems.filter((item) => selectedSet.has(item.key));
+    if (targets.length === 0) return;
+
+    const totalBytes = targets.reduce((acc, o) => acc + (o.size || 0), 0);
+    const hasRendersOrBackdrops = targets.some((t) => t.category === 'render' || t.category === 'backdrop');
+    const previewList = targets.slice(0, 10).map((o) => `[${o.label}] ${o.key} (${formatBytesCompact(o.size)})`).join('\n')
+      + (targets.length > 10 ? `\n...and ${targets.length - 10} more` : '');
 
     const confirmed = await AppDialog.confirm({
-      title: 'Clean Orphaned R2 Files',
-      message: `Permanently delete ${orphans.length} unreferenced file(s) (${formatBytesCompact(totalBytes)}) from Cloudflare R2?\n\nThis excludes active catalog tracks, pending submissions, and Cloud Video renders.`,
+      title: 'Clean Selected R2 Files',
+      message: `Permanently delete ${targets.length} selected file(s) (${formatBytesCompact(totalBytes)}) from Cloudflare R2?` +
+        (hasRendersOrBackdrops ? '\n\nNote: Your selection includes Video Renders or Studio Backdrops.' : '\n\nActive catalog tracks and pending submissions remain protected.'),
       preText: previewList,
-      confirmText: `Delete ${orphans.length} File${orphans.length === 1 ? '' : 's'}`,
+      confirmText: `Delete ${targets.length} File${targets.length === 1 ? '' : 's'}`,
       danger: true
     });
     if (!confirmed) return;
 
     try {
+      if (this.btnR2DeleteSelected) {
+        this.btnR2DeleteSelected.disabled = true;
+        this.btnR2DeleteSelected.textContent = 'Deleting...';
+      }
       if (this.btnCleanR2Orphans) {
         this.btnCleanR2Orphans.disabled = true;
         this.btnCleanR2Orphans.textContent = 'Cleaning...';
       }
-      await FirebaseService.deleteMediaFromR2(orphans.map((o) => o.key));
-      this.showToast(`Reclaimed ${formatBytesCompact(totalBytes)} from ${orphans.length} orphaned R2 file(s)!`, 3600);
+      const res = await FirebaseService.deleteMediaFromR2(targets.map((o) => o.key), { rawKeys: true });
+      const deletedSet = new Set(Array.isArray(res?.deleted) ? res.deleted : []);
+      const deletedBytes = targets.filter((t) => deletedSet.has(t.key)).reduce((acc, t) => acc + (t.size || 0), 0);
+      const deletedCount = deletedSet.size > 0 ? deletedSet.size : targets.length;
+      const failedCount = Array.isArray(res?.failed) ? res.failed.length : 0;
+
+      if (failedCount > 0) {
+        this.showToast(`Deleted ${deletedCount} file(s) (${formatBytesCompact(deletedBytes)}), ${failedCount} failed.`, 4000);
+      } else {
+        this.showToast(`Reclaimed ${formatBytesCompact(deletedBytes || totalBytes)} from ${deletedCount} R2 file(s)!`, 3600);
+      }
       await this.refreshR2StorageAudit(false);
     } catch (err) {
       AppDialog.alert({
         title: 'Cleanup Error',
-        message: err.message || 'Could not delete orphaned files.'
+        message: err.message || 'Could not delete selected R2 files.'
       });
     } finally {
+      if (this.btnR2DeleteSelected) this.btnR2DeleteSelected.disabled = false;
       if (this.btnCleanR2Orphans) this.btnCleanR2Orphans.disabled = false;
     }
+  }
+
+  async cleanOrphanedR2Files() {
+    const orphans = Array.isArray(this._lastR2Orphans) ? this._lastR2Orphans : [];
+    if (orphans.length === 0) return;
+    await this.cleanSelectedR2Files(orphans);
   }
 
   initLyricsViewPreferences() {
@@ -11496,7 +11820,6 @@ class LyricsApp {
           this.applyLyricsBulletSetting(false, false);
         }
         await this.loadTrack(trackData, false);
-        this.switchTab('lyrics');
         if (this.tiktokWatermark) this.tiktokWatermark.style.display = 'block';
         if (this.vinylDisc) {
           this.vinylDisc.classList.remove('paused');

@@ -892,40 +892,81 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     fontSpec,
     effectiveStartSec,
     preRollProgress = -1,
+    preRollSpan = 0,
     preRollStar = true
   } = options;
 
   if (!parsedLyrics.length) return { bottomY: cy, rendered: false };
-  if (activeIdx < 0 && preRollProgress >= 0 && preRollProgress < 1) {
-    if (!preRollStar) {
-      return { bottomY: cy, rendered: false };
-    }
-    const pulse = Math.sin(preRollProgress * Math.PI);
-    const orbScale = 0.72 + 0.42 * preRollProgress;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(orbScale, orbScale);
-    ctx.globalAlpha = Math.max(0.18, Math.min(0.95, (0.35 + 0.65 * pulse) * (1 - outroAlpha * 0.72)));
-    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 52);
-    glow.addColorStop(0, 'rgba(255, 220, 120, 0.42)');
-    glow.addColorStop(1, 'rgba(255, 210, 80, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, 52, 0, Math.PI * 2);
-    ctx.fill();
+  const leadTimeSec = timeSec + 0.12;
+  const handoffStartSec = typeof effectiveStartSec === 'number' && isFinite(effectiveStartSec)
+    ? effectiveStartSec
+    : parsedLyrics[0].time;
+  const hasPreRollStar = preRollStar && preRollSpan >= 0.25;
+  const postStarElapsed = leadTimeSec - handoffStartSec;
+  const STAR_EXIT_DUR = 0.38;
+  const inStarPreRoll = activeIdx < 0 && preRollProgress >= 0 && preRollProgress < 1;
+  const inStarCrossFade = hasPreRollStar && postStarElapsed >= 0 && postStarElapsed < STAR_EXIT_DUR;
 
-    ctx.fillStyle = '#ffd23f';
-    ctx.shadowColor = 'rgba(255, 210, 63, 0.75)';
-    ctx.shadowBlur = 18;
-    drawVectorFourPointStar(ctx, 0, 0, isVertical ? 18 : 20);
-    ctx.restore();
-    return { bottomY: cy + 36, rendered: false };
+  if (inStarPreRoll || inStarCrossFade) {
+    if (preRollStar) {
+      const fadeWindow = Math.min(0.55, Math.max(0.2, preRollSpan * 0.45));
+      const remainingPreRoll = Math.max(0, handoffStartSec - leadTimeSec);
+      const approachT = inStarPreRoll
+        ? Math.max(0, Math.min(1, (fadeWindow - remainingPreRoll) / Math.max(0.05, fadeWindow)))
+        : 1;
+      const exitT = inStarCrossFade
+        ? Math.max(0, Math.min(1, postStarElapsed / STAR_EXIT_DUR))
+        : 0;
+      const exitEase = 1 - Math.pow(1 - exitT, 2);
+
+      const pulse = inStarPreRoll ? Math.sin(preRollProgress * Math.PI) : 0.5;
+      const baseAlpha = Math.max(0.18, Math.min(0.95, 0.35 + 0.65 * pulse));
+      // Blend toward a calm 0.52 alpha at handoff, then dissolve smoothly to 0 during lyric entrance
+      const preHandoffAlpha = baseAlpha * (1 - approachT) + 0.52 * approachT;
+      const starAlpha = preHandoffAlpha * (1 - exitEase) * (1 - outroAlpha * 0.72);
+
+      const baseScale = inStarPreRoll ? (0.72 + 0.42 * preRollProgress) : 1.08;
+      const orbScale = (baseScale * (1 - approachT) + 1.08 * approachT) + 0.34 * exitEase;
+
+      if (starAlpha > 0.01) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(orbScale, orbScale);
+        ctx.globalAlpha = Math.max(0, Math.min(0.95, starAlpha));
+        const glowRadius = 52 + 18 * exitEase;
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowRadius);
+        glow.addColorStop(0, `rgba(255, 220, 120, ${(0.42 * (1 - exitEase * 0.35)).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(255, 210, 80, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffd23f';
+        ctx.shadowColor = 'rgba(255, 210, 63, 0.75)';
+        ctx.shadowBlur = 18 * (1 - exitEase * 0.5);
+        drawVectorFourPointStar(ctx, 0, 0, (isVertical ? 18 : 20) * (1 - exitEase * 0.28));
+        ctx.restore();
+      }
+    }
+    if (inStarPreRoll) {
+      return { bottomY: cy + 36, rendered: false };
+    }
   }
   const idx = activeIdx >= 0 ? activeIdx : 0;
   const item = parsedLyrics[idx];
   if (!item) return { bottomY: cy, rendered: false };
 
-  const a = activeIdx >= 0 ? Math.max(0.35, activeness[idx] || 1) : 0.72;
+  const rawAct = typeof activeness[idx] === 'number' ? activeness[idx] : 1;
+  const a = activeIdx >= 0 ? Math.max(0.2, rawAct) : 0.72;
+  // Smooth organic entrance for the first lyric line (cross-fades seamlessly from the pre-roll star)
+  const FIRST_LINE_ENTER_DUR = 0.48;
+  const firstLineElapsed = (idx === 0 && activeIdx === 0) ? (leadTimeSec - item.time) : 999;
+  const enterT = firstLineElapsed >= 0 && firstLineElapsed < FIRST_LINE_ENTER_DUR
+    ? Math.max(0, Math.min(1, firstLineElapsed / FIRST_LINE_ENTER_DUR))
+    : 1;
+  const enterEase = 1 - Math.pow(1 - enterT, 3);
+
   const fontPx = Math.round((isVertical ? 54 : 60) * Math.max(0.82, fontScale * 0.92));
   const lineH = Math.round(fontPx * 1.24);
   const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
@@ -938,14 +979,14 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     ? splitTwoToneLyricLines(ctx, displayText, maxWidth)
     : wrapTextLines(ctx, displayText, maxWidth).slice(0, 3);
 
-  const scale = 0.95 + 0.05 * a;
-  const slideY = (1 - a) * 10;
+  const scale = (0.95 + 0.05 * a) * (0.94 + 0.06 * enterEase);
+  const slideY = (1 - a) * 10 + (1 - enterEase) * 16;
   const totalH = lines.length * lineH;
   const startY = -((lines.length - 1) * lineH) / 2;
 
   ctx.translate(cx, cy + slideY);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = Math.max(0.08, Math.min(1, (0.35 + 0.65 * a) * (1 - outroAlpha * 0.72)));
+  ctx.globalAlpha = Math.max(0, Math.min(1, (0.35 + 0.65 * a) * enterEase * (1 - outroAlpha * 0.72)));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -1961,6 +2002,7 @@ export function createVideoScene({
             fontSpec,
             effectiveStartSec: effectiveLyricStartSec !== null ? effectiveLyricStartSec : startSec,
             preRollProgress,
+            preRollSpan,
             preRollStar
           })
         : { bottomY: lyricCy, rendered: false };

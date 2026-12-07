@@ -982,7 +982,7 @@ async function run() {
       getContext: () => ({
         save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, rotate() {}, beginPath() {}, closePath() {},
         moveTo() { calls.push('moveTo'); }, lineTo() {}, arcTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
-        arc() {}, ellipse() { calls.push('ellipse'); }, rect() {}, setLineDash() {},
+        arc() { calls.push('arc'); }, ellipse() { calls.push('ellipse'); }, rect() {}, setLineDash() {},
         fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, clearRect() {}, clip() {}, drawImage() {},
         measureText: (t) => ({ width: String(t).length * 20 }),
         fillText(t) { calls.push(`fillText:${t}`); },
@@ -1024,6 +1024,45 @@ async function run() {
   });
   const noLyricsCanvas = noLyricsScene.renderFrame(6.0, 16.7, true, 0.3, 1.0);
   assert.ok(!noLyricsCanvas._calls.some((c) => c.includes('መጀመሪያ') || c.includes('ሁለተኛ')), 'showLyrics=false must hide all synced lyric lines');
+
+  // Verify smooth cross-fade from pre-roll star into first lyric (star dissolves as first lyric fades in)
+  const crossFadeScene = createVideoScene({
+    createCanvas: mockCanvasFactory,
+    track: starTestTrack,
+    format: '9x16',
+    theme: 'theme-sacred-player',
+    startSec: 3,
+    lyricStartSec: 5,
+    endSec: 12,
+    renderOptions: { preRollStar: true, particlesEnabled: false, filmGrain: false, showLyrics: true }
+  });
+  const preStarCanvas = crossFadeScene.renderFrame(4.2, 16.7, true, 0.3, 1.2);
+  assert.ok(!preStarCanvas._calls.some((c) => c.includes('መጀመሪያ')), 'Lyric must not appear before lyricStartSec');
+  const handoffCanvas = crossFadeScene.renderFrame(4.98, 16.7, true, 0.3, 1.98);
+  assert.ok(handoffCanvas._calls.some((c) => c.includes('መጀመሪያ')) && handoffCanvas._calls.includes('arc'), 'Cross-fade window should overlap dissolving star glow and emerging first lyric');
+
+  // Verify interactive R2 Storage Cleaner DOM, app methods, and render-bg key support
+  assert.ok(
+    htmlIds.has('r2CleanerDrawer') &&
+    htmlIds.has('r2CleanerFilters') &&
+    htmlIds.has('r2CleanerSearch') &&
+    htmlIds.has('r2CleanerSort') &&
+    htmlIds.has('r2CleanerList') &&
+    htmlIds.has('btnOpenR2Cleaner') &&
+    htmlIds.has('btnR2DeleteSelected') &&
+    htmlIds.has('btnR2SelectSafeJunk'),
+    'index.html must include interactive R2 Storage Cleaner drawer and controls'
+  );
+  assert.ok(
+    appJs.includes('toggleR2CleanerDrawer(') &&
+    appJs.includes('renderR2CleanerList(') &&
+    appJs.includes('cleanSelectedR2Files('),
+    'app.js must implement interactive R2 Storage Cleaner methods'
+  );
+  assert.ok(
+    fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8').includes("val.startsWith('render-bg/')"),
+    'firebase-service.js isR2Url must recognize render-bg/ keys'
+  );
   const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
   assert.equal(unfiltered.length, 4);
   assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');

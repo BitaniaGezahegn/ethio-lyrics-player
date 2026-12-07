@@ -455,7 +455,7 @@ async function _handleGet(context) {
   let truncated = true;
   let pages = 0;
 
-  while (truncated && pages < 5) {
+  while (truncated && pages < 20) {
     pages++;
     const listed = await env.MEDIA_BUCKET.list({ cursor, limit: 500 });
     const batch = Array.isArray(listed.objects) ? listed.objects : [];
@@ -832,18 +832,39 @@ async function _handleDelete(context) {
     }
   }
 
+  const keyList = Array.from(keysToDelete);
   const deleted = [];
-  for (const k of keysToDelete) {
-    try {
-      await env.MEDIA_BUCKET.delete(k);
-      deleted.push(k);
-    } catch (delErr) {
-      console.warn('R2 delete error for key', k, delErr);
+  const failed = [];
+
+  // Prefer Cloudflare R2 batch delete (up to 500 keys per call), falling back to single-key delete
+  for (let i = 0; i < keyList.length; i += 500) {
+    const chunk = keyList.slice(i, i + 500);
+    let batchHandled = false;
+    if (chunk.length > 1) {
+      try {
+        await env.MEDIA_BUCKET.delete(chunk);
+        deleted.push(...chunk);
+        batchHandled = true;
+      } catch {
+        batchHandled = false;
+      }
+    }
+    if (!batchHandled) {
+      for (const k of chunk) {
+        try {
+          await env.MEDIA_BUCKET.delete(k);
+          deleted.push(k);
+        } catch (delErr) {
+          console.warn('R2 delete error for key', k, delErr);
+          failed.push(k);
+        }
+      }
     }
   }
 
   return jsonResponse({
-    ok: true,
-    deleted
+    ok: failed.length === 0,
+    deleted,
+    failed
   }, 200);
 }

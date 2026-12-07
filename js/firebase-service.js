@@ -280,7 +280,8 @@ export const FirebaseService = {
       val.startsWith('covers/') ||
       val.startsWith('pending/') ||
       val.startsWith('renders/') ||
-      val.startsWith('render-jobs/')
+      val.startsWith('render-jobs/') ||
+      val.startsWith('render-bg/')
     );
   },
 
@@ -323,13 +324,13 @@ export const FirebaseService = {
     return await res.json();
   },
 
-  async deleteMediaFromR2(urlsOrKeys) {
+  async deleteMediaFromR2(urlsOrKeys, { rawKeys = false } = {}) {
     const user = this.getCurrentUser();
     if (!user) throw new Error('Must be signed in to delete media from R2.');
     const idToken = await user.getIdToken();
     const items = (Array.isArray(urlsOrKeys) ? urlsOrKeys : [urlsOrKeys]).filter(Boolean);
-    const r2Items = items.filter((u) => this.isR2Url(u));
-    if (r2Items.length === 0) return { ok: true, deleted: [] };
+    const r2Items = rawKeys ? items : items.filter((u) => this.isR2Url(u));
+    if (r2Items.length === 0) return { ok: true, deleted: [], failed: [] };
 
     const res = await fetch(this._getUploadApiUrl(), {
       method: 'DELETE',
@@ -337,7 +338,7 @@ export const FirebaseService = {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${idToken}`
       },
-      body: JSON.stringify({ urls: r2Items })
+      body: JSON.stringify(rawKeys ? { keys: r2Items } : { urls: r2Items })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));

@@ -1979,7 +1979,7 @@
         <div class="modal-body">
           <div class="r2-info-banner">
             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-              <div>
+              <div style="flex:1; min-width:220px;">
                 <div style="font-weight:600; font-size:0.85rem; color:#fff; display:flex; align-items:center; gap:0.4rem;">
                   <span>Cloudflare R2 Bucket:</span>
                   <span style="color:#f4a261;">ethio-lyrics-media</span>
@@ -1987,14 +1987,52 @@
                 <div id="r2StorageUsageText" style="font-size:0.75rem; color:var(--color-text-dim); margin-top:0.2rem;">
                   Checking R2 bucket usage &amp; orphans...
                 </div>
+                <div id="r2StorageProgressBar" class="r2-storage-bar" aria-hidden="true">
+                  <div id="r2StorageProgressFill" class="r2-storage-bar-fill" style="width:0%;"></div>
+                </div>
               </div>
               <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
                 <button id="btnRefreshR2Stats" class="btn-pill" type="button" style="font-size:0.75rem; padding:0.35rem 0.7rem;">
                   Scan R2
                 </button>
+                <button id="btnOpenR2Cleaner" class="btn-pill" type="button" style="font-size:0.75rem; padding:0.35rem 0.75rem; display:none;">
+                  Inspect &amp; Clean
+                </button>
                 <button id="btnCleanR2Orphans" class="btn-pill btn-danger-pill" type="button" style="font-size:0.75rem; padding:0.35rem 0.75rem; display:none;">
                   Clean Orphans
                 </button>
+              </div>
+            </div>
+
+            <div id="r2CleanerDrawer" class="r2-cleaner-drawer" style="display:none;">
+              <div class="r2-cleaner-toolbar">
+                <div id="r2CleanerFilters" class="r2-cleaner-filters"></div>
+                <div class="r2-cleaner-controls">
+                  <input id="r2CleanerSearch" type="search" class="r2-cleaner-search" placeholder="Filter by file or key..." autocomplete="off" />
+                  <select id="r2CleanerSort" class="r2-cleaner-sort" aria-label="Sort R2 files">
+                    <option value="size-desc">Largest First</option>
+                    <option value="age-desc">Oldest First</option>
+                    <option value="age-asc">Newest First</option>
+                    <option value="name-asc">Name (A-Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="r2-cleaner-quick-actions">
+                <button id="btnR2SelectSafeJunk" class="btn-pill r2-quick-btn" type="button">Select Safe Junk</button>
+                <button id="btnR2SelectOld7d" class="btn-pill r2-quick-btn" type="button">Select &gt; 7 Days</button>
+                <button id="btnR2SelectVisible" class="btn-pill r2-quick-btn" type="button">Select All Shown</button>
+                <button id="btnR2ClearSelection" class="btn-pill r2-quick-btn" type="button">Clear</button>
+              </div>
+
+              <div id="r2CleanerList" class="r2-cleaner-list"></div>
+
+              <div class="r2-cleaner-footer">
+                <div id="r2CleanerSelectionSummary" class="r2-cleaner-summary">0 files selected (0 B)</div>
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                  <button id="btnCloseR2Cleaner" class="btn-pill" type="button" style="font-size:0.74rem; padding:0.32rem 0.7rem;">Close</button>
+                  <button id="btnR2DeleteSelected" class="btn-pill btn-danger-pill" type="button" style="font-size:0.74rem; padding:0.35rem 0.85rem;" disabled>Delete Selected</button>
+                </div>
               </div>
             </div>
           </div>
