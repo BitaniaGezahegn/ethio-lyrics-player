@@ -2091,6 +2091,18 @@
                     <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
                     <span>Only show lyrics within the Start–End timeframe</span>
                   </label>
+
+                  <!-- Quick 2-Tap Lyric Range Picker -->
+                  <div id="videoStudioLyricPickerBox" class="video-studio-lyric-picker" style="display:none;">
+                    <div class="video-studio-lyric-picker-head">
+                      <div style="display:flex; flex-wrap:wrap; gap:0.35rem; align-items:center;">
+                        <button id="btnClipPickStart" type="button" class="btn-pill video-studio-chip active" style="font-size:0.71rem; padding:0.22rem 0.58rem;">1. Pick Start Line</button>
+                        <button id="btnClipPickEnd" type="button" class="btn-pill video-studio-chip" style="font-size:0.71rem; padding:0.22rem 0.58rem;">2. Pick End Line</button>
+                      </div>
+                      <span id="videoStudioClipSpanBadge" style="font-size:0.72rem; color:var(--color-gold, #e5b95a); font-weight:700;">Clip: 0:45</span>
+                    </div>
+                    <div id="videoStudioLyricPickerList" class="video-studio-lyric-picker-list"></div>
+                  </div>
                 </div>
               </div>
 
@@ -2174,7 +2186,12 @@
               <div id="videoStudioPreviewSection" class="video-studio-preview-box">
                 <div class="video-studio-preview-header">
                   <span>4 · Live Preview</span>
-                  <span id="videoStudioPreviewSizeLabel" style="color:var(--color-text-dim); font-weight:500;">1080 × 1920 • 9:16</span>
+                  <div style="display:flex; align-items:center; gap:0.5rem;">
+                    <span id="videoStudioPreviewSizeLabel" style="color:var(--color-text-dim); font-weight:500;">1080 × 1920 • 9:16</span>
+                    <button id="btnVideoStudioFullscreenPreview" type="button" class="btn-pill" style="font-size:0.7rem; padding:0.22rem 0.56rem;" title="Expand Live Preview to Fullscreen">
+                      Fullscreen
+                    </button>
+                  </div>
                 </div>
                 <div id="videoStudioPreviewStage" class="video-studio-preview-stage is-vertical">
                   <canvas id="videoStudioPreviewCanvas" class="video-studio-preview-canvas"></canvas>
@@ -2323,7 +2340,7 @@
                     <div class="video-studio-grid-3">
                       <div class="video-studio-field">
                         <label for="videoStudioAudioSpeed">Speed (<span id="videoStudioAudioSpeedLabel">1.00x</span>)</label>
-                        <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.02" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
+                        <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
                       </div>
                       <div class="video-studio-field">
                         <label for="videoStudioAudioReverb">Reverb Space</label>

@@ -815,10 +815,24 @@ async function run() {
     htmlIds.has('videoStudioAudio8d') &&
     htmlIds.has('videoStudioFontStyle') &&
     htmlIds.has('btnVideoStudioAuditionAudio') &&
+    htmlIds.has('btnVideoStudioFullscreenPreview') &&
+    htmlIds.has('videoStudioLyricPickerBox') &&
+    htmlIds.has('btnClipPickStart') &&
+    htmlIds.has('btnClipPickEnd') &&
+    htmlIds.has('videoStudioLyricPickerList') &&
     htmlIds.has('btnVideoStudioResetPrefs') &&
     htmlIds.has('videoStudioBgCard'),
-    'index.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, and Sound Audition toggle'
+    'index.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, Sound Audition, Fullscreen toggle, and 2-tap lyric picker'
   );
+  assert.ok(
+    appJs.includes('_getVideoStudioConfig()') &&
+    appJs.includes('_syncAudioFxSummaryAndLive()') &&
+    appJs.includes('toggleVideoStudioAuditionAudio()') &&
+    appJs.includes('toggleVideoStudioFullscreenPreview()') &&
+    appJs.includes('_renderVideoStudioLyricPicker()'),
+    'app.js must define core Video Studio config, Audio FX sync, audition, fullscreen, and lyric range picker methods'
+  );
+  assert.ok(html.includes('id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01"'), 'Speed slider must use step=0.01 so presets match cleanly');
   assert.ok(swSrc.includes('./js/utils/video-audio-fx.js'), 'sw.js must precache ./js/utils/video-audio-fx.js');
   assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
   assert.equal(normalizeVideoTheme('theme-sacred-player'), 'theme-sacred-player');

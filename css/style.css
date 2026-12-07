@@ -10224,6 +10224,7 @@ elm-logo {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-width: 0;
 }
 
 .video-studio-field label {
@@ -10285,6 +10286,7 @@ elm-logo {
   width: 15px;
   height: 15px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .video-studio-options-body {
@@ -10566,10 +10568,12 @@ elm-logo {
   padding: 0.28rem 0.65rem;
 }
 
-.video-studio-chip.active {
-  background: rgba(229, 185, 90, 0.2);
+.btn-pill.video-studio-chip.active,
+.btn-pill.video-studio-chip.active:hover {
+  background: rgba(229, 185, 90, 0.24);
   border-color: var(--color-gold, #e5b95a);
   color: #fce7b2;
+  box-shadow: 0 0 0 1px rgba(229, 185, 90, 0.45);
 }
 
 .video-studio-chip-upload {
@@ -10662,6 +10666,130 @@ elm-logo {
 
 .video-studio-option-group .video-studio-group-title {
   margin-bottom: 0.25rem;
+}
+
+.video-studio-lyric-picker {
+  margin-top: 0.55rem;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.video-studio-lyric-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.video-studio-lyric-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.video-studio-lyric-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.38rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.video-studio-lyric-pick-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.video-studio-lyric-pick-row.is-in-range {
+  background: rgba(229, 185, 90, 0.11);
+  border-color: rgba(229, 185, 90, 0.25);
+  color: #fff;
+}
+
+.video-studio-lyric-pick-row.is-bound {
+  background: rgba(229, 185, 90, 0.2);
+  border-color: rgba(229, 185, 90, 0.55);
+  color: #fef3c7;
+}
+
+.video-studio-lyric-pick-ts {
+  font-family: monospace;
+  font-size: 0.72rem;
+  color: var(--color-gold, #e5b95a);
+  flex-shrink: 0;
+}
+
+.video-studio-lyric-pick-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-studio-lyric-pick-tag {
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
+  background: var(--color-gold, #e5b95a);
+  color: #110b06;
+  flex-shrink: 0;
+}
+
+.video-studio-preview-box:fullscreen,
+.video-studio-preview-box.is-lightbox-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border-radius: 0;
+  border: none;
+  background: #060609;
+  justify-content: space-between;
+}
+
+.video-studio-preview-box:fullscreen .video-studio-preview-stage,
+.video-studio-preview-box.is-lightbox-fullscreen .video-studio-preview-stage {
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+  padding: 0.25rem;
+}
+
+.video-studio-preview-box:fullscreen .video-studio-preview-stage.is-vertical .video-studio-preview-canvas,
+.video-studio-preview-box.is-lightbox-fullscreen .video-studio-preview-stage.is-vertical .video-studio-preview-canvas {
+  max-height: 100%;
+  width: auto;
+}
+
+.video-studio-preview-box:fullscreen .video-studio-preview-stage.is-landscape .video-studio-preview-canvas,
+.video-studio-preview-box.is-lightbox-fullscreen .video-studio-preview-stage.is-landscape .video-studio-preview-canvas {
+  max-height: 100%;
+  max-width: 100%;
+  width: auto;
 }
 
 .render-section-heading {
