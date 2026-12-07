@@ -58,13 +58,30 @@ export function isFullBleedVideoTheme(theme) {
   return t === 'theme-sacred-player' || t === 'theme-minimal-devotion' || t === 'theme-live-stage';
 }
 
-export function filterLyricsForRange(parsedLyrics, startSec, endSec, onlyClipLyrics = true) {
+export function filterLyricsForRange(parsedLyrics, startSec, endSec, onlyClipLyrics = true, lyricStartSec = null) {
   if (!Array.isArray(parsedLyrics) || parsedLyrics.length === 0) return [];
   if (!onlyClipLyrics) return parsedLyrics;
 
   const s = Math.max(0, Number(startSec) || 0);
   const e = Number(endSec);
   if (!isFinite(e) || e <= s) return parsedLyrics;
+
+  // Strict lyric-line boundary mode: when a specific start line is picked
+  // (optionally with an earlier audio pre-roll at `startSec`), never include
+  // the preceding line or any line at/after `endSec`.
+  if (typeof lyricStartSec === 'number' && isFinite(lyricStartSec)) {
+    const ls = Math.max(0, lyricStartSec);
+    const out = [];
+    for (let i = 0; i < parsedLyrics.length; i++) {
+      const line = parsedLyrics[i];
+      if (line.time >= ls - 0.08 && line.time < e - 0.05) {
+        if (out.length === 0 || out[out.length - 1] !== line) {
+          out.push(line);
+        }
+      }
+    }
+    if (out.length > 0) return out;
+  }
 
   const activeAtStart = LyricsParser.getActiveIndex(parsedLyrics, s);
   const out = [];
@@ -669,10 +686,36 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     outroAlpha,
     accentPalette,
     fontSpec,
-    effectiveStartSec
+    effectiveStartSec,
+    preRollProgress = -1
   } = options;
 
   if (!parsedLyrics.length) return { bottomY: cy, rendered: false };
+  if (activeIdx < 0 && preRollProgress >= 0 && preRollProgress < 1) {
+    const pulse = Math.sin(preRollProgress * Math.PI);
+    const orbScale = 0.72 + 0.42 * preRollProgress;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(orbScale, orbScale);
+    ctx.globalAlpha = Math.max(0.18, Math.min(0.95, (0.35 + 0.65 * pulse) * (1 - outroAlpha * 0.72)));
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 52);
+    glow.addColorStop(0, 'rgba(255, 220, 120, 0.42)');
+    glow.addColorStop(1, 'rgba(255, 210, 80, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${isVertical ? 36 : 40}px ${FONT_UI}`;
+    ctx.fillStyle = '#ffd23f';
+    ctx.shadowColor = 'rgba(255, 210, 63, 0.75)';
+    ctx.shadowBlur = 18;
+    ctx.fillText('✦', 0, 0);
+    ctx.restore();
+    return { bottomY: cy + 36, rendered: false };
+  }
   const idx = activeIdx >= 0 ? activeIdx : 0;
   const item = parsedLyrics[idx];
   if (!item) return { bottomY: cy, rendered: false };
@@ -1440,6 +1483,7 @@ export function createVideoScene({
   theme = 'theme-apple-kinetic',
   startSec = 0,
   endSec = 0,
+  lyricStartSec = null,
   outputDurationSec = null,
   playbackSpeed = null,
   onlyClipLyrics = true,
@@ -1526,8 +1570,11 @@ export function createVideoScene({
   fadeMask.addColorStop(0.87, 'rgba(0, 0, 0, 1)');
   fadeMask.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
+  const effectiveLyricStartSec = (typeof lyricStartSec === 'number' && isFinite(lyricStartSec) && lyricStartSec >= startSec)
+    ? lyricStartSec
+    : null;
   const fullParsed = LyricsParser.parse(track.lrc || '');
-  const parsedLyrics = filterLyricsForRange(fullParsed, startSec, endSec, onlyClipLyrics);
+  const parsedLyrics = filterLyricsForRange(fullParsed, startSec, endSec, onlyClipLyrics, effectiveLyricStartSec);
 
   const baseFontPx = Math.round((isVertical ? 40 : 42) * fontScale);
   const activeScale = isVertical ? 1.15 : 1.18;
@@ -1605,9 +1652,16 @@ export function createVideoScene({
       : 0;
 
     // Audio-reactive energy (real PCM energy in cloud render, or subtle synthetic musical swell in preview)
+    const preRollSpan = effectiveLyricStartSec !== null ? (effectiveLyricStartSec - startSec) : 0;
+    const inPreRoll = preRollSpan >= 0.25 && (timeSec + 0.12) < effectiveLyricStartSec;
+    const preRollProgress = inPreRoll
+      ? Math.max(0, Math.min(0.999, (timeSec - startSec) / Math.max(0.25, preRollSpan - 0.12)))
+      : -1;
     const rawEnergy = typeof energyInput === 'number' && isFinite(energyInput)
       ? Math.max(0, Math.min(1, energyInput))
-      : (0.28 + 0.22 * Math.sin(visualAnimSec * 2.6) + 0.12 * Math.sin(visualAnimSec * 5.1));
+      : (inPreRoll
+        ? (0.18 + 0.52 * Math.pow(preRollProgress, 1.6))
+        : (0.28 + 0.22 * Math.sin(visualAnimSec * 2.6) + 0.12 * Math.sin(visualAnimSec * 5.1)));
     const energy = audioReactive ? rawEnergy : 0;
 
     if (isFullBleed) {
@@ -1684,7 +1738,8 @@ export function createVideoScene({
         outroAlpha,
         accentPalette: resolvedPalette,
         fontSpec,
-        effectiveStartSec: startSec
+        effectiveStartSec: effectiveLyricStartSec !== null ? effectiveLyricStartSec : startSec,
+        preRollProgress
       });
 
       if (resolvedTheme === 'theme-sacred-player') {

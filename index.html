@@ -2091,6 +2091,15 @@
                     <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
                     <span>Only show lyrics within the Start–End timeframe</span>
                   </label>
+                  <div id="videoStudioClipIntroField" class="video-studio-field" style="display:none; margin-top:0.55rem;">
+                    <label for="videoStudioClipIntroFx">Clip Intro Lead-In (1s Before Lyric)</label>
+                    <select id="videoStudioClipIntroFx" class="form-input">
+                      <option value="breath-swell" selected>Warm Breath Swell (Recommended)</option>
+                      <option value="sanctuary-chime">Sanctuary Bell Chime</option>
+                      <option value="cinematic-whoosh">Cinematic Air Whoosh</option>
+                      <option value="off">Direct Start (No Lead-In)</option>
+                    </select>
+                  </div>
 
                   <!-- Quick 2-Tap Lyric Range Picker -->
                   <div id="videoStudioLyricPickerBox" class="video-studio-lyric-picker" style="display:none;">

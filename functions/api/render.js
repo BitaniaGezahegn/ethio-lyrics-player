@@ -170,6 +170,16 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'endSec must be greater than startSec.' }, 400);
   }
 
+  const rawLyricStart = body.lyricStartSec !== null && body.lyricStartSec !== undefined
+    ? Number(body.lyricStartSec)
+    : NaN;
+  const lyricStartSec = isFinite(rawLyricStart) && rawLyricStart >= startSec && rawLyricStart < endSec
+    ? rawLyricStart
+    : null;
+  const clipIntroFx = ['off', 'breath-swell', 'sanctuary-chime', 'cinematic-whoosh'].includes(body.clipIntroFx)
+    ? body.clipIntroFx
+    : (lyricStartSec !== null && lyricStartSec - startSec >= 0.35 ? 'breath-swell' : 'off');
+
   const jobId = `render_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const jobSpec = {
     jobId,
@@ -188,6 +198,8 @@ export async function onRequestPost(context) {
     fps,
     startSec,
     endSec,
+    lyricStartSec,
+    clipIntroFx,
     onlyClipLyrics: body.onlyClipLyrics !== false,
     estimatedRenderSec: Math.max(15, Math.min(3600, Math.round(Number(body.estimatedRenderSec) || 60))),
     renderOptions: body.renderOptions && typeof body.renderOptions === 'object' ? {

@@ -19,8 +19,10 @@ import {
 } from '../js/video-canvas-renderer.js';
 import {
   buildFfmpegAudioFilters,
+  buildFfmpegIntroSfxSpec,
   estimateOutputDurationSec,
-  normalizeAudioFxOptions
+  normalizeAudioFxOptions,
+  normalizeClipIntroFx
 } from '../js/utils/video-audio-fx.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -218,25 +220,50 @@ function extractVideoSampleFrame(videoPath, destPngPath) {
   }
 }
 
-function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec, audioFx, normalizeAudio, smoothFades }) {
+function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec, audioFx, normalizeAudio, smoothFades, preRollSec = 0, clipIntroFx = 'off' }) {
   const filters = buildFfmpegAudioFilters(audioFx, {
     normalizeAudio,
     smoothFades,
     sourceClipSec,
-    startSec
+    startSec,
+    preRollSec
   });
-  const args = [
-    '-y',
-    '-ss', startSec.toFixed(3),
-    '-t', sourceClipSec.toFixed(3),
-    '-i', audioPath,
-    ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
-    '-c:a', 'pcm_s16le',
-    '-ar', '48000',
-    '-ac', '2',
-    destWavPath
-  ];
-  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d})...`);
+  const preOutSec = preRollSec > 0 ? (preRollSec / Math.max(0.5, Number(audioFx?.speedRate) || 1.0)) : 0;
+  const sfxSpec = buildFfmpegIntroSfxSpec(clipIntroFx, preOutSec);
+
+  let args;
+  if (sfxSpec) {
+    const songChain = `[0:a]aresample=48000,aformat=channel_layouts=stereo${filters.length > 0 ? `,${filters.join(',')}` : ''}[song]`;
+    const sfxChain = `[1:a]aresample=48000,aformat=channel_layouts=stereo,${sfxSpec.sfxFilter}[sfx]`;
+    const mixChain = `[song][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[outa]`;
+    args = [
+      '-y',
+      '-ss', startSec.toFixed(3),
+      '-t', sourceClipSec.toFixed(3),
+      '-i', audioPath,
+      '-f', 'lavfi',
+      '-i', sfxSpec.lavfiInput,
+      '-filter_complex', `${songChain};${sfxChain};${mixChain}`,
+      '-map', '[outa]',
+      '-c:a', 'pcm_s16le',
+      '-ar', '48000',
+      '-ac', '2',
+      destWavPath
+    ];
+  } else {
+    args = [
+      '-y',
+      '-ss', startSec.toFixed(3),
+      '-t', sourceClipSec.toFixed(3),
+      '-i', audioPath,
+      ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+      '-c:a', 'pcm_s16le',
+      '-ar', '48000',
+      '-ac', '2',
+      destWavPath
+    ];
+  }
+  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d}, intro=${clipIntroFx})...`);
   execFileSync('ffmpeg', args, { stdio: 'pipe' });
   const probed = probeAudioDuration(destWavPath);
   return probed > 0 ? probed : estimateOutputDurationSec(sourceClipSec, audioFx);
@@ -258,6 +285,7 @@ async function renderFormat({
   fps,
   startSec,
   endSec,
+  lyricStartSec = null,
   onlyClipLyrics,
   renderOptions,
   outputMp4Path
@@ -281,6 +309,7 @@ async function renderFormat({
     theme,
     startSec,
     endSec,
+    lyricStartSec,
     outputDurationSec: outDur,
     playbackSpeed: bgSpeedRate,
     onlyClipLyrics,
@@ -440,6 +469,15 @@ async function main() {
   const startSec = Math.max(0, Number(args['start-sec'] ?? process.env.START_SEC ?? jobSpec.startSec ?? 0) || 0);
   const requestedEnd = Number(args['end-sec'] ?? process.env.END_SEC ?? jobSpec.endSec ?? probedDuration);
   const endSec = Math.min(probedDuration, isFinite(requestedEnd) && requestedEnd > startSec ? requestedEnd : probedDuration);
+  const rawLyricStart = args['lyric-start-sec'] ?? process.env.LYRIC_START_SEC ?? jobSpec.lyricStartSec;
+  const lyricStartNum = rawLyricStart !== null && rawLyricStart !== undefined ? Number(rawLyricStart) : NaN;
+  const lyricStartSec = isFinite(lyricStartNum) && lyricStartNum >= startSec && lyricStartNum < endSec
+    ? lyricStartNum
+    : null;
+  const preRollSec = lyricStartSec !== null ? Math.max(0, lyricStartSec - startSec) : 0;
+  const clipIntroFx = preRollSec >= 0.35
+    ? normalizeClipIntroFx(args['clip-intro-fx'] ?? process.env.CLIP_INTRO_FX ?? jobSpec.clipIntroFx ?? 'breath-swell')
+    : 'off';
 
   const rawOnlyClip = args['only-clip-lyrics'] ?? process.env.ONLY_CLIP_LYRICS ?? jobSpec.onlyClipLyrics;
   const isSubClip = startSec > 0.5 || endSec < (probedDuration - 0.5);
@@ -530,7 +568,9 @@ async function main() {
     sourceClipSec: clipDurationSec,
     audioFx,
     normalizeAudio: opts.normalizeAudio !== false,
-    smoothFades: opts.smoothFades !== false
+    smoothFades: opts.smoothFades !== false,
+    preRollSec,
+    clipIntroFx
   });
   const energyCurve = needEnergy ? extractAudioEnergyCurve(processedAudioPath, 0, outputDurationSec, fps) : null;
 
@@ -555,6 +595,7 @@ async function main() {
         fps,
         startSec,
         endSec,
+        lyricStartSec,
         onlyClipLyrics,
         renderOptions: jobSpec.renderOptions || null,
         outputMp4Path

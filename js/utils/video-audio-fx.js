@@ -63,6 +63,72 @@ export const AUDIO_FX_PRESETS = {
 
 const REVERB_LEVELS = new Set(['none', 'room', 'cathedral', 'deep']);
 const WARMTH_PRESETS = new Set(['flat', 'analog', 'choir', 'bass', 'bright']);
+export const CLIP_INTRO_FX_MODES = ['off', 'breath-swell', 'sanctuary-chime', 'cinematic-whoosh'];
+
+export function normalizeClipIntroFx(mode) {
+  return CLIP_INTRO_FX_MODES.includes(mode) ? mode : 'breath-swell';
+}
+
+/**
+ * Resolves exact clip audio bounds (including optional 1s pre-roll engagement lead-in)
+ * separately from lyricStartSec so the previous line is never accidentally shown.
+ */
+export function resolveClipTiming({
+  startSec = 0,
+  endSec = 0,
+  rangeMode = 'full',
+  clipIntroFx = 'breath-swell',
+  audioFx = null
+} = {}) {
+  const s = Math.max(0, Number(startSec) || 0);
+  const e = Math.max(s + 0.5, Number(endSec) || (s + 0.5));
+  const introMode = rangeMode === 'clip' ? normalizeClipIntroFx(clipIntroFx) : 'off';
+  const desiredPreRoll = introMode !== 'off' && s >= 0.35 ? 1.0 : 0;
+  const audioStartSec = Math.max(0, Number((s - desiredPreRoll).toFixed(2)));
+  const preRollSec = Number((s - audioStartSec).toFixed(2));
+  const sourceSpanSec = Math.max(0.5, e - audioStartSec);
+  const outputDurationSec = estimateOutputDurationSec(sourceSpanSec, audioFx);
+
+  return {
+    introMode,
+    lyricStartSec: s,
+    audioStartSec,
+    preRollSec,
+    endSec: e,
+    sourceSpanSec,
+    outputDurationSec
+  };
+}
+
+/**
+ * Synthesizes an FFmpeg lavfi pre-roll sound effect descriptor for the 1s lead-in before the drop.
+ */
+export function buildFfmpegIntroSfxSpec(clipIntroFx, preRollSec) {
+  const mode = normalizeClipIntroFx(clipIntroFx);
+  const dur = Math.max(0, Number(preRollSec) || 0);
+  if (mode === 'off' || dur < 0.35) return null;
+
+  if (mode === 'sanctuary-chime') {
+    const total = (dur + 0.45).toFixed(2);
+    return {
+      lavfiInput: `sine=f=587.33:d=${total}`,
+      sfxFilter: `aecho=0.8:0.86:85|195:0.42|0.25,afade=t=in:st=0:d=0.05,afade=t=out:st=0.18:d=${(dur + 0.2).toFixed(2)}:curve=exp,volume=0.16`
+    };
+  }
+  if (mode === 'cinematic-whoosh') {
+    const total = (dur + 0.25).toFixed(2);
+    return {
+      lavfiInput: `noise=color=pink:d=${total}:a=0.22`,
+      sfxFilter: `bandpass=f=880:w=1150,afade=t=in:st=0:d=${(dur * 0.85).toFixed(2)}:curve=qsin,afade=t=out:st=${(dur * 0.88).toFixed(2)}:d=0.30:curve=qsin`
+    };
+  }
+  // default: 'breath-swell'
+  const total = (dur + 0.3).toFixed(2);
+  return {
+    lavfiInput: `noise=color=pink:d=${total}:a=0.14`,
+    sfxFilter: `lowpass=f=2200,afade=t=in:st=0:d=${(dur * 0.82).toFixed(2)}:curve=qsin,afade=t=out:st=${(dur * 0.92).toFixed(2)}:d=0.32:curve=qsin`
+  };
+}
 
 export function normalizeAudioFxOptions(raw) {
   const input = raw && typeof raw === 'object' ? raw : {};
@@ -116,7 +182,8 @@ export function buildFfmpegAudioFilters(rawFx, {
   normalizeAudio = true,
   smoothFades = true,
   sourceClipSec = 30,
-  startSec = 0
+  startSec = 0,
+  preRollSec = 0
 } = {}) {
   const fx = normalizeAudioFxOptions(rawFx);
   const filters = [];
@@ -186,16 +253,21 @@ export function buildFfmpegAudioFilters(rawFx, {
 
   // 5. Smooth Fade In / Out aligned to altered output duration
   const outDuration = estimateOutputDurationSec(sourceClipSec, fx);
-  if (smoothFades) {
-    const fadeInSec = startSec > 0.5
-      ? Math.min(1.5, outDuration * 0.15)
-      : Math.min(0.4, outDuration * 0.05);
-    const fadeOutSec = Math.min(2.2, outDuration * 0.2);
+  if (smoothFades || preRollSec >= 0.35) {
+    const preOutSec = preRollSec > 0 ? (preRollSec / fx.speedRate) : 0;
+    const fadeInSec = preRollSec >= 0.35
+      ? Math.min(1.2, Math.max(0.55, preOutSec * 0.95))
+      : (startSec > 0.5
+          ? Math.min(1.5, outDuration * 0.15)
+          : Math.min(0.4, outDuration * 0.05));
+    const fadeOutSec = smoothFades ? Math.min(2.2, outDuration * 0.2) : 0.05;
     const fadeOutStart = Math.max(0, outDuration - fadeOutSec);
     filters.push(
-      `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin`,
-      `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`
+      `afade=t=in:st=0:d=${fadeInSec.toFixed(3)}:curve=qsin`
     );
+    if (smoothFades) {
+      filters.push(`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutSec.toFixed(3)}:curve=qsin`);
+    }
   }
 
   // 6. Broadcast loudness normalization (-14 LUFS) or protective ceiling limiter
@@ -388,7 +460,7 @@ export class VideoAudioFxPreview {
     this.audioEl.load();
   }
 
-  async playFromSourceTime(sourceSec, rawFx) {
+  async playFromSourceTime(sourceSec, rawFx, introOpts = null) {
     this._ensureAudioElement();
     if (!this.audioEl || !this.currentUrl) return;
     this._ensureGraph();
@@ -399,6 +471,65 @@ export class VideoAudioFxPreview {
     try {
       this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
       await this.audioEl.play();
+      if (introOpts && introOpts.preRollSec >= 0.35 && introOpts.introMode && introOpts.introMode !== 'off') {
+        const delayMs = Math.max(0, ((introOpts.lyricStartSec || 0) - (Number(sourceSec) || 0)) * 1000);
+        if (delayMs > 120) {
+          this.playPreRollSfx(introOpts.introMode, delayMs / 1000);
+        }
+      }
+    } catch { }
+  }
+
+  playPreRollSfx(mode = 'breath-swell', durationSec = 1.0) {
+    if (!this.audioCtx || mode === 'off') return;
+    try {
+      const ctx = this.audioCtx;
+      const now = ctx.currentTime;
+      const dur = Math.max(0.35, Math.min(1.5, Number(durationSec) || 1.0));
+
+      if (mode === 'sanctuary-chime') {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.09, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.3);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.32);
+        return;
+      }
+
+      // Soft pink noise swell ('breath-swell' or 'cinematic-whoosh')
+      const bufSize = Math.max(1, Math.floor(ctx.sampleRate * (dur + 0.25)));
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029;
+        b1 = 0.985 * b1 + w * 0.032;
+        b2 = 0.950 * b2 + w * 0.048;
+        data[i] = (b0 + b1 + b2 + w * 0.04) * 0.6;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = mode === 'cinematic-whoosh' ? 'bandpass' : 'lowpass';
+      filter.frequency.setValueAtTime(mode === 'cinematic-whoosh' ? 420 : 600, now);
+      filter.frequency.exponentialRampToValueAtTime(mode === 'cinematic-whoosh' ? 2400 : 2200, now + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(mode === 'cinematic-whoosh' ? 0.16 : 0.11, now + dur * 0.9);
+      gain.gain.linearRampToValueAtTime(0.001, now + dur + 0.2);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
     } catch { }
   }
 

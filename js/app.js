@@ -23,7 +23,9 @@ import {
   AUDIO_FX_PRESETS,
   VideoAudioFxPreview,
   estimateOutputDurationSec,
-  normalizeAudioFxOptions
+  normalizeAudioFxOptions,
+  normalizeClipIntroFx,
+  resolveClipTiming
 } from './utils/video-audio-fx.js';
 import './components/elm-logo.js';
 
@@ -1024,6 +1026,8 @@ class LyricsApp {
     this.btnVideoStudioSetEndNow = document.getElementById('btnVideoStudioSetEndNow');
     this.videoStudioOnlyClipField = document.getElementById('videoStudioOnlyClipField');
     this.videoStudioOnlyClipLyrics = document.getElementById('videoStudioOnlyClipLyrics');
+    this.videoStudioClipIntroField = document.getElementById('videoStudioClipIntroField');
+    this.videoStudioClipIntroFx = document.getElementById('videoStudioClipIntroFx');
     this.videoStudioLyricPickerBox = document.getElementById('videoStudioLyricPickerBox');
     this.btnClipPickStart = document.getElementById('btnClipPickStart');
     this.btnClipPickEnd = document.getElementById('btnClipPickEnd');
@@ -2004,12 +2008,16 @@ class LyricsApp {
       this.videoStudioAudioReactive,
       this.videoStudioSpectrumRing,
       this.videoStudioLineSweep,
-      this.videoStudioEndCard
+      this.videoStudioEndCard,
+      this.videoStudioClipIntroFx
     ].forEach((el) => {
       if (el) {
         el.addEventListener('change', () => {
           if (el === this.videoStudioTheme) {
             this._syncVideoStudioScreenCards();
+          }
+          if (el === this.videoStudioClipIntroFx) {
+            this._renderVideoStudioLyricPicker();
           }
           this._syncVideoStudioContextStates();
           this._saveVideoStudioPrefs();
@@ -2127,7 +2135,7 @@ class LyricsApp {
     if (this.btnVideoStudioSetStartNow) {
       this.btnVideoStudioSetStartNow.addEventListener('click', () => {
         if (this.videoStudioStartInput && this.player) {
-          this.videoStudioStartInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+          this.videoStudioStartInput.value = this._formatTimelineExactSec(this.player.currentTime || 0);
           this._renderVideoStudioLyricPicker();
           this._updateVideoStudioEstimate();
           this._rebuildVideoStudioPreview();
@@ -2137,7 +2145,7 @@ class LyricsApp {
     if (this.btnVideoStudioSetEndNow) {
       this.btnVideoStudioSetEndNow.addEventListener('click', () => {
         if (this.videoStudioEndInput && this.player) {
-          this.videoStudioEndInput.value = this._formatTimelineSec(this.player.currentTime || 0);
+          this.videoStudioEndInput.value = this._formatTimelineExactSec(this.player.currentTime || 0);
           this._renderVideoStudioLyricPicker();
           this._updateVideoStudioEstimate();
           this._rebuildVideoStudioPreview();
@@ -11536,6 +11544,17 @@ class LyricsApp {
     return `${mins}:${String(rem).padStart(2, '0')}`;
   }
 
+  _formatTimelineExactSec(sec) {
+    const raw = Math.max(0, Number(sec) || 0);
+    const rounded = Math.round(raw * 100) / 100;
+    const mins = Math.floor(rounded / 60);
+    const rem = Math.round((rounded - mins * 60) * 100) / 100;
+    const whole = Math.floor(rem);
+    const centis = Math.round((rem - whole) * 100);
+    const base = `${mins}:${String(whole).padStart(2, '0')}`;
+    return centis > 0 ? `${base}.${String(centis).padStart(2, '0')}` : base;
+  }
+
   _hasVideoStudioSavedTheme() {
     try {
       const raw = localStorage.getItem('ethio_video_studio_prefs');
@@ -11596,6 +11615,7 @@ class LyricsApp {
     if (this.videoStudioRangeMode) this.videoStudioRangeMode.value = 'full';
     if (this.videoStudioFps) this.videoStudioFps.value = '60';
     if (this.videoStudioOnlyClipLyrics) this.videoStudioOnlyClipLyrics.checked = true;
+    if (this.videoStudioClipIntroFx) this.videoStudioClipIntroFx.value = 'breath-swell';
     if (this.videoStudioFontStyle) this.videoStudioFontStyle.value = 'poster-black';
     if (this.videoStudioLyricSize) this.videoStudioLyricSize.value = 'auto';
     if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'auto';
@@ -11841,10 +11861,18 @@ class LyricsApp {
           if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
           this._videoAudioFxPreview.loadSource(audioUrl);
           const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
-          const outSec = ratio * (cfg.outputDurationSec || 1);
-          const activeStretch = Math.max(0.5, (cfg.endSec - cfg.startSec) / (cfg.audioFx?.speedRate || 1.0));
-          const srcSec = cfg.startSec + Math.min(1, outSec / activeStretch) * (cfg.endSec - cfg.startSec);
-          this._videoAudioFxPreview.playFromSourceTime(srcSec, cfg.audioFx);
+          const baseStart = cfg.audioStartSec ?? cfg.startSec;
+          const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
+          const outSec = ratio * (cfg.outputDurationSec || sourceSpan);
+          const activeStretch = Math.max(0.5, sourceSpan / (cfg.audioFx?.speedRate || 1.0));
+          const srcSec = baseStart + Math.min(1, outSec / activeStretch) * sourceSpan;
+          this._videoAudioFxPreview.playFromSourceTime(
+            srcSec,
+            cfg.audioFx,
+            cfg.rangeMode === 'clip'
+              ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
+              : null
+          );
         }
       }
     } else if (this._videoAudioFxPreview) {
@@ -11868,9 +11896,14 @@ class LyricsApp {
 
     const cfg = this._getVideoStudioConfig();
     if (this.videoStudioClipSpanBadge) {
-      this.videoStudioClipSpanBadge.textContent = cfg.rangeValid
-        ? `Clip: ${this._formatTimelineSec(Math.max(0, cfg.endSec - cfg.startSec))}`
-        : 'Invalid range';
+      if (cfg.rangeValid) {
+        const coreDur = Math.max(0, cfg.endSec - cfg.startSec);
+        this.videoStudioClipSpanBadge.textContent = cfg.preRollSec >= 0.35
+          ? `Clip: ${this._formatTimelineSec(coreDur)} (+1s intro)`
+          : `Clip: ${this._formatTimelineSec(coreDur)}`;
+      } else {
+        this.videoStudioClipSpanBadge.textContent = 'Invalid range';
+      }
     }
 
     const parsed = cfg.track ? LyricsParser.parse(cfg.track.lrc || '') : [];
@@ -11887,10 +11920,21 @@ class LyricsApp {
 
     const frag = document.createDocumentFragment();
     let startIdx = -1;
+    let bestStartDiff = Infinity;
+    for (let i = 0; i < parsed.length; i++) {
+      const diff = Math.abs(parsed[i].time - cfg.startSec);
+      if (diff <= 0.65 && diff < bestStartDiff) {
+        bestStartDiff = diff;
+        startIdx = i;
+      }
+    }
+    if (startIdx === -1) {
+      startIdx = Math.max(0, LyricsParser.getActiveIndex(parsed, cfg.startSec + 0.15));
+    }
+
     let endIdx = -1;
     for (let i = 0; i < parsed.length; i++) {
-      if (parsed[i].time <= cfg.startSec + 0.35) startIdx = i;
-      if (parsed[i].time < cfg.endSec - 0.15) endIdx = i;
+      if (parsed[i].time < cfg.endSec - 0.05) endIdx = i;
     }
 
     for (let i = 0; i < parsed.length; i++) {
@@ -11945,18 +11989,20 @@ class LyricsApp {
     if (mode === 'start' || line.time < curStart) {
       const nextStart = Math.max(0, line.time);
       if (this.videoStudioStartInput) {
-        this.videoStudioStartInput.value = this._formatTimelineSec(nextStart);
+        this.videoStudioStartInput.value = this._formatTimelineExactSec(nextStart);
       }
       if (curEnd <= nextStart + 1 && this.videoStudioEndInput) {
         const fallbackEnd = Math.min(totalDur, Math.round(nextStart + 35));
-        this.videoStudioEndInput.value = this._formatTimelineSec(fallbackEnd);
+        this.videoStudioEndInput.value = this._formatTimelineExactSec(fallbackEnd);
       }
       this._setClipPickMode('end');
     } else {
       const nextLine = idx + 1 < parsed.length ? parsed[idx + 1] : null;
-      const targetEnd = nextLine ? Math.max(curStart + 2, nextLine.time) : Math.min(totalDur, Math.round(line.time + 5));
+      const targetEnd = nextLine
+        ? Math.max(curStart + 1.5, nextLine.time - 0.18)
+        : Math.min(totalDur, line.time + 5);
       if (this.videoStudioEndInput) {
-        this.videoStudioEndInput.value = this._formatTimelineSec(targetEnd);
+        this.videoStudioEndInput.value = this._formatTimelineExactSec(targetEnd);
       }
     }
 
@@ -11970,6 +12016,7 @@ class LyricsApp {
     if (this.videoStudioStartField) this.videoStudioStartField.style.display = isClip ? 'flex' : 'none';
     if (this.videoStudioEndField) this.videoStudioEndField.style.display = isClip ? 'flex' : 'none';
     if (this.videoStudioOnlyClipField) this.videoStudioOnlyClipField.style.display = isClip ? 'flex' : 'none';
+    if (this.videoStudioClipIntroField) this.videoStudioClipIntroField.style.display = isClip ? 'flex' : 'none';
     if (!this._clipPickMode) this._setClipPickMode('start');
     this._renderVideoStudioLyricPicker();
   }
@@ -11998,6 +12045,9 @@ class LyricsApp {
     const fps = Number(this.videoStudioFps ? this.videoStudioFps.value : 60) === 30 ? 30 : 60;
     const onlyClipLyrics = rangeMode === 'clip' && (this.videoStudioOnlyClipLyrics ? this.videoStudioOnlyClipLyrics.checked : true);
     const bgPreset = this._videoStudioCustomBg ? 'custom' : (this._videoStudioBgPreset || 'auto');
+    const clipIntroFx = rangeMode === 'clip'
+      ? normalizeClipIntroFx(this.videoStudioClipIntroFx ? this.videoStudioClipIntroFx.value : 'breath-swell')
+      : 'off';
     const audioFx = normalizeAudioFxOptions({
       preset: (this._videoStudioAudioFxPreset && this._videoStudioAudioFxPreset !== 'custom') ? this._videoStudioAudioFxPreset : 'original',
       speedRate: this.videoStudioAudioSpeed ? Number(this.videoStudioAudioSpeed.value) : 1.0,
@@ -12006,8 +12056,13 @@ class LyricsApp {
       warmthPreset: this.videoStudioAudioWarmth ? this.videoStudioAudioWarmth.value : 'flat',
       spatial8d: this.videoStudioAudio8d ? this.videoStudioAudio8d.checked : false
     });
-    const sourceClipSpan = Math.max(0.5, endSec - startSec);
-    const outputDurationSec = estimateOutputDurationSec(sourceClipSpan, audioFx);
+    const timing = resolveClipTiming({
+      startSec,
+      endSec,
+      rangeMode,
+      clipIntroFx,
+      audioFx
+    });
 
     const renderOptions = {
       lyricSize: this.videoStudioLyricSize ? this.videoStudioLyricSize.value : 'auto',
@@ -12038,8 +12093,12 @@ class LyricsApp {
       totalDur,
       rangeMode,
       startSec,
-      endSec,
-      outputDurationSec,
+      lyricStartSec: timing.lyricStartSec,
+      audioStartSec: timing.audioStartSec,
+      preRollSec: timing.preRollSec,
+      clipIntroFx: timing.introMode,
+      endSec: rangeValid ? timing.endSec : endSec,
+      outputDurationSec: timing.outputDurationSec,
       rangeValid,
       format,
       theme,
@@ -12061,6 +12120,7 @@ class LyricsApp {
       if (this.videoStudioTheme && p.theme) this.videoStudioTheme.value = p.theme;
       if (this.videoStudioFps && p.fps) this.videoStudioFps.value = String(p.fps);
       if (this.videoStudioOnlyClipLyrics && typeof p.onlyClipLyrics === 'boolean') this.videoStudioOnlyClipLyrics.checked = p.onlyClipLyrics;
+      if (this.videoStudioClipIntroFx && p.clipIntroFx) this.videoStudioClipIntroFx.value = normalizeClipIntroFx(p.clipIntroFx);
       if (this.videoStudioLyricSize && p.lyricSize) this.videoStudioLyricSize.value = p.lyricSize;
       if (this.videoStudioFontStyle && p.fontStyle) this.videoStudioFontStyle.value = p.fontStyle;
       if (this.videoStudioProgressBar && p.progressBarMode) this.videoStudioProgressBar.value = p.progressBarMode;
@@ -12179,6 +12239,7 @@ class LyricsApp {
         theme: cfg.theme,
         fps: cfg.fps,
         onlyClipLyrics: this.videoStudioOnlyClipLyrics ? this.videoStudioOnlyClipLyrics.checked : true,
+        clipIntroFx: this.videoStudioClipIntroFx ? this.videoStudioClipIntroFx.value : 'breath-swell',
         audioFx: cfg.audioFx,
         ...cfg.renderOptions
       }));
@@ -12362,7 +12423,8 @@ class LyricsApp {
       elmIconImg,
       format: previewFmt,
       theme: cfg.theme,
-      startSec: cfg.startSec,
+      startSec: cfg.audioStartSec ?? cfg.startSec,
+      lyricStartSec: cfg.rangeMode === 'clip' ? cfg.lyricStartSec : null,
       endSec: cfg.endSec,
       outputDurationSec: cfg.outputDurationSec,
       playbackSpeed: cfg.audioFx?.speedRate || 1.0,
@@ -12389,12 +12451,13 @@ class LyricsApp {
     if (!this._previewScene || !this._previewSceneCfg) return;
     const cfg = this._previewSceneCfg;
     const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
-    const outDur = Math.max(0.5, cfg.outputDurationSec || (cfg.endSec - cfg.startSec));
+    const baseStart = cfg.audioStartSec ?? cfg.startSec;
+    const outDur = Math.max(0.5, cfg.outputDurationSec || (cfg.endSec - baseStart));
     const outSec = ratio * outDur;
-    const sourceSpan = Math.max(0.5, cfg.endSec - cfg.startSec);
+    const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
     const speedRate = cfg.audioFx?.speedRate || 1.0;
     const activeStretch = Math.max(0.5, sourceSpan / speedRate);
-    const sourceTimeSec = cfg.startSec + Math.min(1, outSec / activeStretch) * sourceSpan;
+    const sourceTimeSec = baseStart + Math.min(1, outSec / activeStretch) * sourceSpan;
 
     const bgVideoEl = (this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video')
       ? this._videoStudioCustomBg.mediaEl
@@ -12452,8 +12515,9 @@ class LyricsApp {
     }
 
     const cfg = this._previewSceneCfg;
-    const outDur = Math.max(0.5, cfg.outputDurationSec || (cfg.endSec - cfg.startSec));
-    const sourceSpan = Math.max(0.5, cfg.endSec - cfg.startSec);
+    const baseStart = cfg.audioStartSec ?? cfg.startSec;
+    const outDur = Math.max(0.5, cfg.outputDurationSec || (cfg.endSec - baseStart));
+    const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
     const speedRate = cfg.audioFx?.speedRate || 1.0;
     const activeStretch = Math.max(0.5, sourceSpan / speedRate);
 
@@ -12461,9 +12525,13 @@ class LyricsApp {
     if (ratio >= 0.99) ratio = 0;
 
     let outTimeSec = ratio * outDur;
-    let sourceTimeSec = cfg.startSec + Math.min(1, outTimeSec / activeStretch) * sourceSpan;
+    let sourceTimeSec = baseStart + Math.min(1, outTimeSec / activeStretch) * sourceSpan;
     let lastTs = performance.now();
     this._previewScene.snapToTime(sourceTimeSec);
+
+    const introOpts = cfg.rangeMode === 'clip'
+      ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
+      : null;
 
     if (restartMedia && this._videoStudioAuditionEnabled && cfg.track) {
       const audioUrl = cfg.track.audio || cfg.track.audioUrl || '';
@@ -12471,7 +12539,7 @@ class LyricsApp {
         if (this.player && this.player.isPlaying) this.togglePlay();
         if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
         this._videoAudioFxPreview.loadSource(audioUrl);
-        this._videoAudioFxPreview.playFromSourceTime(sourceTimeSec, cfg.audioFx);
+        this._videoAudioFxPreview.playFromSourceTime(sourceTimeSec, cfg.audioFx, introOpts);
       }
     }
 
@@ -12503,12 +12571,15 @@ class LyricsApp {
       outTimeSec += dt / 1000;
       if (outTimeSec >= outDur) {
         outTimeSec = 0;
-        this._previewScene.snapToTime(cfg.startSec);
+        this._previewScene.snapToTime(baseStart);
         if (this._videoAudioFxPreview && this._videoStudioAuditionEnabled) {
-          this._videoAudioFxPreview.seekToSourceTime(cfg.startSec);
+          this._videoAudioFxPreview.seekToSourceTime(baseStart);
+          if (introOpts && introOpts.preRollSec >= 0.35 && introOpts.introMode && introOpts.introMode !== 'off') {
+            this._videoAudioFxPreview.playPreRollSfx(introOpts.introMode, introOpts.preRollSec);
+          }
         }
       }
-      sourceTimeSec = cfg.startSec + Math.min(1, outTimeSec / activeStretch) * sourceSpan;
+      sourceTimeSec = baseStart + Math.min(1, outTimeSec / activeStretch) * sourceSpan;
       this._previewScene.renderFrame(sourceTimeSec, dt, false, null, outTimeSec);
       const nextRatio = Math.max(0, Math.min(1, outTimeSec / outDur));
       if (this.videoStudioPreviewScrubber) {
@@ -12697,7 +12768,9 @@ class LyricsApp {
         format: cfg.format,
         theme: cfg.theme,
         fps: cfg.fps,
-        startSec,
+        startSec: cfg.audioStartSec ?? startSec,
+        lyricStartSec: cfg.rangeMode === 'clip' ? cfg.lyricStartSec : null,
+        clipIntroFx: cfg.rangeMode === 'clip' ? cfg.clipIntroFx : 'off',
         endSec,
         onlyClipLyrics: cfg.onlyClipLyrics,
         bgMedia,

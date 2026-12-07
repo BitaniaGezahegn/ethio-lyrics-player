@@ -780,7 +780,9 @@ async function run() {
     AUDIO_FX_PRESETS,
     normalizeAudioFxOptions,
     estimateOutputDurationSec,
-    buildFfmpegAudioFilters
+    buildFfmpegAudioFilters,
+    resolveClipTiming,
+    buildFfmpegIntroSfxSpec
   } = await import('../js/utils/video-audio-fx.js');
 
   assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
@@ -870,6 +872,36 @@ async function run() {
   ];
   const filtered = filterLyricsForRange(clipSample, 22, 35, true);
   assert.deepEqual(filtered.map((l) => l.text), ['Active at start', 'Inside clip']);
+  const strictClipSample = [
+    { time: 62.45, text: 'እመቤቴ ማርያም ይድረስሽ ሰላምታ' },
+    { time: 67.45, text: 'ሕይወቱን የሠጠ ፍጹም ለሰላም' },
+    { time: 72.10, text: 'ሁሉንም የሚችል ያለ በአርያም' },
+    { time: 84.10, text: 'ጌታ የመረጠሽ እስከ ዘለአለም' },
+    { time: 89.40, text: 'የአምላክ ማደሪያ ድንግል ማርያም' }
+  ];
+  const strictTiming = resolveClipTiming({
+    startSec: 67.45,
+    endSec: 89.22,
+    rangeMode: 'clip',
+    clipIntroFx: 'breath-swell',
+    audioFx: slowedFx
+  });
+  assert.equal(strictTiming.lyricStartSec, 67.45);
+  assert.equal(strictTiming.audioStartSec, 66.45);
+  assert.equal(strictTiming.preRollSec, 1.0);
+  const strictFiltered = filterLyricsForRange(
+    strictClipSample,
+    strictTiming.audioStartSec,
+    strictTiming.endSec,
+    true,
+    strictTiming.lyricStartSec
+  );
+  assert.equal(strictFiltered[0].text, 'ሕይወቱን የሠጠ ፍጹም ለሰላም', 'Pre-roll audio start must not pull in preceding 1:02 line');
+  assert.equal(strictFiltered[strictFiltered.length - 1].text, 'ጌታ የመረጠሽ እስከ ዘለአለም', 'Closing line must not bleed into next 1:29 line');
+  assert.ok(buildFfmpegIntroSfxSpec('breath-swell', 1.0)?.sfxFilter.includes('afade=t=in'));
+  assert.ok(buildFfmpegIntroSfxSpec('sanctuary-chime', 1.0)?.lavfiInput.startsWith('sine='));
+  assert.equal(buildFfmpegIntroSfxSpec('off', 1.0), null);
+  assert.ok(htmlIds.has('videoStudioClipIntroFx') && appJs.includes('_formatTimelineExactSec('), 'Clip intro FX selector and exact centisecond formatter must be wired');
   const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
   assert.equal(unfiltered.length, 4);
   assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');
