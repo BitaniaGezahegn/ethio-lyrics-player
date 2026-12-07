@@ -189,6 +189,10 @@ function drawCoverImageCropped(ctx, img, x, y, w, h) {
   }
   const iw = img.naturalWidth || img.width || w;
   const ih = img.naturalHeight || img.height || h;
+  if (Math.abs(iw / ih - w / h) < 0.01) {
+    ctx.drawImage(img, x, y, w, h);
+    return;
+  }
   const scale = Math.max(w / iw, h / ih);
   const sw = w / scale;
   const sh = h / scale;
@@ -471,7 +475,7 @@ function formatTs(sec) {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
-function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast) {
+function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast, energy = 0) {
   if (theme === 'theme-ethio-classic') {
     const grad = ctx.createRadialGradient(
       W * 0.48, H * 0.45, 0,
@@ -483,6 +487,17 @@ function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast) {
     grad.addColorStop(1, '#0c0204');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+
+    if (energy > 0.02) {
+      const pulseGlow = ctx.createRadialGradient(
+        W * 0.5, H * 0.45, 0,
+        W * 0.5, H * 0.45, Math.max(W, H) * 0.55
+      );
+      pulseGlow.addColorStop(0, `rgba(229, 185, 90, ${(0.09 * energy).toFixed(3)})`);
+      pulseGlow.addColorStop(1, 'rgba(229, 185, 90, 0)');
+      ctx.fillStyle = pulseGlow;
+      ctx.fillRect(0, 0, W, H);
+    }
 
     if (classicBroadcast) {
       // Subtle 1999 broadcast edge vignette & warm gold center shimmer
@@ -509,13 +524,15 @@ function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast) {
   ctx.fillRect(0, 0, W, H);
 
   const phase = (timeSec / 24) * Math.PI * 2;
+  const orb1Alpha = Math.min(0.68, 0.48 + energy * 0.16);
+  const orb2Alpha = Math.min(0.62, 0.42 + energy * 0.15);
   const dx1 = Math.sin(phase) * (W * 0.06);
   const dy1 = Math.cos(phase * 0.8) * (H * 0.05);
   const orb1 = ctx.createRadialGradient(
     W * 0.20 + dx1, H * 0.26 + dy1, 0,
-    W * 0.20 + dx1, H * 0.26 + dy1, Math.max(W, H) * 0.54
+    W * 0.20 + dx1, H * 0.26 + dy1, Math.max(W, H) * (0.54 + energy * 0.04)
   );
-  orb1.addColorStop(0, `rgba(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b}, 0.50)`);
+  orb1.addColorStop(0, `rgba(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b}, ${orb1Alpha.toFixed(3)})`);
   orb1.addColorStop(1, `rgba(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b}, 0)`);
   ctx.fillStyle = orb1;
   ctx.fillRect(0, 0, W, H);
@@ -524,9 +541,9 @@ function drawBackdrop(ctx, W, H, theme, palette, timeSec, classicBroadcast) {
   const dy2 = Math.sin(phase * 0.7) * (H * 0.05);
   const orb2 = ctx.createRadialGradient(
     W * 0.80 + dx2, H * 0.74 + dy2, 0,
-    W * 0.80 + dx2, H * 0.74 + dy2, Math.max(W, H) * 0.56
+    W * 0.80 + dx2, H * 0.74 + dy2, Math.max(W, H) * (0.56 + energy * 0.04)
   );
-  orb2.addColorStop(0, `rgba(${palette.secondary.r}, ${palette.secondary.g}, ${palette.secondary.b}, 0.44)`);
+  orb2.addColorStop(0, `rgba(${palette.secondary.r}, ${palette.secondary.g}, ${palette.secondary.b}, ${orb2Alpha.toFixed(3)})`);
   orb2.addColorStop(1, `rgba(${palette.secondary.r}, ${palette.secondary.g}, ${palette.secondary.b}, 0)`);
   ctx.fillStyle = orb2;
   ctx.fillRect(0, 0, W, H);
@@ -551,8 +568,8 @@ function createParticles(W, H, count = 82) {
   return list;
 }
 
-function stepAndDrawParticles(ctx, particles, W, H, deltaMs) {
-  const stepScale = Math.max(0, deltaMs / 42);
+function stepAndDrawParticles(ctx, particles, W, H, deltaMs, energy = 0) {
+  const stepScale = Math.max(0, deltaMs / 42) * (1 + energy * 0.45);
   if (stepScale > 0) {
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
@@ -696,6 +713,100 @@ function drawSongProgressBar(ctx, x, y, width, timeSec, startSec, endSec, totalD
   ctx.restore();
 }
 
+function drawAudioReactiveDiscHalo(ctx, cx, cy, discRadius, timeSec, energy, isClassic, palette, drawRing) {
+  ctx.save();
+  // Soft breathing glow halo behind the vinyl/sleeve
+  const haloR = discRadius * (1.28 + energy * 0.24);
+  const halo = ctx.createRadialGradient(cx, cy, discRadius * 0.55, cx, cy, haloR);
+  if (isClassic) {
+    halo.addColorStop(0, `rgba(229, 185, 90, ${(0.14 + energy * 0.22).toFixed(3)})`);
+    halo.addColorStop(1, 'rgba(229, 185, 90, 0)');
+  } else {
+    halo.addColorStop(0, `rgba(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b}, ${(0.18 + energy * 0.28).toFixed(3)})`);
+    halo.addColorStop(1, `rgba(${palette.primary.r}, ${palette.primary.g}, ${palette.primary.b}, 0)`);
+  }
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (drawRing) {
+    const barCount = 56;
+    const baseR = discRadius + 10;
+    const maxLen = Math.max(10, discRadius * 0.14);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(2, discRadius * 0.016);
+    for (let i = 0; i < barCount; i++) {
+      const a = (i / barCount) * Math.PI * 2 + timeSec * 0.25;
+      const harmonic = 0.35 + 0.65 * Math.abs(Math.sin(i * 0.65 + timeSec * 4.5) * Math.cos(i * 0.3 - timeSec * 2.7));
+      const amp = (0.18 + energy * 0.82) * harmonic;
+      const len = 3 + maxLen * amp;
+      const x1 = cx + Math.cos(a) * baseR;
+      const y1 = cy + Math.sin(a) * baseR;
+      const x2 = cx + Math.cos(a) * (baseR + len);
+      const y2 = cy + Math.sin(a) * (baseR + len);
+      const alpha = (0.22 + 0.52 * amp).toFixed(3);
+      ctx.strokeStyle = isClassic
+        ? `rgba(229, 185, 90, ${alpha})`
+        : `rgba(255, 255, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawSleeveSheen(ctx, x, y, size, radius, timeSec) {
+  // Diagonal specular glass sheen gliding smoothly across the sleeve
+  const cycle = (timeSec % 7.5) / 7.5;
+  if (cycle > 0.38) return;
+  const t = cycle / 0.38;
+  const pos = -size * 0.7 + t * (size * 2.4);
+  ctx.save();
+  drawRoundedRect(ctx, x, y, size, size, radius);
+  ctx.clip();
+  ctx.translate(x + pos, y);
+  ctx.rotate(Math.PI / 4);
+  const sheenGrad = ctx.createLinearGradient(-45, 0, 45, 0);
+  sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  sheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+  sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = sheenGrad;
+  ctx.fillRect(-45, -size, 90, size * 3);
+  ctx.restore();
+}
+
+function drawBannerPill(ctx, cx, y, text, alpha = 1, accentGold = true) {
+  if (!text || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.font = `600 20px ${FONT_ETHIOPIC}`;
+  const textW = ctx.measureText(text).width;
+  const pillW = Math.min(920, textW + 52);
+  const pillH = 42;
+  const x = cx - pillW / 2;
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  drawRoundedRect(ctx, x, y, pillW, pillH, pillH / 2);
+  ctx.fillStyle = 'rgba(14, 10, 16, 0.78)';
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = accentGold ? 'rgba(229, 185, 90, 0.45)' : 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  ctx.fillStyle = accentGold ? '#fce7b2' : '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, cx, y + pillH / 2 + 1, pillW - 28);
+  ctx.restore();
+}
+
 export function createVideoScene({
   createCanvas,
   targetCanvas = null,
@@ -723,6 +834,11 @@ export function createVideoScene({
   const classicBroadcast = opts.classicBroadcast !== false;
   const showWatermark = opts.showWatermark !== false;
   const showAlbumPill = opts.showAlbumPill !== false;
+  const audioReactive = opts.audioReactive !== false;
+  const spectrumRing = opts.spectrumRing !== false;
+  const lineSweep = opts.lineSweep !== false;
+  const endCardEnabled = opts.endCard !== false;
+  const hookText = String(opts.hookText || '').trim().slice(0, 90);
   const pbMode = opts.progressBarMode || 'auto';
   const showProgressBar = pbMode === 'on' || (pbMode === 'auto' && !isVertical);
 
@@ -738,8 +854,26 @@ export function createVideoScene({
   const sizeChoice = opts.lyricSize || prefs.fontSize || 'auto';
   const fontScale = getLyricsFontScale(sizeChoice, isVertical);
 
+  const artistMain = track.artist || 'Unknown Zemari';
+  const hasDistinctEn = track.artistEn && track.artistEn.trim().toLowerCase() !== artistMain.trim().toLowerCase();
+  const artistSub = hasDistinctEn ? track.artistEn.trim() : '';
+  const songTitle = track.title || 'Untitled Mezmur';
+  const albumTag = `${track.album || 'Single'}  |  ${track.year || '2024'}`;
+  const effectiveEndSec = endSec > startSec ? endSec : (Number(track.duration) || 180);
+
+  const extraHookY = hookText ? 46 : 0;
+  const extraSubY = artistSub ? 28 : 0;
+  const headerStartY = 380 + extraHookY;
+  const progressBarY = 484 + extraHookY + extraSubY;
+  const verticalLyricsTop = showProgressBar ? (progressBarY + 56) : (508 + extraHookY + extraSubY);
+
   const lyricsBox = isVertical
-    ? { x: 44, y: showProgressBar ? 540 : 515, w: W - 140, h: H - (showProgressBar ? 540 : 515) - 264 }
+    ? {
+        x: 44,
+        y: verticalLyricsTop,
+        w: W - 140,
+        h: H - verticalLyricsTop - 264
+      }
     : { x: 88, y: 235, w: 1030, h: H - 235 - 110 };
 
   const lyricsCanvas = createCanvas(lyricsBox.w, lyricsBox.h);
@@ -789,19 +923,12 @@ export function createVideoScene({
   const grainTile = filmGrainEnabled ? createGrainTileSprite(createCanvas) : null;
   const grainPattern = grainTile ? ctx.createPattern(grainTile, 'repeat') : null;
 
-  const artistMain = track.artist || 'Unknown Zemari';
-  const hasDistinctEn = track.artistEn && track.artistEn.trim().toLowerCase() !== artistMain.trim().toLowerCase();
-  const artistSub = hasDistinctEn ? track.artistEn.trim() : '';
-  const songTitle = track.title || 'Untitled Mezmur';
-  const albumTag = `${track.album || 'Single'}  |  ${track.year || '2024'}`;
-  const effectiveEndSec = endSec > startSec ? endSec : (Number(track.duration) || 180);
-
   const activeness = new Float32Array(lyricBlocks.length);
   const nearness = new Float32Array(lyricBlocks.length);
   let scrollY = 0;
 
   function snapToTime(timeSec) {
-    const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec);
+    const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec + 0.12);
     for (let i = 0; i < lyricBlocks.length; i++) {
       activeness[i] = i === activeIdx ? 1 : 0;
       nearness[i] = (activeIdx === -1 && i === 0) || (activeIdx >= 0 && Math.abs(i - activeIdx) === 1) ? 1 : 0;
@@ -813,35 +940,77 @@ export function createVideoScene({
 
   snapToTime(startSec);
 
-  function renderFrame(timeSec, deltaMs = 16.67, snap = false) {
+  function renderFrame(timeSec, deltaMs = 16.67, snap = false, energyInput = null) {
     if (snap) snapToTime(timeSec);
 
-    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, timeSec, classicBroadcast);
+    const clipElapsed = Math.max(0, timeSec - startSec);
+    const clipSpan = Math.max(0.5, effectiveEndSec - startSec);
+    const clipRemaining = Math.max(0, effectiveEndSec - timeSec);
+
+    // Smooth intro fade/settle (0..1.1s) and optional outro CTA fade-in (last 2.8s)
+    const introProgress = Math.min(1, clipElapsed / 1.0);
+    const introAlpha = 0.25 + 0.75 * (1 - Math.pow(1 - introProgress, 3));
+    const introShiftY = (1 - introProgress) * 14;
+    const outroAlpha = (endCardEnabled && clipSpan >= 6 && clipRemaining < 2.8)
+      ? Math.max(0, Math.min(1, (2.8 - clipRemaining) / 1.1))
+      : 0;
+
+    // Audio-reactive energy (real PCM energy in cloud render, or subtle synthetic musical swell in preview)
+    const rawEnergy = typeof energyInput === 'number' && isFinite(energyInput)
+      ? Math.max(0, Math.min(1, energyInput))
+      : (0.28 + 0.22 * Math.sin(timeSec * 2.6) + 0.12 * Math.sin(timeSec * 5.1));
+    const energy = audioReactive ? rawEnergy : 0;
+
+    drawBackdrop(ctx, W, H, resolvedTheme, resolvedPalette, timeSec, classicBroadcast, energy);
     if (particlesEnabled) {
-      stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs);
+      stepAndDrawParticles(ctx, particles, W, H, snap ? 0 : deltaMs, energy);
     }
 
     const spinAngle = (timeSec / 22) * Math.PI * 2;
+    const artPulseScale = 1 + energy * 0.024;
+    const sleeveBobY = isClassic ? 0 : Math.sin(timeSec * 1.15) * 3.5;
+
+    ctx.save();
+    ctx.globalAlpha = introAlpha;
     if (isVertical) {
       if (watermarkSprite) {
-        ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, 86);
+        ctx.drawImage(watermarkSprite, (W - watermarkSprite.width) / 2, hookText ? 54 : 64);
+      }
+
+      if (hookText) {
+        const hookAlpha = clipSpan > 16 && clipElapsed > 6.5
+          ? Math.max(0, 1 - (clipElapsed - 6.5) / 1.0)
+          : 1;
+        drawBannerPill(ctx, W / 2, 114, hookText, hookAlpha, true);
       }
 
       const artCenterX = W / 2;
-      const artCenterY = 250;
+      const artCenterY = (hookText ? 294 : 246) + introShiftY + sleeveBobY;
+      const discCenterX = isClassic ? artCenterX : (artCenterX + 46);
+      if (audioReactive || spectrumRing) {
+        drawAudioReactiveDiscHalo(ctx, discCenterX, artCenterY, vinylSize / 2, timeSec, energy, isClassic, resolvedPalette, spectrumRing);
+      }
+
       if (isClassic) {
         ctx.save();
         ctx.translate(artCenterX, artCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
         ctx.rotate(spinAngle);
         ctx.drawImage(vinylSprite, -vinylSprite.width / 2, -vinylSprite.height / 2);
         ctx.restore();
       } else {
         ctx.save();
         ctx.translate(artCenterX + 46, artCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
         ctx.rotate(spinAngle);
         ctx.drawImage(vinylSprite, -vinylSprite.width / 2, -vinylSprite.height / 2);
         ctx.restore();
-        ctx.drawImage(sleeveSprite, artCenterX - sleeveSprite.width / 2 - 12, artCenterY - sleeveSprite.height / 2);
+        ctx.save();
+        ctx.translate(artCenterX - 12, artCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
+        ctx.drawImage(sleeveSprite, -sleeveSprite.width / 2, -sleeveSprite.height / 2);
+        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 26, timeSec);
+        ctx.restore();
       }
 
       ctx.save();
@@ -849,7 +1018,7 @@ export function createVideoScene({
       ctx.textBaseline = 'top';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
       ctx.shadowBlur = 16;
-      let headerY = 368;
+      let headerY = headerStartY + introShiftY;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.font = `600 28px ${FONT_ETHIOPIC}`;
       ctx.fillText(artistMain, W / 2, headerY, W - 120);
@@ -869,7 +1038,7 @@ export function createVideoScene({
         drawSongProgressBar(
           ctx,
           (W - 460) / 2,
-          482,
+          progressBarY + introShiftY,
           460,
           timeSec,
           startSec,
@@ -887,8 +1056,8 @@ export function createVideoScene({
       ctx.shadowBlur = 16;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
       ctx.font = `600 32px ${FONT_ETHIOPIC}`;
-      ctx.fillText(artistMain, 96, 56, 1020);
-      let titleY = 98;
+      ctx.fillText(artistMain, 96, 56 + introShiftY, 1020);
+      let titleY = 98 + introShiftY;
       if (artistSub) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
         ctx.font = `600 20px ${FONT_UI}`;
@@ -903,22 +1072,40 @@ export function createVideoScene({
       if (isClassic && classicBroadcast) {
         drawStudioBeacon(ctx, 1396, 62, timeSec);
       }
+      if (hookText) {
+        const hookAlpha = clipSpan > 16 && clipElapsed > 6.5
+          ? Math.max(0, 1 - (clipElapsed - 6.5) / 1.0)
+          : 1;
+        drawBannerPill(ctx, 1500, 118, hookText, hookAlpha, true);
+      }
 
       const rightCenterX = isClassic ? 1500 : 1470;
-      const rightCenterY = 460;
+      const rightCenterY = 460 + introShiftY + sleeveBobY;
+      const discCenterX = isClassic ? rightCenterX : (rightCenterX + 125);
+      if (audioReactive || spectrumRing) {
+        drawAudioReactiveDiscHalo(ctx, discCenterX, rightCenterY, vinylSize / 2, timeSec, energy, isClassic, resolvedPalette, spectrumRing);
+      }
+
       if (isClassic) {
         ctx.save();
         ctx.translate(rightCenterX, rightCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
         ctx.rotate(spinAngle);
         ctx.drawImage(vinylSprite, -vinylSprite.width / 2, -vinylSprite.height / 2);
         ctx.restore();
       } else {
         ctx.save();
         ctx.translate(rightCenterX + 125, rightCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
         ctx.rotate(spinAngle);
         ctx.drawImage(vinylSprite, -vinylSprite.width / 2, -vinylSprite.height / 2);
         ctx.restore();
-        ctx.drawImage(sleeveSprite, rightCenterX - sleeveSprite.width / 2 - 42, rightCenterY - sleeveSprite.height / 2);
+        ctx.save();
+        ctx.translate(rightCenterX - 42, rightCenterY);
+        ctx.scale(artPulseScale, artPulseScale);
+        ctx.drawImage(sleeveSprite, -sleeveSprite.width / 2, -sleeveSprite.height / 2);
+        drawSleeveSheen(ctx, -sleeveSize / 2, -sleeveSize / 2, sleeveSize, 30, timeSec);
+        ctx.restore();
       }
 
       if (showAlbumPill) {
@@ -964,11 +1151,12 @@ export function createVideoScene({
         ctx.drawImage(watermarkSprite, 64, H - watermarkSprite.height - 32);
       }
     }
+    ctx.restore();
 
     if (lyricBlocks.length > 0) {
       const activeEase = snap ? 1 : (1 - Math.exp(-Math.max(1, deltaMs) / 130));
       const scrollEase = snap ? 1 : (1 - Math.exp(-Math.max(1, deltaMs) / 165));
-      const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec);
+      const activeIdx = LyricsParser.getActiveIndex(parsedLyrics, timeSec + 0.12);
       const targetIdx = activeIdx >= 0 ? activeIdx : 0;
       const targetScrollY = lyricBlocks[targetIdx].centerY - lyricsBox.h / 2;
       scrollY += (targetScrollY - scrollY) * scrollEase;
@@ -989,7 +1177,7 @@ export function createVideoScene({
 
         const a = activeness[i];
         const n = nearness[i];
-        const clampedAlpha = Math.min(1, 0.30 + n * 0.44 + a * 0.70);
+        const clampedAlpha = Math.min(1, (0.30 + n * 0.44 + a * 0.70) * (1 - outroAlpha * 0.45));
         const scale = 0.94 + n * 0.03 + a * (activeScale - 0.94);
 
         lctx.save();
@@ -1003,7 +1191,6 @@ export function createVideoScene({
         lctx.font = `${weight} ${baseFontPx}px ${FONT_ETHIOPIC}`;
 
         if (highContrastEnabled) {
-          // Grounded dark legibility shadow behind every line
           lctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
           lctx.shadowBlur = a > 0.08 ? 16 : 10;
           lctx.shadowOffsetY = 3;
@@ -1022,10 +1209,12 @@ export function createVideoScene({
         }
 
         const firstLineY = -((block.lines.length - 1) * lineHeight) / 2;
+        let maxLineW = 0;
         for (let li = 0; li < block.lines.length; li++) {
+          const lw = lctx.measureText(block.lines[li]).width;
+          if (lw > maxLineW) maxLineW = lw;
           lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
           if (highContrastEnabled && a > 0.12) {
-            // Second soft luminous glow pass for active Ethiopic glyphs
             lctx.save();
             lctx.shadowOffsetY = 0;
             lctx.shadowColor = isClassic
@@ -1035,6 +1224,27 @@ export function createVideoScene({
             lctx.fillText(block.lines[li], 0, firstLineY + li * lineHeight);
             lctx.restore();
           }
+        }
+
+        // Progressive line duration underline glow on active line
+        if (lineSweep && i === activeIdx && a > 0.45 && maxLineW > 12) {
+          const nextTime = (i + 1 < lyricBlocks.length) ? lyricBlocks[i + 1].time : effectiveEndSec;
+          const lineDur = Math.max(0.8, nextTime - block.time);
+          const sweepProg = Math.max(0.04, Math.min(1, (timeSec + 0.12 - block.time) / lineDur));
+          const underY = firstLineY + (block.lines.length - 1) * lineHeight + lineHeight * 0.46;
+          const fullW = maxLineW;
+          const startX = isVertical ? -fullW / 2 : 0;
+          const sweepW = fullW * sweepProg;
+          lctx.save();
+          lctx.shadowOffsetY = 0;
+          lctx.shadowColor = isClassic ? 'rgba(229, 185, 90, 0.7)' : 'rgba(255, 255, 255, 0.65)';
+          lctx.shadowBlur = 8;
+          lctx.fillStyle = isClassic
+            ? `rgba(229, 185, 90, ${(0.72 * a).toFixed(2)})`
+            : `rgba(${resolvedPalette.primary.r}, ${resolvedPalette.primary.g}, ${resolvedPalette.primary.b}, ${(0.78 * a).toFixed(2)})`;
+          drawRoundedRect(lctx, startX, underY, Math.max(6, sweepW), 3, 1.5);
+          lctx.fill();
+          lctx.restore();
         }
 
         if (bulletEnabled && a > 0.05) {
@@ -1067,8 +1277,15 @@ export function createVideoScene({
       }
     }
 
+    if (outroAlpha > 0.01) {
+      if (isVertical) {
+        drawBannerPill(ctx, W / 2, H - 256, 'Full Mezmur on YouTube & ELM • @EthioLyricsMedia', outroAlpha, true);
+      } else {
+        drawBannerPill(ctx, 590, H - 110, 'Ethio Lyrics Media • Subscribe for more Mezmur', outroAlpha, true);
+      }
+    }
+
     if (grainPattern) {
-      // Shift pattern slightly per frame to break up static H.264 banding
       const ox = Math.floor((timeSec * 37) % 256);
       const oy = Math.floor((timeSec * 53) % 256);
       ctx.save();

@@ -198,7 +198,12 @@ export async function onRequestPost(context) {
       particlesEnabled: body.renderOptions.particlesEnabled !== false,
       classicBroadcast: body.renderOptions.classicBroadcast !== false,
       showWatermark: body.renderOptions.showWatermark !== false,
-      showAlbumPill: body.renderOptions.showAlbumPill !== false
+      showAlbumPill: body.renderOptions.showAlbumPill !== false,
+      audioReactive: body.renderOptions.audioReactive !== false,
+      spectrumRing: body.renderOptions.spectrumRing !== false,
+      lineSweep: body.renderOptions.lineSweep !== false,
+      endCard: body.renderOptions.endCard !== false,
+      hookText: String(body.renderOptions.hookText || '').trim().slice(0, 90)
     } : null,
     lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
       bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),

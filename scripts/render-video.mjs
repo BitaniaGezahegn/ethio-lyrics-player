@@ -134,12 +134,67 @@ function registerFonts() {
   console.log(`Registered ${registered} font file(s). Available families: ${GlobalFonts.families.length}`);
 }
 
+function extractAudioEnergyCurve(audioPath, startSec, clipDurationSec, fps) {
+  try {
+    const sampleRate = 2400;
+    const pcmBuf = execFileSync(
+      'ffmpeg',
+      [
+        '-v', 'error',
+        '-ss', startSec.toFixed(3),
+        '-t', clipDurationSec.toFixed(3),
+        '-i', audioPath,
+        '-ac', '1',
+        '-ar', String(sampleRate),
+        '-f', 'f32le',
+        'pipe:1'
+      ],
+      { maxBuffer: 64 * 1024 * 1024 }
+    );
+    const totalSamples = Math.floor(pcmBuf.byteLength / 4);
+    if (totalSamples < 10) return null;
+    const samples = new Float32Array(pcmBuf.buffer, pcmBuf.byteOffset, totalSamples);
+    const totalFrames = Math.max(1, Math.ceil(clipDurationSec * fps));
+    const samplesPerFrame = Math.max(1, Math.floor(sampleRate / fps));
+    const rawRms = new Float32Array(totalFrames);
+
+    for (let f = 0; f < totalFrames; f++) {
+      const s0 = Math.min(totalSamples - 1, f * samplesPerFrame);
+      const s1 = Math.min(totalSamples, s0 + samplesPerFrame);
+      let sumSq = 0;
+      for (let i = s0; i < s1; i++) {
+        const v = samples[i];
+        sumSq += v * v;
+      }
+      rawRms[f] = Math.sqrt(sumSq / Math.max(1, s1 - s0));
+    }
+
+    const sorted = Array.from(rawRms).sort((a, b) => a - b);
+    const refPeak = Math.max(0.05, sorted[Math.floor(sorted.length * 0.95)] || 0.25);
+
+    const curve = new Float32Array(totalFrames);
+    let smoothed = 0;
+    for (let f = 0; f < totalFrames; f++) {
+      const norm = Math.max(0, Math.min(1, rawRms[f] / refPeak));
+      const alpha = norm > smoothed ? 0.42 : 0.14;
+      smoothed += (norm - smoothed) * alpha;
+      curve[f] = smoothed;
+    }
+    console.log(`Extracted audio-reactive energy envelope (${totalFrames} frames)`);
+    return curve;
+  } catch (err) {
+    console.warn('Audio energy envelope skipped:', err.message);
+    return null;
+  }
+}
+
 async function renderFormat({
   track,
   coverImg,
   elmIconImg,
   palette,
   audioPath,
+  energyCurve,
   format,
   theme,
   fps,
@@ -232,7 +287,8 @@ async function renderFormat({
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const timeSec = startSec + (frame / fps);
-    scene.renderFrame(timeSec, deltaMs, false);
+    const frameEnergy = energyCurve ? energyCurve[Math.min(frame, energyCurve.length - 1)] : null;
+    scene.renderFrame(timeSec, deltaMs, false, frameEnergy);
 
     const rawPixels = scene.canvas.data();
     const frameBuf = Buffer.from(rawPixels.buffer, rawPixels.byteOffset, rawPixels.byteLength);
@@ -353,6 +409,11 @@ async function main() {
     lyricsPrefs: jobSpec.lyricsPrefs || null
   };
 
+  const opts = jobSpec.renderOptions && typeof jobSpec.renderOptions === 'object' ? jobSpec.renderOptions : {};
+  const needEnergy = opts.audioReactive !== false || opts.spectrumRing !== false;
+  const clipDurationSec = Math.max(0.5, endSec - startSec);
+  const energyCurve = needEnergy ? extractAudioEnergyCurve(audioPath, startSec, clipDurationSec, fps) : null;
+
   try {
     const slug = sanitizeFileSlug(trackPayload.title || trackPayload.id, 'mezmur');
     for (const fmt of formats) {
@@ -364,6 +425,7 @@ async function main() {
         elmIconImg,
         palette,
         audioPath,
+        energyCurve,
         format: fmt,
         theme,
         fps,

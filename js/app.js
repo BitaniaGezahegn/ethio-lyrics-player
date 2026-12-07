@@ -195,8 +195,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.6';
-    this.cacheVersion = 'v72';
+    this.appVersion = 'v1.0.7';
+    this.cacheVersion = 'v73';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1019,6 +1019,14 @@ class LyricsApp {
     this.videoStudioClassicBroadcast = document.getElementById('videoStudioClassicBroadcast');
     this.videoStudioShowWatermark = document.getElementById('videoStudioShowWatermark');
     this.videoStudioShowAlbumPill = document.getElementById('videoStudioShowAlbumPill');
+    this.videoStudioAudioReactive = document.getElementById('videoStudioAudioReactive');
+    this.videoStudioSpectrumRing = document.getElementById('videoStudioSpectrumRing');
+    this.videoStudioLineSweep = document.getElementById('videoStudioLineSweep');
+    this.videoStudioEndCard = document.getElementById('videoStudioEndCard');
+    this.videoStudioHookText = document.getElementById('videoStudioHookText');
+    this.btnPresetTikTokShort = document.getElementById('btnPresetTikTokShort');
+    this.btnPresetYouTubeFull = document.getElementById('btnPresetYouTubeFull');
+    this.btnVideoStudioCopyCaption = document.getElementById('btnVideoStudioCopyCaption');
     this.videoStudioPreviewSection = document.getElementById('videoStudioPreviewSection');
     this.videoStudioPreviewSizeLabel = document.getElementById('videoStudioPreviewSizeLabel');
     this.videoStudioPreviewStage = document.getElementById('videoStudioPreviewStage');
@@ -1938,7 +1946,11 @@ class LyricsApp {
       this.videoStudioParticles,
       this.videoStudioClassicBroadcast,
       this.videoStudioShowWatermark,
-      this.videoStudioShowAlbumPill
+      this.videoStudioShowAlbumPill,
+      this.videoStudioAudioReactive,
+      this.videoStudioSpectrumRing,
+      this.videoStudioLineSweep,
+      this.videoStudioEndCard
     ].forEach((el) => {
       if (el) {
         el.addEventListener('change', () => {
@@ -1948,6 +1960,21 @@ class LyricsApp {
         });
       }
     });
+    if (this.videoStudioHookText) {
+      this.videoStudioHookText.addEventListener('input', () => {
+        this._saveVideoStudioPrefs();
+        this._rebuildVideoStudioPreview();
+      });
+    }
+    if (this.btnPresetTikTokShort) {
+      this.btnPresetTikTokShort.addEventListener('click', () => this.applyVideoStudioPreset('tiktok'));
+    }
+    if (this.btnPresetYouTubeFull) {
+      this.btnPresetYouTubeFull.addEventListener('click', () => this.applyVideoStudioPreset('youtube'));
+    }
+    if (this.btnVideoStudioCopyCaption) {
+      this.btnVideoStudioCopyCaption.addEventListener('click', () => this.copyVideoStudioCaption());
+    }
     [this.videoStudioStartInput, this.videoStudioEndInput].forEach((el) => {
       if (el) {
         el.addEventListener('input', () => {
@@ -11400,7 +11427,12 @@ class LyricsApp {
       particlesEnabled: this.videoStudioParticles ? this.videoStudioParticles.checked : true,
       classicBroadcast: this.videoStudioClassicBroadcast ? this.videoStudioClassicBroadcast.checked : true,
       showWatermark: this.videoStudioShowWatermark ? this.videoStudioShowWatermark.checked : true,
-      showAlbumPill: this.videoStudioShowAlbumPill ? this.videoStudioShowAlbumPill.checked : true
+      showAlbumPill: this.videoStudioShowAlbumPill ? this.videoStudioShowAlbumPill.checked : true,
+      audioReactive: this.videoStudioAudioReactive ? this.videoStudioAudioReactive.checked : true,
+      spectrumRing: this.videoStudioSpectrumRing ? this.videoStudioSpectrumRing.checked : true,
+      lineSweep: this.videoStudioLineSweep ? this.videoStudioLineSweep.checked : true,
+      endCard: this.videoStudioEndCard ? this.videoStudioEndCard.checked : true,
+      hookText: this.videoStudioHookText ? this.videoStudioHookText.value.trim().slice(0, 90) : ''
     };
 
     return {
@@ -11438,7 +11470,86 @@ class LyricsApp {
       if (this.videoStudioClassicBroadcast && typeof p.classicBroadcast === 'boolean') this.videoStudioClassicBroadcast.checked = p.classicBroadcast;
       if (this.videoStudioShowWatermark && typeof p.showWatermark === 'boolean') this.videoStudioShowWatermark.checked = p.showWatermark;
       if (this.videoStudioShowAlbumPill && typeof p.showAlbumPill === 'boolean') this.videoStudioShowAlbumPill.checked = p.showAlbumPill;
+      if (this.videoStudioAudioReactive && typeof p.audioReactive === 'boolean') this.videoStudioAudioReactive.checked = p.audioReactive;
+      if (this.videoStudioSpectrumRing && typeof p.spectrumRing === 'boolean') this.videoStudioSpectrumRing.checked = p.spectrumRing;
+      if (this.videoStudioLineSweep && typeof p.lineSweep === 'boolean') this.videoStudioLineSweep.checked = p.lineSweep;
+      if (this.videoStudioEndCard && typeof p.endCard === 'boolean') this.videoStudioEndCard.checked = p.endCard;
+      if (this.videoStudioHookText && typeof p.hookText === 'string') this.videoStudioHookText.value = p.hookText;
     } catch { }
+  }
+
+  applyVideoStudioPreset(preset) {
+    if (preset === 'tiktok') {
+      if (this.videoStudioFormat) this.videoStudioFormat.value = '9x16';
+      if (this.videoStudioRangeMode) this.videoStudioRangeMode.value = 'clip';
+      if (this.videoStudioFps) this.videoStudioFps.value = '60';
+      if (this.videoStudioLyricSize) this.videoStudioLyricSize.value = 'auto';
+      if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'off';
+      if (this.videoStudioOnlyClipLyrics) this.videoStudioOnlyClipLyrics.checked = true;
+    } else {
+      if (this.videoStudioFormat) this.videoStudioFormat.value = '16x9';
+      if (this.videoStudioRangeMode) this.videoStudioRangeMode.value = 'full';
+      if (this.videoStudioFps) this.videoStudioFps.value = '60';
+      if (this.videoStudioLyricSize) this.videoStudioLyricSize.value = 'auto';
+      if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'auto';
+    }
+    this._syncVideoStudioRangeVisibility();
+    CustomDropdown.syncAll();
+    this._saveVideoStudioPrefs();
+    this._updateVideoStudioEstimate();
+    this._rebuildVideoStudioPreview();
+    this.showToast(preset === 'tiktok' ? 'Applied TikTok / Shorts preset' : 'Applied YouTube Full Release preset');
+  }
+
+  async copyVideoStudioCaption() {
+    const cfg = this._getVideoStudioConfig();
+    const track = cfg.track;
+    if (!track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    const parsed = LyricsParser.parse(track.lrc || '');
+    const lines = parsed
+      .filter((l) => cfg.rangeMode !== 'clip' || (l.time >= cfg.startSec && l.time <= cfg.endSec))
+      .map((l) => l.text)
+      .filter(Boolean);
+
+    const artistLine = track.artistEn && track.artistEn.toLowerCase() !== (track.artist || '').toLowerCase()
+      ? `${track.artist || 'Unknown'} (${track.artistEn})`
+      : (track.artist || 'Unknown');
+
+    const parts = [
+      `${track.title || 'Ethiopian Mezmur'} — ${artistLine}`,
+      track.album ? `Album: ${track.album}${track.year ? ` (${track.year})` : ''}` : '',
+      '',
+      ...(lines.length > 0 ? ['Lyrics:', ...lines, ''] : []),
+      'Listen & sync lyrics live: https://ethio-lyrics-player.pages.dev',
+      '#Mezmur #EthiopianMezmur #OrthodoxMezmur #EthioLyricsMedia #መዝሙር'
+    ].filter((v, i, arr) => !(v === '' && (i === 0 || arr[i - 1] === '')));
+
+    const text = parts.join('\n');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        this.showToast('Copied ready-to-post caption & lyrics!');
+      } else {
+        await AppDialog.prompt({
+          title: 'Copy Caption & Lyrics',
+          message: 'Copy this description for YouTube or TikTok:',
+          defaultValue: text,
+          readOnly: true,
+          confirmText: 'Done'
+        });
+      }
+    } catch {
+      await AppDialog.prompt({
+        title: 'Copy Caption & Lyrics',
+        message: 'Copy this description for YouTube or TikTok:',
+        defaultValue: text,
+        readOnly: true,
+        confirmText: 'Done'
+      });
+    }
   }
 
   _saveVideoStudioPrefs() {

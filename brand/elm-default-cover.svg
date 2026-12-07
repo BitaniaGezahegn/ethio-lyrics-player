@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" role="img" aria-label="ELM Default Cover">
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400" fill="none" role="img" aria-label="ELM Default Cover">
   <defs>
     <radialGradient id="elmCoverBg" cx="50%" cy="45%" r="65%">
       <stop offset="0%" stop-color="#1E1E1E" />

@@ -670,8 +670,21 @@ async function run() {
   assert.ok(renderScriptSrc.includes('theme-apple-kinetic') && renderScriptSrc.includes('theme-ethio-classic'), 'render-video.mjs must support Kinetic Canvas and 1999 Classic themes');
   assert.ok(renderScriptSrc.includes('afade=t=in') && renderScriptSrc.includes('afade=t=out'), 'render-video.mjs must apply smooth audio fade-in/out');
   assert.ok(renderScriptSrc.includes('loudnorm=I=-14'), 'render-video.mjs must support -14 LUFS loudness normalization');
+  assert.ok(renderScriptSrc.includes('extractAudioEnergyCurve'), 'render-video.mjs must extract audio energy envelope for reactive video effects');
   const videoCanvasSrc = fs.readFileSync(path.join(ROOT, 'js/video-canvas-renderer.js'), 'utf8');
   assert.ok(videoCanvasSrc.includes('createGrainTileSprite') && videoCanvasSrc.includes('drawSongProgressBar') && videoCanvasSrc.includes('drawStudioBeacon'), 'video-canvas-renderer.js must support Tier 1 grain, progress bar, and 1999 broadcast beacon');
+  assert.ok(videoCanvasSrc.includes('drawAudioReactiveDiscHalo') && videoCanvasSrc.includes('drawSleeveSheen') && videoCanvasSrc.includes('drawBannerPill'), 'video-canvas-renderer.js must support Tier 2/3 audio-reactive halo, sleeve sheen, and banner/CTA pills');
+  assert.ok(
+    htmlIds.has('btnPresetTikTokShort') &&
+    htmlIds.has('btnPresetYouTubeFull') &&
+    htmlIds.has('btnVideoStudioCopyCaption') &&
+    htmlIds.has('videoStudioAudioReactive') &&
+    htmlIds.has('videoStudioSpectrumRing') &&
+    htmlIds.has('videoStudioLineSweep') &&
+    htmlIds.has('videoStudioEndCard') &&
+    htmlIds.has('videoStudioHookText'),
+    'index.html must include Video Studio Tier 2/3 presets, toggles, hook input, and caption copy controls'
+  );
   assert.ok(appJs.includes('lyricsPrefs') && appJs.includes('translate3d(0, ${(-this._renderScrollTop)'), 'app.js must sync lyricsPrefs and use subpixel translate3d scrolling in renderMode');
   assert.ok(css.includes('#app.render-mode.render-vertical .tiktok-watermark-overlay'), 'Missing vertical safe-zone watermark CSS');
   assert.ok(css.includes('#app.render-mode.render-vertical .stage-split'), 'Missing vertical safe-zone stage padding CSS');

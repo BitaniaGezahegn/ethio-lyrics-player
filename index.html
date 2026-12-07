@@ -2029,6 +2029,12 @@
                 <span id="videoStudioDurationBadge" class="render-status-pill queued" style="display:none;">0:00</span>
               </div>
 
+              <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
+                <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--color-text-dim); margin-right:0.2rem;">Quick Preset:</span>
+                <button id="btnPresetTikTokShort" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">TikTok / Shorts Clip</button>
+                <button id="btnPresetYouTubeFull" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">YouTube Full Release</button>
+              </div>
+
               <div class="video-studio-grid">
                 <div class="video-studio-field">
                   <label for="videoStudioFormat">Target Format</label>
@@ -2088,7 +2094,13 @@
               <details id="videoStudioOptionsDetails" class="render-history-details">
                 <summary class="render-history-summary">Video &amp; Audio Export Settings</summary>
                 <div class="video-studio-options-body">
-                  <div class="video-studio-grid">
+                  <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
+                <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--color-text-dim); margin-right:0.2rem;">Quick Preset:</span>
+                <button id="btnPresetTikTokShort" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">TikTok / Shorts Clip</button>
+                <button id="btnPresetYouTubeFull" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">YouTube Full Release</button>
+              </div>
+
+              <div class="video-studio-grid">
                     <div class="video-studio-field">
                       <label for="videoStudioLyricSize">Video Lyric Size</label>
                       <select id="videoStudioLyricSize" class="form-input">
@@ -2141,6 +2153,27 @@
                       <input id="videoStudioShowAlbumPill" type="checkbox" checked>
                       <span>Show Album | Year (16:9)</span>
                     </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioAudioReactive" type="checkbox" checked>
+                      <span>Audio-Reactive Pulse &amp; Glow</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioSpectrumRing" type="checkbox" checked>
+                      <span>Minimalist Vinyl Spectrum Ring</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioLineSweep" type="checkbox" checked>
+                      <span>Active Lyric Progress Sweep</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioEndCard" type="checkbox" checked>
+                      <span>Outro CTA End Pill</span>
+                    </label>
+                  </div>
+                  <div class="video-studio-field">
+                    <label for="videoStudioHookText">Optional Hook Caption (Great for TikTok)</label>
+                    <input id="videoStudioHookText" type="text" class="form-input" maxlength="90"
+                      placeholder="e.g. Wait for the chorus ✨ (leave blank for clean)">
                   </div>
                 </div>
               </details>
@@ -2171,7 +2204,10 @@
                 <span id="videoStudioStatusMsg" style="font-size:0.78rem; color:var(--color-text-dim);">
                   Renders run in GitHub Actions (0% load on your PC).
                 </span>
-                <div style="display:flex; gap:0.5rem;">
+                <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                  <button id="btnVideoStudioCopyCaption" type="button" class="btn-pill" style="font-size:0.78rem;">
+                    Copy Caption
+                  </button>
                   <button id="btnRefreshCloudRenders" type="button" class="btn-pill" style="font-size:0.8rem;">
                     Refresh
                   </button>
