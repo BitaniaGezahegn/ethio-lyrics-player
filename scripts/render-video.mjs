@@ -208,15 +208,25 @@ function extractAudioEnergyCurve(audioPath, startSec, clipDurationSec, fps) {
 }
 
 function extractVideoSampleFrame(videoPath, destPngPath) {
+  for (const seekSec of ['0.5', '0']) {
+    try {
+      execFileSync(
+        'ffmpeg',
+        ['-y', '-ss', seekSec, '-i', videoPath, '-vframes', '1', '-vf', 'scale=200:-1', destPngPath],
+        { stdio: 'pipe' }
+      );
+      if (fs.existsSync(destPngPath)) return true;
+    } catch { }
+  }
+  return false;
+}
+
+function runFfmpegSync(args, contextLabel) {
   try {
-    execFileSync(
-      'ffmpeg',
-      ['-y', '-ss', '0.5', '-i', videoPath, '-vframes', '1', '-vf', 'scale=200:-1', destPngPath],
-      { stdio: 'pipe' }
-    );
-    return fs.existsSync(destPngPath);
-  } catch {
-    return false;
+    execFileSync('ffmpeg', args, { stdio: 'pipe' });
+  } catch (err) {
+    const stderrText = err?.stderr ? err.stderr.toString('utf8').slice(-2000) : (err?.message || 'Unknown FFmpeg error');
+    throw new Error(`${contextLabel} (exit ${err?.status ?? 'unknown'}):\n${stderrText}`);
   }
 }
 
@@ -231,12 +241,24 @@ function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec
   const preOutSec = preRollSec > 0 ? (preRollSec / Math.max(0.5, Number(audioFx?.speedRate) || 1.0)) : 0;
   const sfxSpec = buildFfmpegIntroSfxSpec(clipIntroFx, preOutSec);
 
-  let args;
+  const plainArgs = [
+    '-y',
+    '-ss', startSec.toFixed(3),
+    '-t', sourceClipSec.toFixed(3),
+    '-i', audioPath,
+    ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+    '-c:a', 'pcm_s16le',
+    '-ar', '48000',
+    '-ac', '2',
+    destWavPath
+  ];
+
+  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d}, intro=${clipIntroFx})...`);
   if (sfxSpec) {
     const songChain = `[0:a]aresample=48000,aformat=channel_layouts=stereo${filters.length > 0 ? `,${filters.join(',')}` : ''}[song]`;
     const sfxChain = `[1:a]aresample=48000,aformat=channel_layouts=stereo,${sfxSpec.sfxFilter}[sfx]`;
     const mixChain = `[song][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[outa]`;
-    args = [
+    const sfxArgs = [
       '-y',
       '-ss', startSec.toFixed(3),
       '-t', sourceClipSec.toFixed(3),
@@ -250,21 +272,15 @@ function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec
       '-ac', '2',
       destWavPath
     ];
+    try {
+      runFfmpegSync(sfxArgs, 'FFmpeg audio pre-roll mix failed');
+    } catch (sfxErr) {
+      console.warn(`Intro SFX mix skipped (${sfxErr.message.split('\n')[0]}), falling back to clean audio FX.`);
+      runFfmpegSync(plainArgs, 'FFmpeg audio preparation failed');
+    }
   } else {
-    args = [
-      '-y',
-      '-ss', startSec.toFixed(3),
-      '-t', sourceClipSec.toFixed(3),
-      '-i', audioPath,
-      ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
-      '-c:a', 'pcm_s16le',
-      '-ar', '48000',
-      '-ac', '2',
-      destWavPath
-    ];
+    runFfmpegSync(plainArgs, 'FFmpeg audio preparation failed');
   }
-  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d}, intro=${clipIntroFx})...`);
-  execFileSync('ffmpeg', args, { stdio: 'pipe' });
   const probed = probeAudioDuration(destWavPath);
   return probed > 0 ? probed : estimateOutputDurationSec(sourceClipSec, audioFx);
 }
@@ -335,7 +351,7 @@ async function renderFormat({
         '-i', 'pipe:0',
         '-i', processedAudioPath,
         '-filter_complex',
-        `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},${bgPtsFilter}setsar=1,fps=${fps}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
+        `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},${bgPtsFilter}setsar=1,fps=${fps},format=yuv420p[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
         '-map', '[v]',
         '-map', '2:a:0',
         '-c:v', 'libx264',

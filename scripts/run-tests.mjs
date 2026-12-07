@@ -920,7 +920,11 @@ async function run() {
   );
   assert.equal(longLeadFiltered[0].text, 'ሕይወቱን የሠጠ ፍጹም ለሰላም', 'Moving audio start 60s back must still start on the selected lyric');
 
-  assert.ok(buildFfmpegIntroSfxSpec('breath-swell', 1.0)?.sfxFilter.includes('afade=t=in'));
+  const breathSpec = buildFfmpegIntroSfxSpec('breath-swell', 1.0);
+  const whooshSpec = buildFfmpegIntroSfxSpec('cinematic-whoosh', 1.0);
+  assert.ok(breathSpec?.lavfiInput.startsWith('anoisesrc=color=pink'), 'breath-swell must use FFmpeg anoisesrc audio source');
+  assert.ok(breathSpec?.sfxFilter.includes('afade=t=in'));
+  assert.ok(whooshSpec?.lavfiInput.startsWith('anoisesrc=color=pink'), 'cinematic-whoosh must use FFmpeg anoisesrc audio source');
   assert.ok(buildFfmpegIntroSfxSpec('sanctuary-chime', 1.0)?.lavfiInput.startsWith('sine='));
   assert.equal(buildFfmpegIntroSfxSpec('off', 1.0), null);
   assert.ok(

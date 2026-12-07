@@ -116,21 +116,21 @@ export function buildFfmpegIntroSfxSpec(clipIntroFx, preRollSec) {
   if (mode === 'sanctuary-chime') {
     const total = (dur + 0.45).toFixed(2);
     return {
-      lavfiInput: `sine=f=587.33:d=${total}`,
+      lavfiInput: `sine=f=587.33:r=48000:d=${total}`,
       sfxFilter: `aecho=0.8:0.86:85|195:0.42|0.25,afade=t=in:st=0:d=0.05,afade=t=out:st=0.18:d=${(dur + 0.2).toFixed(2)}:curve=exp,volume=0.16`
     };
   }
   if (mode === 'cinematic-whoosh') {
-    const total = (dur + 0.25).toFixed(2);
+    const total = (dur + 0.30).toFixed(2);
     return {
-      lavfiInput: `noise=color=pink:d=${total}:a=0.22`,
-      sfxFilter: `bandpass=f=880:w=1150,afade=t=in:st=0:d=${(dur * 0.85).toFixed(2)}:curve=qsin,afade=t=out:st=${(dur * 0.88).toFixed(2)}:d=0.30:curve=qsin`
+      lavfiInput: `anoisesrc=color=pink:r=48000:d=${total}:a=0.22`,
+      sfxFilter: `highpass=f=240,lowpass=f=2400,afade=t=in:st=0:d=${(dur * 0.85).toFixed(2)}:curve=qsin,afade=t=out:st=${(dur * 0.88).toFixed(2)}:d=0.30:curve=qsin`
     };
   }
   // default: 'breath-swell'
-  const total = (dur + 0.3).toFixed(2);
+  const total = (dur + 0.35).toFixed(2);
   return {
-    lavfiInput: `noise=color=pink:d=${total}:a=0.14`,
+    lavfiInput: `anoisesrc=color=pink:r=48000:d=${total}:a=0.14`,
     sfxFilter: `lowpass=f=2200,afade=t=in:st=0:d=${(dur * 0.82).toFixed(2)}:curve=qsin,afade=t=out:st=${(dur * 0.92).toFixed(2)}:d=0.32:curve=qsin`
   };
 }
