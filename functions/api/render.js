@@ -152,7 +152,13 @@ export async function onRequestPost(context) {
 
   const allowedFormats = new Set(['9x16', '16x9', 'both']);
   const format = allowedFormats.has(body.format) ? body.format : '9x16';
-  const allowedThemes = new Set(['theme-apple-kinetic', 'theme-ethio-classic']);
+  const allowedThemes = new Set([
+    'theme-apple-kinetic',
+    'theme-ethio-classic',
+    'theme-sacred-player',
+    'theme-minimal-devotion',
+    'theme-live-stage'
+  ]);
   const theme = allowedThemes.has(body.theme) ? body.theme : 'theme-apple-kinetic';
   const fps = Number(body.fps) === 60 ? 60 : 30;
   const startSec = Math.max(0, Number(body.startSec) || 0);
@@ -203,7 +209,24 @@ export async function onRequestPost(context) {
       spectrumRing: body.renderOptions.spectrumRing !== false,
       lineSweep: body.renderOptions.lineSweep !== false,
       endCard: body.renderOptions.endCard !== false,
-      hookText: String(body.renderOptions.hookText || '').trim().slice(0, 90)
+      hookText: String(body.renderOptions.hookText || '').trim().slice(0, 90),
+      twoToneLyrics: body.renderOptions.twoToneLyrics !== false,
+      kenBurns: body.renderOptions.kenBurns !== false,
+      textPosition: ['auto', 'upper', 'middle', 'lower'].includes(body.renderOptions.textPosition)
+        ? body.renderOptions.textPosition
+        : 'auto',
+      scrimLevel: ['light', 'balanced', 'moody'].includes(body.renderOptions.scrimLevel)
+        ? body.renderOptions.scrimLevel
+        : 'balanced',
+      bgPreset: ['auto', 'candlelight', 'midnight-cross', 'warm-gold', 'custom'].includes(body.renderOptions.bgPreset)
+        ? body.renderOptions.bgPreset
+        : 'auto'
+    } : null,
+    bgMedia: body.bgMedia && typeof body.bgMedia === 'object' ? {
+      bgMediaUrl: /^https?:\/\//i.test(String(body.bgMedia.bgMediaUrl || '').trim())
+        ? String(body.bgMedia.bgMediaUrl).trim()
+        : '',
+      bgMediaType: ['image', 'video'].includes(body.bgMedia.bgMediaType) ? body.bgMedia.bgMediaType : 'none'
     } : null,
     lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
       bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),
@@ -457,8 +480,8 @@ export async function onRequestDelete(context) {
 
   const url = new URL(request.url);
   const key = (url.searchParams.get('key') || '').trim();
-  if (!key || (!key.startsWith('renders/') && !key.startsWith('render-jobs/'))) {
-    return jsonResponse({ error: 'Valid renders/ or render-jobs/ key is required.' }, 400);
+  if (!key || (!key.startsWith('renders/') && !key.startsWith('render-jobs/') && !key.startsWith('render-bg/'))) {
+    return jsonResponse({ error: 'Valid renders/, render-jobs/, or render-bg/ key is required.' }, 400);
   }
 
   await env.MEDIA_BUCKET.delete(key);

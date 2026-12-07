@@ -10384,6 +10384,210 @@ elm-logo {
   color: #fce7b2;
 }
 
+.video-studio-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-dim);
+  margin-bottom: 0.45rem;
+}
+
+.video-studio-screen-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@media (max-width: 680px) {
+  .video-studio-screen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.video-studio-screen-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.5rem 0.35rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  text-align: center;
+}
+
+.video-studio-screen-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(229, 185, 90, 0.45);
+  transform: translateY(-1px);
+}
+
+.video-studio-screen-card.active {
+  background: rgba(229, 185, 90, 0.14);
+  border-color: var(--color-gold, #e5b95a);
+  box-shadow: 0 0 0 1px rgba(229, 185, 90, 0.35);
+}
+
+.screen-thumb {
+  width: 34px;
+  height: 50px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  position: relative;
+  overflow: hidden;
+  display: block;
+  margin-bottom: 0.12rem;
+}
+
+.screen-thumb-kinetic {
+  background: radial-gradient(circle at 30% 25%, #e11d48 0%, #0f172a 85%);
+}
+
+.screen-thumb-kinetic::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.88);
+  top: 7px;
+  left: 10px;
+  box-shadow: 0 16px 0 -4px rgba(255, 255, 255, 0.55);
+}
+
+.screen-thumb-classic {
+  background: radial-gradient(circle at 50% 40%, #7a1d26 0%, #140305 90%);
+}
+
+.screen-thumb-classic::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #e5b95a;
+  background: #140709;
+  top: 7px;
+  left: 8px;
+}
+
+.screen-thumb-sacred {
+  background: linear-gradient(180deg, #5e3819 0%, #241409 62%, #0a0604 100%);
+}
+
+.screen-thumb-sacred::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 7px;
+  height: 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-top: 2px solid #ffd23f;
+}
+
+.screen-thumb-minimal {
+  background: linear-gradient(160deg, #1b2848 0%, #0c1220 100%);
+}
+
+.screen-thumb-minimal::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 17px;
+  height: 5px;
+  border-radius: 3px;
+  background: #ffd23f;
+  box-shadow: 0 7px 0 rgba(255, 255, 255, 0.85);
+}
+
+.screen-thumb-stage {
+  background: linear-gradient(180deg, #64748b 0%, #334155 50%, #090b10 100%);
+}
+
+.screen-thumb-stage::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 9px;
+  height: 6px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 4px);
+}
+
+.screen-card-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.screen-card-sub {
+  font-size: 0.64rem;
+  color: var(--color-text-dim);
+  line-height: 1.1;
+}
+
+.video-studio-bg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.video-studio-bg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.video-studio-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.video-studio-chip,
+.video-studio-chip-upload {
+  font-size: 0.73rem;
+  padding: 0.28rem 0.65rem;
+}
+
+.video-studio-chip.active {
+  background: rgba(229, 185, 90, 0.2);
+  border-color: var(--color-gold, #e5b95a);
+  color: #fce7b2;
+}
+
+.video-studio-chip-upload {
+  border-color: rgba(147, 197, 253, 0.45);
+  color: #bfdbfe;
+}
+
+.video-studio-bg-file-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.38rem 0.6rem;
+  border-radius: 9px;
+  background: rgba(147, 197, 253, 0.1);
+  border: 1px solid rgba(147, 197, 253, 0.28);
+  font-size: 0.76rem;
+  color: #dbeafe;
+}
+
 .render-section-heading {
   font-size: 0.74rem;
   font-weight: 700;

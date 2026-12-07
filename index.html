@@ -2046,10 +2046,13 @@
                 </div>
 
                 <div class="video-studio-field">
-                  <label for="videoStudioTheme">Visual Theme</label>
+                  <label for="videoStudioTheme">Screen Template</label>
                   <select id="videoStudioTheme" class="form-input">
                     <option value="theme-apple-kinetic" selected>Kinetic Canvas (Default)</option>
                     <option value="theme-ethio-classic">1999 Classic</option>
+                    <option value="theme-sacred-player">Sacred Player (Bg + Card)</option>
+                    <option value="theme-minimal-devotion">Minimal Story (Clean Bg)</option>
+                    <option value="theme-live-stage">Live Stage &amp; Wave</option>
                   </select>
                 </div>
 
@@ -2091,16 +2094,62 @@
                 <span>Only show lyrics within the Start–End timeframe</span>
               </label>
 
+              <!-- Visual Screen Template Picker -->
+              <div class="video-studio-screen-picker">
+                <div class="video-studio-section-label">Choose Screen Layout</div>
+                <div id="videoStudioScreenGrid" class="video-studio-screen-grid">
+                  <button type="button" class="video-studio-screen-card active" data-screen-theme="theme-apple-kinetic">
+                    <span class="screen-thumb screen-thumb-kinetic" aria-hidden="true"></span>
+                    <span class="screen-card-name">Kinetic Canvas</span>
+                    <span class="screen-card-sub">Disc + Lyrics</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-ethio-classic">
+                    <span class="screen-thumb screen-thumb-classic" aria-hidden="true"></span>
+                    <span class="screen-card-name">1999 Classic</span>
+                    <span class="screen-card-sub">Studio Vinyl</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-sacred-player">
+                    <span class="screen-thumb screen-thumb-sacred" aria-hidden="true"></span>
+                    <span class="screen-card-name">Sacred Player</span>
+                    <span class="screen-card-sub">Bg + Player Card</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-minimal-devotion">
+                    <span class="screen-thumb screen-thumb-minimal" aria-hidden="true"></span>
+                    <span class="screen-card-name">Minimal Story</span>
+                    <span class="screen-card-sub">Clean Full Bg</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-live-stage">
+                    <span class="screen-thumb screen-thumb-stage" aria-hidden="true"></span>
+                    <span class="screen-card-name">Live Stage</span>
+                    <span class="screen-card-sub">Photo + Wave</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Background Photo / Video Selector -->
+              <div class="video-studio-bg-card">
+                <div class="video-studio-bg-head">
+                  <span class="video-studio-section-label" style="margin:0;">Backdrop Photo or Video</span>
+                  <span style="font-size:0.72rem; color:var(--color-text-dim);">For Sacred Player, Minimal Story &amp; Live Stage</span>
+                </div>
+                <div id="videoStudioBgChips" class="video-studio-chip-row">
+                  <button type="button" class="btn-pill video-studio-chip active" data-bg-preset="auto">Song Cover</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="candlelight">Warm Candle</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="midnight-cross">Midnight Cross</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="warm-gold">Golden Glow</button>
+                  <button id="btnVideoStudioPickBg" type="button" class="btn-pill video-studio-chip-upload">+ Pick Photo / Video</button>
+                  <input id="videoStudioBgFileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden>
+                </div>
+                <div id="videoStudioBgFileChip" class="video-studio-bg-file-chip" style="display:none;">
+                  <span id="videoStudioBgFileName" style="min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                  <button id="btnVideoStudioClearBg" type="button" class="btn-pill" style="padding:0.18rem 0.55rem; font-size:0.72rem;">Remove</button>
+                </div>
+              </div>
+
               <details id="videoStudioOptionsDetails" class="render-history-details">
                 <summary class="render-history-summary">Video &amp; Audio Export Settings</summary>
                 <div class="video-studio-options-body">
-                  <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
-                <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--color-text-dim); margin-right:0.2rem;">Quick Preset:</span>
-                <button id="btnPresetTikTokShort" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">TikTok / Shorts Clip</button>
-                <button id="btnPresetYouTubeFull" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">YouTube Full Release</button>
-              </div>
-
-              <div class="video-studio-grid">
+                  <div class="video-studio-grid">
                     <div class="video-studio-field">
                       <label for="videoStudioLyricSize">Video Lyric Size</label>
                       <select id="videoStudioLyricSize" class="form-input">
@@ -2119,8 +2168,33 @@
                         <option value="off">Off</option>
                       </select>
                     </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioTextPosition">Lyric Placement (Full Bg)</label>
+                      <select id="videoStudioTextPosition" class="form-input">
+                        <option value="auto" selected>Smart Auto per Screen</option>
+                        <option value="upper">Upper Third</option>
+                        <option value="middle">Center</option>
+                        <option value="lower">Lower Third</option>
+                      </select>
+                    </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioScrimLevel">Backdrop Dimming (Full Bg)</label>
+                      <select id="videoStudioScrimLevel" class="form-input">
+                        <option value="light">Light &amp; Bright</option>
+                        <option value="balanced" selected>Balanced Scrim</option>
+                        <option value="moody">Moody High Contrast</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="video-studio-checks-grid">
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioTwoToneLyrics" type="checkbox" checked>
+                      <span>Two-Tone Gold + White Lyrics</span>
+                    </label>
+                    <label class="video-studio-check-row">
+                      <input id="videoStudioKenBurns" type="checkbox" checked>
+                      <span>Slow Photo Zoom (Ken Burns)</span>
+                    </label>
                     <label class="video-studio-check-row">
                       <input id="videoStudioNormalizeAudio" type="checkbox" checked>
                       <span>Normalize Audio (-14 LUFS)</span>

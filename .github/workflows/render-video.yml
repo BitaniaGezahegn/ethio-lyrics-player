@@ -25,13 +25,16 @@ on:
           - 16x9
           - both
       theme:
-        description: Visual theme (Kinetic Canvas or 1999 Classic)
+        description: Visual theme / screen template
         required: true
         default: 'theme-apple-kinetic'
         type: choice
         options:
           - theme-apple-kinetic
           - theme-ethio-classic
+          - theme-sacred-player
+          - theme-minimal-devotion
+          - theme-live-stage
       fps:
         description: Frame rate (30 or 60)
         required: true

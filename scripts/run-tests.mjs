@@ -667,7 +667,8 @@ async function run() {
   execFileSync(process.execPath, ['--check', path.join(ROOT, 'scripts/render-video.mjs')], { stdio: 'pipe' });
   const renderScriptSrc = fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8');
   assert.ok(renderScriptSrc.includes('@napi-rs/canvas') && renderScriptSrc.includes('rawvideo'), 'render-video.mjs must use native @napi-rs/canvas rawvideo pipe');
-  assert.ok(renderScriptSrc.includes('theme-apple-kinetic') && renderScriptSrc.includes('theme-ethio-classic'), 'render-video.mjs must support Kinetic Canvas and 1999 Classic themes');
+  assert.ok(renderScriptSrc.includes('normalizeVideoTheme') && renderScriptSrc.includes('isFullBleedVideoTheme'), 'render-video.mjs must use shared multi-screen theme helpers');
+  assert.ok(renderScriptSrc.includes('overlay=0:0:shortest=1'), 'render-video.mjs must composite custom background videos cleanly via FFmpeg overlay');
   assert.ok(renderScriptSrc.includes('afade=t=in') && renderScriptSrc.includes('afade=t=out'), 'render-video.mjs must apply smooth audio fade-in/out');
   assert.ok(renderScriptSrc.includes('loudnorm=I=-14'), 'render-video.mjs must support -14 LUFS loudness normalization');
   assert.ok(renderScriptSrc.includes('extractAudioEnergyCurve'), 'render-video.mjs must extract audio energy envelope for reactive video effects');
@@ -768,7 +769,32 @@ async function run() {
   console.log('   OK');
 
   console.log('18. Testing Video Studio clip lyric filtering, preview module & collapsible jobs UI...');
-  const { filterLyricsForRange } = await import('../js/video-canvas-renderer.js');
+  const { filterLyricsForRange, VIDEO_THEMES, normalizeVideoTheme, splitTwoToneLyricLines } = await import('../js/video-canvas-renderer.js');
+  assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
+  assert.equal(normalizeVideoTheme('theme-sacred-player'), 'theme-sacred-player');
+  assert.equal(normalizeVideoTheme('theme-minimal-devotion'), 'theme-minimal-devotion');
+  assert.equal(normalizeVideoTheme('theme-live-stage'), 'theme-live-stage');
+  assert.equal(normalizeVideoTheme('invalid-theme'), 'theme-apple-kinetic');
+
+  const fakeMeasureCtx = { measureText: (t) => ({ width: String(t).length * 24 }) };
+  const splitTwo = splitTwoToneLyricLines(fakeMeasureCtx, 'ጎጆዬን ከምላሽ ሞላልኝ', 600);
+  assert.equal(splitTwo.length, 2, 'splitTwoToneLyricLines should balance multi-word single-line lyrics cleanly');
+
+  assert.equal(buildR2ObjectKey({ folder: 'render-bg', hashHex: '0123456789abcdef', safeName: 'candle.jpg', scope: 'live' }), 'render-bg/0123456789abcdef_candle.jpg');
+
+  assert.ok(
+    htmlIds.has('videoStudioScreenGrid') &&
+    htmlIds.has('videoStudioBgChips') &&
+    htmlIds.has('btnVideoStudioPickBg') &&
+    htmlIds.has('videoStudioBgFileInput') &&
+    htmlIds.has('videoStudioBgFileChip') &&
+    htmlIds.has('btnVideoStudioClearBg') &&
+    htmlIds.has('videoStudioTextPosition') &&
+    htmlIds.has('videoStudioScrimLevel') &&
+    htmlIds.has('videoStudioTwoToneLyrics') &&
+    htmlIds.has('videoStudioKenBurns'),
+    'index.html must include visual screen selector cards, media picker, and composition controls'
+  );
   const clipSample = [
     { time: 10, text: 'Before clip' },
     { time: 20, text: 'Active at start' },

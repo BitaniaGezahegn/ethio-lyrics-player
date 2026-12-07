@@ -19,6 +19,8 @@ const ALLOWED_CORS_ORIGINS = new Set([
 ]);
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB (after client-side MP3 compression)
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;  // 2 MB (after client-side WebP/JPEG compression)
+const MAX_RENDER_BG_IMAGE_BYTES = 8 * 1024 * 1024;  // 8 MB custom backdrop photo for Video Studio
+const MAX_RENDER_BG_VIDEO_BYTES = 35 * 1024 * 1024; // 35 MB custom backdrop video for Video Studio
 
 const DEFAULT_BURST_LIMIT = 4;
 const DEFAULT_BURST_WINDOW_SEC = 60;
@@ -329,6 +331,9 @@ function buildPublicUrl(key) {
 }
 
 export function buildR2ObjectKey({ folder, hashHex, safeName, scope = 'pending', userHash = '' }) {
+  if (folder === 'render-bg') {
+    return `render-bg/${hashHex}_${safeName}`;
+  }
   const cleanFolder = folder === 'covers' ? 'covers' : 'tracks';
   if (scope === 'live') {
     return `${cleanFolder}/${hashHex}_${safeName}`;
@@ -442,6 +447,7 @@ async function _handleGet(context) {
     pending: { count: 0, bytes: 0 },
     renders: { count: 0, bytes: 0 },
     renderJobs: { count: 0, bytes: 0 },
+    renderBg: { count: 0, bytes: 0 },
     other: { count: 0, bytes: 0 }
   };
 
@@ -462,6 +468,7 @@ async function _handleGet(context) {
       else if (key.startsWith('covers/')) bucketGroup = 'covers';
       else if (key.startsWith('renders/')) bucketGroup = 'renders';
       else if (key.startsWith('render-jobs/')) bucketGroup = 'renderJobs';
+      else if (key.startsWith('render-bg/')) bucketGroup = 'renderBg';
 
       byPrefix[bucketGroup].count++;
       byPrefix[bucketGroup].bytes += size;
@@ -577,25 +584,40 @@ async function _handlePost(context) {
     return jsonResponse({ error: 'Empty upload payload.' }, 400);
   }
 
+  const admin = isAdminUser(decodedUser);
+  const isRenderBg = kind === 'render-bg';
+  if (isRenderBg && !admin) {
+    return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
+  }
+
   const isCover = kind === 'cover';
-  const maxBytes = isCover ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES;
+  const isBgVideo = isRenderBg && (fileMime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(originalName));
+  const isBgImage = isRenderBg && !isBgVideo;
+  const maxBytes = isRenderBg
+    ? (isBgVideo ? MAX_RENDER_BG_VIDEO_BYTES : MAX_RENDER_BG_IMAGE_BYTES)
+    : (isCover ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES);
+
   if (fileBuffer.byteLength > maxBytes) {
     return jsonResponse({
       error: `File too large (${(fileBuffer.byteLength / (1024 * 1024)).toFixed(1)}MB). Max allowed is ${Math.round(maxBytes / (1024 * 1024))}MB.`
     }, 413);
   }
 
-  if (isCover && !fileMime.startsWith('image/')) {
+  if (isRenderBg) {
+    const validBgImg = fileMime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(originalName);
+    if (!isBgVideo && !validBgImg) {
+      return jsonResponse({ error: 'Video Studio backdrop must be an image or video (.mp4, .webm, .mov).' }, 400);
+    }
+  } else if (isCover && !fileMime.startsWith('image/')) {
     return jsonResponse({ error: 'Cover upload must be an image file.' }, 400);
-  }
-  if (!isCover && !fileMime.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(originalName)) {
+  } else if (!isCover && !fileMime.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(originalName)) {
     return jsonResponse({ error: 'Track upload must be an audio file.' }, 400);
   }
 
-  const folder = isCover ? 'covers' : 'tracks';
-  const safeName = sanitizeFileName(originalName, isCover ? 'jpg' : 'mp3');
+  const folder = isRenderBg ? 'render-bg' : (isCover ? 'covers' : 'tracks');
+  const fallbackExt = isBgVideo ? 'mp4' : (isCover || isBgImage ? 'jpg' : 'mp3');
+  const safeName = sanitizeFileName(originalName, fallbackExt);
   const hashHex = await sha256Hex(fileBuffer, 16);
-  const admin = isAdminUser(decodedUser);
   const requestedScope = (request.headers.get('X-Upload-Scope') || '').toLowerCase();
   const scope = admin && requestedScope !== 'pending' ? 'live' : 'pending';
   const userHash = scope === 'pending' ? await sha256Hex(String(decodedUser.sub), 8) : '';

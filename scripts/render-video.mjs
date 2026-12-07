@@ -11,7 +11,12 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
-import { createVideoScene, extractCoverPalette } from '../js/video-canvas-renderer.js';
+import {
+  createVideoScene,
+  extractCoverPalette,
+  isFullBleedVideoTheme,
+  normalizeVideoTheme
+} from '../js/video-canvas-renderer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -188,9 +193,24 @@ function extractAudioEnergyCurve(audioPath, startSec, clipDurationSec, fps) {
   }
 }
 
+function extractVideoSampleFrame(videoPath, destPngPath) {
+  try {
+    execFileSync(
+      'ffmpeg',
+      ['-y', '-ss', '0.5', '-i', videoPath, '-vframes', '1', '-vf', 'scale=200:-1', destPngPath],
+      { stdio: 'pipe' }
+    );
+    return fs.existsSync(destPngPath);
+  } catch {
+    return false;
+  }
+}
+
 async function renderFormat({
   track,
   coverImg,
+  bgImg = null,
+  bgVideoPath = '',
   elmIconImg,
   palette,
   audioPath,
@@ -207,11 +227,13 @@ async function renderFormat({
   const clipDurationSec = Math.max(0.5, endSec - startSec);
   const totalFrames = Math.max(1, Math.ceil(clipDurationSec * fps));
   const deltaMs = 1000 / fps;
+  const useVideoBg = Boolean(bgVideoPath && isFullBleedVideoTheme(theme));
 
   const scene = createVideoScene({
     createCanvas,
     track,
     coverImg,
+    bgMedia: bgImg,
     elmIconImg,
     palette,
     format,
@@ -219,11 +241,12 @@ async function renderFormat({
     startSec,
     endSec,
     onlyClipLyrics,
+    transparentBg: useVideoBg,
     renderOptions
   });
 
   console.log(
-    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | ${startSec.toFixed(1)}s -> ${endSec.toFixed(1)}s ===`
+    `\n=== Native Skia Canvas Render: ${format} (${scene.width}x${scene.height}) | ${theme}${useVideoBg ? ' [VIDEO BG]' : ''} | ${scene.lyricCount} lyric(s) | ${totalFrames} frames @ ${fps} FPS | ${startSec.toFixed(1)}s -> ${endSec.toFixed(1)}s ===`
   );
 
   const opts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
@@ -243,31 +266,62 @@ async function renderFormat({
     );
   }
 
-  const ffmpegArgs = [
-    '-y',
-    '-f', 'rawvideo',
-    '-vcodec', 'rawvideo',
-    '-pix_fmt', 'rgba',
-    '-s', `${scene.width}x${scene.height}`,
-    '-r', String(fps),
-    '-i', 'pipe:0',
-    '-ss', startSec.toFixed(3),
-    '-t', clipDurationSec.toFixed(3),
-    '-i', audioPath,
-    '-map', '0:v:0',
-    '-map', '1:a:0',
-    ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
-    '-c:v', 'libx264',
-    '-preset', 'fast',
-    '-crf', '18',
-    '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac',
-    '-b:a', '192k',
-    '-ar', '48000',
-    '-movflags', '+faststart',
-    '-shortest',
-    outputMp4Path
-  ];
+  const ffmpegArgs = useVideoBg
+    ? [
+        '-y',
+        '-stream_loop', '-1',
+        '-an',
+        '-i', bgVideoPath,
+        '-f', 'rawvideo',
+        '-vcodec', 'rawvideo',
+        '-pix_fmt', 'rgba',
+        '-s', `${scene.width}x${scene.height}`,
+        '-r', String(fps),
+        '-i', 'pipe:0',
+        '-ss', startSec.toFixed(3),
+        '-t', clipDurationSec.toFixed(3),
+        '-i', audioPath,
+        '-filter_complex',
+        `[0:v]scale=${scene.width}:${scene.height}:force_original_aspect_ratio=increase,crop=${scene.width}:${scene.height},setsar=1,fps=${fps}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
+        '-map', '[v]',
+        '-map', '2:a:0',
+        ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-ar', '48000',
+        '-movflags', '+faststart',
+        '-shortest',
+        outputMp4Path
+      ]
+    : [
+        '-y',
+        '-f', 'rawvideo',
+        '-vcodec', 'rawvideo',
+        '-pix_fmt', 'rgba',
+        '-s', `${scene.width}x${scene.height}`,
+        '-r', String(fps),
+        '-i', 'pipe:0',
+        '-ss', startSec.toFixed(3),
+        '-t', clipDurationSec.toFixed(3),
+        '-i', audioPath,
+        '-map', '0:v:0',
+        '-map', '1:a:0',
+        ...(audioFilters.length > 0 ? ['-af', audioFilters.join(',')] : []),
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-ar', '48000',
+        '-movflags', '+faststart',
+        '-shortest',
+        outputMp4Path
+      ];
 
   const ffmpegProc = spawn('ffmpeg', ffmpegArgs, { stdio: ['pipe', 'inherit', 'pipe'] });
   let ffmpegStderr = '';
@@ -350,7 +404,7 @@ async function main() {
   const formatInput = args.format || process.env.FORMAT || jobSpec.format || '9x16';
   const formats = formatInput === 'both' ? ['9x16', '16x9'] : [formatInput === '16x9' ? '16x9' : '9x16'];
   const rawTheme = args.theme || process.env.THEME || jobSpec.theme || 'theme-apple-kinetic';
-  const theme = rawTheme === 'theme-ethio-classic' ? 'theme-ethio-classic' : 'theme-apple-kinetic';
+  const theme = normalizeVideoTheme(rawTheme);
   const fps = Number(args.fps || process.env.FPS || jobSpec.fps) === 30 ? 30 : 60;
 
   const tmpDir = fs.mkdtempSync(path.join(outDir, 'tmp-'));
@@ -396,7 +450,39 @@ async function main() {
     }
   } catch { }
 
-  const palette = extractCoverPalette(createCanvas, coverImg);
+  let bgImg = null;
+  let bgVideoPath = '';
+  const bgMedia = jobSpec.bgMedia && typeof jobSpec.bgMedia === 'object' ? jobSpec.bgMedia : null;
+  const bgUrl = bgMedia && /^https?:\/\//i.test(String(bgMedia.bgMediaUrl || '')) ? String(bgMedia.bgMediaUrl).trim() : '';
+  if (bgUrl && bgMedia.bgMediaType === 'video') {
+    try {
+      const vidExt = path.extname(new URL(bgUrl).pathname) || '.mp4';
+      const candidatePath = path.join(tmpDir, `bg_video${vidExt}`);
+      console.log(`Downloading custom backdrop video: ${bgUrl}`);
+      await downloadFile(bgUrl, candidatePath);
+      bgVideoPath = candidatePath;
+      const samplePng = path.join(tmpDir, 'bg_sample.png');
+      if (extractVideoSampleFrame(bgVideoPath, samplePng)) {
+        bgImg = await loadImage(samplePng);
+      }
+    } catch (bgErr) {
+      console.warn('Backdrop video load failed, falling back:', bgErr.message);
+      bgVideoPath = '';
+    }
+  } else if (bgUrl && bgMedia.bgMediaType === 'image') {
+    try {
+      const bgRes = await fetch(bgUrl);
+      if (bgRes.ok) {
+        const bgBuf = Buffer.from(await bgRes.arrayBuffer());
+        bgImg = await loadImage(bgBuf);
+        console.log(`Loaded custom backdrop image (${bgBuf.length} bytes)`);
+      }
+    } catch (bgErr) {
+      console.warn('Backdrop image load failed, falling back:', bgErr.message);
+    }
+  }
+
+  const palette = extractCoverPalette(createCanvas, bgImg || coverImg);
   const trackPayload = {
     id: jobSpec.trackId || trackId || jobId,
     title: jobSpec.title || 'Untitled Mezmur',
@@ -422,6 +508,8 @@ async function main() {
       await renderFormat({
         track: trackPayload,
         coverImg,
+        bgImg,
+        bgVideoPath,
         elmIconImg,
         palette,
         audioPath,
