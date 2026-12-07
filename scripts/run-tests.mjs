@@ -980,7 +980,7 @@ async function run() {
       height: h,
       _calls: calls,
       getContext: () => ({
-        save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, beginPath() {}, closePath() {},
+        save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, rotate() {}, beginPath() {}, closePath() {},
         moveTo() { calls.push('moveTo'); }, lineTo() {}, arcTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
         arc() {}, ellipse() { calls.push('ellipse'); }, rect() {}, setLineDash() {},
         fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, clearRect() {}, clip() {}, drawImage() {},

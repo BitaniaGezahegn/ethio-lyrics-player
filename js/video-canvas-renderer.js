@@ -17,13 +17,13 @@ export function resolveEthiopicFontSpec(fontStyle = 'poster-black') {
       return {
         id: 'sacred-serif',
         family: '"Noto Serif Ethiopic Black", "Noto Serif Ethiopic", "Abyssinica SIL", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif',
-        weight: '800'
+        weight: '900'
       };
     case 'manuscript':
       return {
         id: 'manuscript',
         family: '"Abyssinica SIL", "Noto Serif Ethiopic", "Noto Sans Ethiopic", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif',
-        weight: '700'
+        weight: '400'
       };
     case 'modern':
       return {
@@ -1835,6 +1835,17 @@ export function createVideoScene({
   snapToTime(startSec);
 
   function renderFrame(timeSec, deltaMs = 16.67, snap = false, energyInput = null, outTimeSec = null) {
+    // Unconditionally reset context state and wipe previous frame pixels so
+    // font/preset rebuilds and previous lines never ghost across frames.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.clearRect(0, 0, W, H);
+
     if (snap) snapToTime(timeSec);
 
     const clipElapsedSource = Math.max(0, timeSec - startSec);

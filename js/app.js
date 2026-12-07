@@ -12345,6 +12345,29 @@ class LyricsApp {
       `Est. ${this._formatEstDuration(est.minSec)} – ${this._formatEstDuration(est.maxSec)} in cloud • ${est.totalFrames.toLocaleString()} frames (${this._formatTimelineSec(est.clipDur)} @ ${cfg.fps} FPS)`;
   }
 
+  async _ensureVideoStudioFontsLoaded(fontStyle) {
+    if (typeof document === 'undefined' || !document.fonts || typeof document.fonts.load !== 'function') return;
+    const sample = 'ሀለመአ';
+    const fontLoads = [
+      document.fonts.load(`700 48px "Inter"`, 'ELM'),
+      document.fonts.load(`900 54px "Noto Sans Ethiopic"`, sample)
+    ];
+    if (fontStyle === 'sacred-serif') {
+      fontLoads.push(document.fonts.load(`900 54px "Noto Serif Ethiopic"`, sample));
+      fontLoads.push(document.fonts.load(`700 54px "Noto Serif Ethiopic"`, sample));
+    } else if (fontStyle === 'manuscript') {
+      fontLoads.push(document.fonts.load(`400 54px "Abyssinica SIL"`, sample));
+    } else if (fontStyle === 'modern') {
+      fontLoads.push(document.fonts.load(`700 54px "Noto Sans Ethiopic"`, sample));
+    }
+    try {
+      await Promise.race([
+        Promise.allSettled(fontLoads),
+        new Promise((resolve) => setTimeout(resolve, 1200))
+      ]);
+    } catch { }
+  }
+
   _loadPreviewImage(src) {
     if (!this._previewImgCache) this._previewImgCache = new Map();
     if (src && this._previewImgCache.has(src)) {
@@ -12501,7 +12524,8 @@ class LyricsApp {
     const coverSrc = cfg.track ? this.resolveTrackCover(cfg.track) : 'brand/elm-default-cover.svg';
     const [coverImg, elmIconImg] = await Promise.all([
       this._loadPreviewImage(coverSrc),
-      this._loadPreviewImage('brand/elm-icon.svg')
+      this._loadPreviewImage('brand/elm-icon.svg'),
+      this._ensureVideoStudioFontsLoaded(cfg.renderOptions?.fontStyle)
     ]);
     if (this._previewRebuildToken !== rebuildToken) return;
 
@@ -12574,8 +12598,12 @@ class LyricsApp {
     if (bgVideoEl && bgVideoEl.duration > 0) {
       const targetVidTime = Math.max(0, (outSec * speedRate) % bgVideoEl.duration);
       if (Math.abs((bgVideoEl.currentTime || 0) - targetVidTime) > 0.08) {
+        const seekToken = (this._previewSeekToken || 0) + 1;
+        this._previewSeekToken = seekToken;
         bgVideoEl.addEventListener('seeked', () => {
-          if (this._previewScene) this._previewScene.renderFrame(sourceTimeSec, 1000 / 30, snap, null, outSec);
+          if (this._previewScene && this._previewSeekToken === seekToken && !this._previewPlayRaf) {
+            this._previewScene.renderFrame(sourceTimeSec, 1000 / 30, true, null, outSec);
+          }
         }, { once: true });
         try { bgVideoEl.currentTime = targetVidTime; } catch { }
       }
