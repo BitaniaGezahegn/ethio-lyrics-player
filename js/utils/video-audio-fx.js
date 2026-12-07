@@ -78,12 +78,16 @@ export function resolveClipTiming({
   endSec = 0,
   rangeMode = 'full',
   clipIntroFx = 'breath-swell',
+  audioLeadSec = null,
   audioFx = null
 } = {}) {
   const s = Math.max(0, Number(startSec) || 0);
   const e = Math.max(s + 0.5, Number(endSec) || (s + 0.5));
   const introMode = rangeMode === 'clip' ? normalizeClipIntroFx(clipIntroFx) : 'off';
-  const desiredPreRoll = introMode !== 'off' && s >= 0.35 ? 1.0 : 0;
+  const hasCustomLead = typeof audioLeadSec === 'number' && isFinite(audioLeadSec) && audioLeadSec >= 0;
+  const desiredPreRoll = rangeMode === 'clip'
+    ? (hasCustomLead ? Math.min(s, Math.max(0, audioLeadSec)) : (introMode !== 'off' && s >= 0.35 ? 1.0 : 0))
+    : 0;
   const audioStartSec = Math.max(0, Number((s - desiredPreRoll).toFixed(2)));
   const preRollSec = Number((s - audioStartSec).toFixed(2));
   const sourceSpanSec = Math.max(0.5, e - audioStartSec);
@@ -101,12 +105,13 @@ export function resolveClipTiming({
 }
 
 /**
- * Synthesizes an FFmpeg lavfi pre-roll sound effect descriptor for the 1s lead-in before the drop.
+ * Synthesizes an FFmpeg lavfi pre-roll sound effect descriptor for the lead-in before the drop.
  */
 export function buildFfmpegIntroSfxSpec(clipIntroFx, preRollSec) {
   const mode = normalizeClipIntroFx(clipIntroFx);
-  const dur = Math.max(0, Number(preRollSec) || 0);
-  if (mode === 'off' || dur < 0.35) return null;
+  const rawDur = Math.max(0, Number(preRollSec) || 0);
+  if (mode === 'off' || rawDur < 0.35) return null;
+  const dur = Math.min(1.4, rawDur);
 
   if (mode === 'sanctuary-chime') {
     const total = (dur + 0.45).toFixed(2);

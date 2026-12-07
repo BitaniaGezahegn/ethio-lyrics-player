@@ -1655,12 +1655,16 @@ export function createVideoScene({
     const preRollSpan = effectiveLyricStartSec !== null ? (effectiveLyricStartSec - startSec) : 0;
     const inPreRoll = preRollSpan >= 0.25 && (timeSec + 0.12) < effectiveLyricStartSec;
     const preRollProgress = inPreRoll
-      ? Math.max(0, Math.min(0.999, (timeSec - startSec) / Math.max(0.25, preRollSpan - 0.12)))
+      ? (preRollSpan > 2.5
+        ? (0.28 + 0.62 * (0.5 + 0.5 * Math.sin(visualAnimSec * 2.1)))
+        : Math.max(0, Math.min(0.999, (timeSec - startSec) / Math.max(0.25, preRollSpan - 0.12))))
       : -1;
     const rawEnergy = typeof energyInput === 'number' && isFinite(energyInput)
       ? Math.max(0, Math.min(1, energyInput))
       : (inPreRoll
-        ? (0.18 + 0.52 * Math.pow(preRollProgress, 1.6))
+        ? (preRollSpan > 2.5
+          ? (0.24 + 0.22 * Math.sin(visualAnimSec * 2.4) + 0.10 * Math.sin(visualAnimSec * 4.8))
+          : (0.18 + 0.52 * Math.pow(preRollProgress, 1.6)))
         : (0.28 + 0.22 * Math.sin(visualAnimSec * 2.6) + 0.12 * Math.sin(visualAnimSec * 5.1)));
     const energy = audioReactive ? rawEnergy : 0;
 

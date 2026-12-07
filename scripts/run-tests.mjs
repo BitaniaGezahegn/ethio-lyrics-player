@@ -898,10 +898,44 @@ async function run() {
   );
   assert.equal(strictFiltered[0].text, 'ሕይወቱን የሠጠ ፍጹም ለሰላም', 'Pre-roll audio start must not pull in preceding 1:02 line');
   assert.equal(strictFiltered[strictFiltered.length - 1].text, 'ጌታ የመረጠሽ እስከ ዘለአለም', 'Closing line must not bleed into next 1:29 line');
+
+  // Verify moving audio start 60 seconds (1 minute) back still starts strictly at the selected start lyric
+  const longLeadTiming = resolveClipTiming({
+    startSec: 67.45,
+    endSec: 89.22,
+    rangeMode: 'clip',
+    clipIntroFx: 'off',
+    audioLeadSec: 60.0,
+    audioFx: slowedFx
+  });
+  assert.equal(longLeadTiming.lyricStartSec, 67.45);
+  assert.equal(longLeadTiming.audioStartSec, 7.45);
+  assert.equal(longLeadTiming.preRollSec, 60.0);
+  const longLeadFiltered = filterLyricsForRange(
+    strictClipSample,
+    longLeadTiming.audioStartSec,
+    longLeadTiming.endSec,
+    true,
+    longLeadTiming.lyricStartSec
+  );
+  assert.equal(longLeadFiltered[0].text, 'ሕይወቱን የሠጠ ፍጹም ለሰላም', 'Moving audio start 60s back must still start on the selected lyric');
+
   assert.ok(buildFfmpegIntroSfxSpec('breath-swell', 1.0)?.sfxFilter.includes('afade=t=in'));
   assert.ok(buildFfmpegIntroSfxSpec('sanctuary-chime', 1.0)?.lavfiInput.startsWith('sine='));
   assert.equal(buildFfmpegIntroSfxSpec('off', 1.0), null);
-  assert.ok(htmlIds.has('videoStudioClipIntroFx') && appJs.includes('_formatTimelineExactSec('), 'Clip intro FX selector and exact centisecond formatter must be wired');
+  assert.ok(
+    htmlIds.has('videoStudioClipIntroFx') &&
+    htmlIds.has('btnVideoStudioAudioBack1') &&
+    htmlIds.has('btnVideoStudioAudioBack5') &&
+    htmlIds.has('btnVideoStudioAudioFwd1') &&
+    htmlIds.has('btnVideoStudioAudioFwd5') &&
+    htmlIds.has('videoStudioAudioLeadBar') &&
+    htmlIds.has('videoStudioAudioLeadBadge') &&
+    htmlIds.has('btnVideoStudioAudioLeadReset') &&
+    appJs.includes('_formatTimelineExactSec(') &&
+    appJs.includes('_nudgeVideoStudioAudioLead('),
+    'Clip intro FX selector, audio lead nudge controls, and exact centisecond formatter must be wired'
+  );
   const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
   assert.equal(unfiltered.length, 4);
   assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');

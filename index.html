@@ -2203,7 +2203,19 @@
                   </div>
                 </div>
                 <div id="videoStudioPreviewStage" class="video-studio-preview-stage is-vertical">
+                  <div class="video-studio-audio-lead-side is-left" aria-label="Move audio start earlier">
+                    <button id="btnVideoStudioAudioBack1" type="button" class="btn-pill video-studio-lead-btn" title="Move audio start 1s earlier">‹ 1s</button>
+                    <button id="btnVideoStudioAudioBack5" type="button" class="btn-pill video-studio-lead-btn" title="Move audio start 5s earlier">« 5s</button>
+                  </div>
                   <canvas id="videoStudioPreviewCanvas" class="video-studio-preview-canvas"></canvas>
+                  <div class="video-studio-audio-lead-side is-right" aria-label="Move audio start closer to start lyric">
+                    <button id="btnVideoStudioAudioFwd1" type="button" class="btn-pill video-studio-lead-btn" title="Move audio start 1s closer to start lyric">1s ›</button>
+                    <button id="btnVideoStudioAudioFwd5" type="button" class="btn-pill video-studio-lead-btn" title="Move audio start 5s closer to start lyric">5s »</button>
+                  </div>
+                </div>
+                <div id="videoStudioAudioLeadBar" class="video-studio-audio-lead-bar">
+                  <span id="videoStudioAudioLeadBadge" class="video-studio-audio-lead-badge">Audio Start: -1.0s before start lyric</span>
+                  <button id="btnVideoStudioAudioLeadReset" type="button" class="btn-pill video-studio-lead-reset-btn" title="Reset audio start to 1.0s before start lyric">Reset 1s</button>
                 </div>
                 <div class="video-studio-preview-controls">
                   <button id="btnVideoStudioPlayPreview" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.32rem 0.7rem;">
