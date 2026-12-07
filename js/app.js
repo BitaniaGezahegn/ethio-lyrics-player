@@ -1006,6 +1006,8 @@ class LyricsApp {
     this.videoStudioFormat = document.getElementById('videoStudioFormat');
     this.videoStudioTheme = document.getElementById('videoStudioTheme');
     this.videoStudioScreenGrid = document.getElementById('videoStudioScreenGrid');
+    this.videoStudioBgCard = document.getElementById('videoStudioBgCard');
+    this.videoStudioBgContextHint = document.getElementById('videoStudioBgContextHint');
     this.videoStudioBgChips = document.getElementById('videoStudioBgChips');
     this.btnVideoStudioPickBg = document.getElementById('btnVideoStudioPickBg');
     this.videoStudioBgFileInput = document.getElementById('videoStudioBgFileInput');
@@ -1027,6 +1029,15 @@ class LyricsApp {
     this.videoStudioProgressBar = document.getElementById('videoStudioProgressBar');
     this.videoStudioTextPosition = document.getElementById('videoStudioTextPosition');
     this.videoStudioScrimLevel = document.getElementById('videoStudioScrimLevel');
+    this.videoStudioTextPosField = document.getElementById('videoStudioTextPosField');
+    this.videoStudioScrimField = document.getElementById('videoStudioScrimField');
+    this.videoStudioProgressBarField = document.getElementById('videoStudioProgressBarField');
+    this.videoStudioTwoToneRow = document.getElementById('videoStudioTwoToneRow');
+    this.videoStudioKenBurnsRow = document.getElementById('videoStudioKenBurnsRow');
+    this.videoStudioSpectrumRingRow = document.getElementById('videoStudioSpectrumRingRow');
+    this.videoStudioClassicBeaconRow = document.getElementById('videoStudioClassicBeaconRow');
+    this.videoStudioAlbumPillRow = document.getElementById('videoStudioAlbumPillRow');
+    this.btnVideoStudioResetPrefs = document.getElementById('btnVideoStudioResetPrefs');
     this.videoStudioAudioFxChips = document.getElementById('videoStudioAudioFxChips');
     this.videoStudioAudioFxSummary = document.getElementById('videoStudioAudioFxSummary');
     this.videoStudioAudioSpeed = document.getElementById('videoStudioAudioSpeed');
@@ -1955,6 +1966,7 @@ class LyricsApp {
     if (this.videoStudioRangeMode) {
       this.videoStudioRangeMode.addEventListener('change', () => {
         this._syncVideoStudioRangeVisibility();
+        this._syncVideoStudioContextStates();
         this._updateVideoStudioEstimate();
         this._rebuildVideoStudioPreview();
       });
@@ -1993,6 +2005,7 @@ class LyricsApp {
           if (el === this.videoStudioTheme) {
             this._syncVideoStudioScreenCards();
           }
+          this._syncVideoStudioContextStates();
           this._saveVideoStudioPrefs();
           this._updateVideoStudioEstimate();
           this._rebuildVideoStudioPreview();
@@ -2008,6 +2021,7 @@ class LyricsApp {
           this.videoStudioTheme.value = themeId;
           CustomDropdown.syncAll();
           this._syncVideoStudioScreenCards();
+          this._syncVideoStudioContextStates();
           this._saveVideoStudioPrefs();
           this._updateVideoStudioEstimate();
           this._rebuildVideoStudioPreview();
@@ -2078,6 +2092,9 @@ class LyricsApp {
     }
     if (this.btnVideoStudioCopyCaption) {
       this.btnVideoStudioCopyCaption.addEventListener('click', () => this.copyVideoStudioCaption());
+    }
+    if (this.btnVideoStudioResetPrefs) {
+      this.btnVideoStudioResetPrefs.addEventListener('click', () => this.resetVideoStudioDefaults());
     }
     [this.videoStudioStartInput, this.videoStudioEndInput].forEach((el) => {
       if (el) {
@@ -11510,6 +11527,78 @@ class LyricsApp {
     });
   }
 
+  _syncVideoStudioContextStates() {
+    const theme = this.videoStudioTheme ? this.videoStudioTheme.value : 'theme-apple-kinetic';
+    const format = this.videoStudioFormat ? this.videoStudioFormat.value : '9x16';
+    const rangeMode = this.videoStudioRangeMode ? this.videoStudioRangeMode.value : 'full';
+    const isFullBg = isFullBleedVideoTheme(theme);
+    const isClassic = theme === 'theme-ethio-classic';
+
+    if (this.btnPresetTikTokShort) {
+      this.btnPresetTikTokShort.classList.toggle('active', format === '9x16' && rangeMode === 'clip');
+    }
+    if (this.btnPresetYouTubeFull) {
+      this.btnPresetYouTubeFull.classList.toggle('active', format === '16x9' && rangeMode === 'full');
+    }
+    if (this.videoStudioBgCard) {
+      this.videoStudioBgCard.classList.toggle('is-context-muted', !isFullBg);
+    }
+    if (this.videoStudioBgContextHint) {
+      this.videoStudioBgContextHint.textContent = isFullBg
+        ? 'Active on selected full-backdrop screen'
+        : 'Picking a backdrop switches to Sacred Player';
+    }
+    if (this.videoStudioTextPosField) this.videoStudioTextPosField.classList.toggle('is-context-muted', !isFullBg);
+    if (this.videoStudioScrimField) this.videoStudioScrimField.classList.toggle('is-context-muted', !isFullBg);
+    if (this.videoStudioTwoToneRow) this.videoStudioTwoToneRow.classList.toggle('is-context-muted', !isFullBg);
+    if (this.videoStudioKenBurnsRow) this.videoStudioKenBurnsRow.classList.toggle('is-context-muted', !isFullBg);
+    if (this.videoStudioProgressBarField) this.videoStudioProgressBarField.classList.toggle('is-context-muted', isFullBg);
+    if (this.videoStudioSpectrumRingRow) this.videoStudioSpectrumRingRow.classList.toggle('is-context-muted', isFullBg);
+    if (this.videoStudioClassicBeaconRow) this.videoStudioClassicBeaconRow.classList.toggle('is-context-muted', !isClassic);
+    if (this.videoStudioAlbumPillRow) this.videoStudioAlbumPillRow.classList.toggle('is-context-muted', format === '9x16');
+  }
+
+  resetVideoStudioDefaults() {
+    try { localStorage.removeItem('ethio_video_studio_prefs'); } catch { }
+    this._revokeVideoStudioCustomBg();
+    if (this.videoStudioBgFileInput) this.videoStudioBgFileInput.value = '';
+    this._videoStudioBgPreset = 'auto';
+    if (this.videoStudioFormat) this.videoStudioFormat.value = '9x16';
+    if (this.videoStudioTheme) this.videoStudioTheme.value = 'theme-apple-kinetic';
+    if (this.videoStudioRangeMode) this.videoStudioRangeMode.value = 'full';
+    if (this.videoStudioFps) this.videoStudioFps.value = '60';
+    if (this.videoStudioOnlyClipLyrics) this.videoStudioOnlyClipLyrics.checked = true;
+    if (this.videoStudioFontStyle) this.videoStudioFontStyle.value = 'poster-black';
+    if (this.videoStudioLyricSize) this.videoStudioLyricSize.value = 'auto';
+    if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'auto';
+    if (this.videoStudioTextPosition) this.videoStudioTextPosition.value = 'auto';
+    if (this.videoStudioScrimLevel) this.videoStudioScrimLevel.value = 'balanced';
+    if (this.videoStudioTwoToneLyrics) this.videoStudioTwoToneLyrics.checked = true;
+    if (this.videoStudioKenBurns) this.videoStudioKenBurns.checked = true;
+    if (this.videoStudioNormalizeAudio) this.videoStudioNormalizeAudio.checked = true;
+    if (this.videoStudioSmoothFades) this.videoStudioSmoothFades.checked = true;
+    if (this.videoStudioFilmGrain) this.videoStudioFilmGrain.checked = true;
+    if (this.videoStudioHighContrast) this.videoStudioHighContrast.checked = true;
+    if (this.videoStudioParticles) this.videoStudioParticles.checked = true;
+    if (this.videoStudioClassicBroadcast) this.videoStudioClassicBroadcast.checked = true;
+    if (this.videoStudioShowWatermark) this.videoStudioShowWatermark.checked = true;
+    if (this.videoStudioShowAlbumPill) this.videoStudioShowAlbumPill.checked = true;
+    if (this.videoStudioAudioReactive) this.videoStudioAudioReactive.checked = true;
+    if (this.videoStudioSpectrumRing) this.videoStudioSpectrumRing.checked = true;
+    if (this.videoStudioLineSweep) this.videoStudioLineSweep.checked = true;
+    if (this.videoStudioEndCard) this.videoStudioEndCard.checked = true;
+    if (this.videoStudioHookText) this.videoStudioHookText.value = '';
+    this._applyVideoStudioAudioFxPreset('original');
+    this._syncVideoStudioRangeVisibility();
+    this._syncVideoStudioScreenCards();
+    this._syncVideoStudioBgChips();
+    this._syncVideoStudioContextStates();
+    CustomDropdown.syncAll();
+    this._updateVideoStudioEstimate();
+    this._rebuildVideoStudioPreview();
+    this.showToast('Restored default Video Studio settings');
+  }
+
   _syncVideoStudioBgChips() {
     const activePreset = this._videoStudioCustomBg ? 'custom' : (this._videoStudioBgPreset || 'auto');
     if (this.videoStudioBgChips) {
@@ -11541,6 +11630,7 @@ class LyricsApp {
       this.showToast('Switched to Sacred Player screen for full-bleed backdrop');
     }
     this._syncVideoStudioBgChips();
+    this._syncVideoStudioContextStates();
     this._saveVideoStudioPrefs();
     this._updateVideoStudioEstimate();
     this._rebuildVideoStudioPreview();
@@ -11633,6 +11723,7 @@ class LyricsApp {
     }
 
     this._syncVideoStudioBgChips();
+    this._syncVideoStudioContextStates();
     this._updateVideoStudioEstimate();
     this._rebuildVideoStudioPreview();
   }
@@ -11869,6 +11960,7 @@ class LyricsApp {
       if (this.videoStudioProgressBar) this.videoStudioProgressBar.value = 'auto';
     }
     this._syncVideoStudioRangeVisibility();
+    this._syncVideoStudioContextStates();
     CustomDropdown.syncAll();
     this._saveVideoStudioPrefs();
     this._updateVideoStudioEstimate();
@@ -12218,6 +12310,8 @@ class LyricsApp {
       this._syncVideoStudioRangeVisibility();
       this._syncVideoStudioScreenCards();
       this._syncVideoStudioBgChips();
+      this._syncAudioFxSummaryAndLive();
+      this._syncVideoStudioContextStates();
       CustomDropdown.syncAll();
       this._updateVideoStudioEstimate();
       this._rebuildVideoStudioPreview();
@@ -12244,6 +12338,7 @@ class LyricsApp {
     this._syncVideoStudioScreenCards();
     this._syncVideoStudioBgChips();
     this._syncAudioFxSummaryAndLive();
+    this._syncVideoStudioContextStates();
     CustomDropdown.syncAll();
     this._updateVideoStudioEstimate();
     this._rebuildVideoStudioPreview();

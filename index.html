@@ -2015,6 +2015,7 @@
 
           <div id="adminVideoStudioSection" style="display:none;">
             <div class="video-studio-panel">
+              <!-- Track Summary -->
               <div class="video-studio-track-card">
                 <img id="videoStudioCover" class="video-studio-track-cover" src="brand/elm-default-cover.svg" alt="Cover"
                   onerror="this.src='brand/elm-default-cover.svg'">
@@ -2029,24 +2030,74 @@
                 <span id="videoStudioDurationBadge" class="render-status-pill queued" style="display:none;">0:00</span>
               </div>
 
-              <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
-                <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--color-text-dim); margin-right:0.2rem;">Quick Preset:</span>
-                <button id="btnPresetTikTokShort" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">TikTok / Shorts Clip</button>
-                <button id="btnPresetYouTubeFull" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.3rem 0.68rem;">YouTube Full Release</button>
+              <!-- Quick Presets -->
+              <div class="video-studio-preset-bar">
+                <span class="video-studio-section-label" style="margin:0;">Quick Workflow</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.45rem;">
+                  <button id="btnPresetTikTokShort" type="button" class="btn-pill video-studio-chip" style="font-size:0.74rem; padding:0.3rem 0.72rem;">TikTok / Shorts Clip</button>
+                  <button id="btnPresetYouTubeFull" type="button" class="btn-pill video-studio-chip" style="font-size:0.74rem; padding:0.3rem 0.72rem;">YouTube Full Release</button>
+                </div>
               </div>
 
-              <div class="video-studio-grid">
-                <div class="video-studio-field">
-                  <label for="videoStudioFormat">Target Format</label>
-                  <select id="videoStudioFormat" class="form-input">
-                    <option value="9x16">TikTok / Shorts (9:16 Vertical)</option>
-                    <option value="16x9">YouTube (16:9 Landscape)</option>
-                    <option value="both">Both (9:16 + 16:9)</option>
-                  </select>
+              <!-- 1. Export Format, Frame Rate & Clip Timeline -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-group-title">1 · Format &amp; Timeline</div>
+                <div class="video-studio-grid-3">
+                  <div class="video-studio-field">
+                    <label for="videoStudioFormat">Target Format</label>
+                    <select id="videoStudioFormat" class="form-input">
+                      <option value="9x16">TikTok / Shorts (9:16)</option>
+                      <option value="16x9">YouTube (16:9)</option>
+                      <option value="both">Both (9:16 + 16:9)</option>
+                    </select>
+                  </div>
+
+                  <div class="video-studio-field">
+                    <label for="videoStudioRangeMode">Timeline</label>
+                    <select id="videoStudioRangeMode" class="form-input">
+                      <option value="full">Full Mezmur</option>
+                      <option value="clip">Custom Clip</option>
+                    </select>
+                  </div>
+
+                  <div class="video-studio-field">
+                    <label for="videoStudioFps">Frame Rate</label>
+                    <select id="videoStudioFps" class="form-input">
+                      <option value="60" selected>60 FPS (Smooth)</option>
+                      <option value="30">30 FPS (Faster)</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div class="video-studio-field">
-                  <label for="videoStudioTheme">Screen Template</label>
+                <div id="videoStudioClipRow" class="video-studio-clip-row">
+                  <div class="video-studio-grid" style="margin-top:0.55rem;">
+                    <div class="video-studio-field" id="videoStudioStartField" style="display:none;">
+                      <label for="videoStudioStartInput">Start Time (mm:ss or sec)</label>
+                      <div class="video-studio-timeline-row">
+                        <input id="videoStudioStartInput" type="text" class="form-input" value="0:00" placeholder="0:00">
+                        <button id="btnVideoStudioSetStartNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
+                      </div>
+                    </div>
+
+                    <div class="video-studio-field" id="videoStudioEndField" style="display:none;">
+                      <label for="videoStudioEndInput">End Time (mm:ss or sec)</label>
+                      <div class="video-studio-timeline-row">
+                        <input id="videoStudioEndInput" type="text" class="form-input" value="0:45" placeholder="0:45">
+                        <button id="btnVideoStudioSetEndNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
+                      </div>
+                    </div>
+                  </div>
+                  <label id="videoStudioOnlyClipField" class="video-studio-check-row" style="display:none; margin-top:0.45rem;">
+                    <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
+                    <span>Only show lyrics within the Start–End timeframe</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- 2. Screen Layout & Backdrop Media -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-group-title">2 · Screen Template</div>
+                <div style="display:none;" aria-hidden="true">
                   <select id="videoStudioTheme" class="form-input">
                     <option value="theme-apple-kinetic" selected>Kinetic Canvas (Default)</option>
                     <option value="theme-ethio-classic">1999 Classic</option>
@@ -2055,48 +2106,6 @@
                     <option value="theme-live-stage">Live Stage &amp; Wave</option>
                   </select>
                 </div>
-
-                <div class="video-studio-field">
-                  <label for="videoStudioRangeMode">Timeline Mode</label>
-                  <select id="videoStudioRangeMode" class="form-input">
-                    <option value="full">Full Mezmur Release</option>
-                    <option value="clip">Custom Short Clip (Start &amp; End)</option>
-                  </select>
-                </div>
-
-                <div class="video-studio-field">
-                  <label for="videoStudioFps">Frame Rate</label>
-                  <select id="videoStudioFps" class="form-input">
-                    <option value="60" selected>60 FPS (Ultra Smooth - Recommended)</option>
-                    <option value="30">30 FPS (Faster Cloud Render)</option>
-                  </select>
-                </div>
-
-                <div class="video-studio-field" id="videoStudioStartField" style="display:none;">
-                  <label for="videoStudioStartInput">Start Time (mm:ss or sec)</label>
-                  <div class="video-studio-timeline-row">
-                    <input id="videoStudioStartInput" type="text" class="form-input" value="0:00" placeholder="0:00">
-                    <button id="btnVideoStudioSetStartNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
-                  </div>
-                </div>
-
-                <div class="video-studio-field" id="videoStudioEndField" style="display:none;">
-                  <label for="videoStudioEndInput">End Time (mm:ss or sec)</label>
-                  <div class="video-studio-timeline-row">
-                    <input id="videoStudioEndInput" type="text" class="form-input" value="0:45" placeholder="0:45">
-                    <button id="btnVideoStudioSetEndNow" type="button" class="btn-pill video-studio-now-btn">Use Now</button>
-                  </div>
-                </div>
-              </div>
-
-              <label id="videoStudioOnlyClipField" class="video-studio-check-row" style="display:none;">
-                <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
-                <span>Only show lyrics within the Start–End timeframe</span>
-              </label>
-
-              <!-- Visual Screen Template Picker -->
-              <div class="video-studio-screen-picker">
-                <div class="video-studio-section-label">Choose Screen Layout</div>
                 <div id="videoStudioScreenGrid" class="video-studio-screen-grid">
                   <button type="button" class="video-studio-screen-card active" data-screen-theme="theme-apple-kinetic">
                     <span class="screen-thumb screen-thumb-kinetic" aria-hidden="true"></span>
@@ -2124,33 +2133,32 @@
                     <span class="screen-card-sub">Photo + Wave</span>
                   </button>
                 </div>
+
+                <div id="videoStudioBgCard" class="video-studio-subpanel">
+                  <div class="video-studio-bg-head">
+                    <span class="video-studio-section-label" style="margin:0;">Backdrop Photo or Video</span>
+                    <span id="videoStudioBgContextHint" style="font-size:0.71rem; color:var(--color-text-dim);">Used by Sacred Player, Minimal Story &amp; Live Stage</span>
+                  </div>
+                  <div id="videoStudioBgChips" class="video-studio-chip-row">
+                    <button type="button" class="btn-pill video-studio-chip active" data-bg-preset="auto">Song Cover</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="candlelight">Warm Candle</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="midnight-cross">Midnight Cross</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="warm-gold">Golden Glow</button>
+                    <button id="btnVideoStudioPickBg" type="button" class="btn-pill video-studio-chip-upload">+ Pick Photo / Video</button>
+                    <input id="videoStudioBgFileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden>
+                  </div>
+                  <div id="videoStudioBgFileChip" class="video-studio-bg-file-chip" style="display:none;">
+                    <span id="videoStudioBgFileName" style="min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                    <button id="btnVideoStudioClearBg" type="button" class="btn-pill" style="padding:0.18rem 0.55rem; font-size:0.72rem;">Remove</button>
+                  </div>
+                </div>
               </div>
 
-              <!-- Background Photo / Video Selector -->
-              <div class="video-studio-bg-card">
+              <!-- 3. Audio Mood / TikTok FX -->
+              <div class="video-studio-setup-card">
                 <div class="video-studio-bg-head">
-                  <span class="video-studio-section-label" style="margin:0;">Backdrop Photo or Video</span>
-                  <span style="font-size:0.72rem; color:var(--color-text-dim);">For Sacred Player, Minimal Story &amp; Live Stage</span>
-                </div>
-                <div id="videoStudioBgChips" class="video-studio-chip-row">
-                  <button type="button" class="btn-pill video-studio-chip active" data-bg-preset="auto">Song Cover</button>
-                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="candlelight">Warm Candle</button>
-                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="midnight-cross">Midnight Cross</button>
-                  <button type="button" class="btn-pill video-studio-chip" data-bg-preset="warm-gold">Golden Glow</button>
-                  <button id="btnVideoStudioPickBg" type="button" class="btn-pill video-studio-chip-upload">+ Pick Photo / Video</button>
-                  <input id="videoStudioBgFileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden>
-                </div>
-                <div id="videoStudioBgFileChip" class="video-studio-bg-file-chip" style="display:none;">
-                  <span id="videoStudioBgFileName" style="min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
-                  <button id="btnVideoStudioClearBg" type="button" class="btn-pill" style="padding:0.18rem 0.55rem; font-size:0.72rem;">Remove</button>
-                </div>
-              </div>
-
-              <!-- Viral Audio FX Selector -->
-              <div class="video-studio-bg-card">
-                <div class="video-studio-bg-head">
-                  <span class="video-studio-section-label" style="margin:0;">Audio Mood / TikTok FX</span>
-                  <span id="videoStudioAudioFxSummary" style="font-size:0.72rem; color:var(--color-text-dim);">Original Studio (1.00x)</span>
+                  <div class="video-studio-group-title" style="margin:0;">3 · Audio Mood &amp; FX</div>
+                  <span id="videoStudioAudioFxSummary" style="font-size:0.72rem; color:var(--color-gold, #e5b95a); font-weight:600;">Original Master • 1.00x</span>
                 </div>
                 <div id="videoStudioAudioFxChips" class="video-studio-chip-row">
                   <button type="button" class="btn-pill video-studio-chip active" data-audio-fx="original">Original</button>
@@ -2162,156 +2170,10 @@
                 </div>
               </div>
 
-              <details id="videoStudioOptionsDetails" class="render-history-details">
-                <summary class="render-history-summary">Video &amp; Audio Export Settings</summary>
-                <div class="video-studio-options-body">
-                  <div class="video-studio-grid">
-                    <div class="video-studio-field">
-                      <label for="videoStudioFontStyle">Amharic Display Font</label>
-                      <select id="videoStudioFontStyle" class="form-input">
-                        <option value="poster-black" selected>Poster Black (Viral Bold)</option>
-                        <option value="sacred-serif">Sacred Serif (Noto Serif)</option>
-                        <option value="manuscript">Manuscript (Abyssinica SIL)</option>
-                        <option value="modern">Modern Sans (Clean)</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioLyricSize">Video Lyric Size</label>
-                      <select id="videoStudioLyricSize" class="form-input">
-                        <option value="auto" selected>Auto (9:16 Boosted)</option>
-                        <option value="standard">Standard</option>
-                        <option value="large">Large</option>
-                        <option value="xlarge">Extra Large</option>
-                        <option value="compact">Compact</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioProgressBar">Song Progress Bar</label>
-                      <select id="videoStudioProgressBar" class="form-input">
-                        <option value="auto" selected>Auto (YouTube 16:9 Only)</option>
-                        <option value="on">Always On</option>
-                        <option value="off">Off</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioTextPosition">Lyric Placement (Full Bg)</label>
-                      <select id="videoStudioTextPosition" class="form-input">
-                        <option value="auto" selected>Smart Auto per Screen</option>
-                        <option value="upper">Upper Third</option>
-                        <option value="middle">Center</option>
-                        <option value="lower">Lower Third</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioScrimLevel">Backdrop Dimming (Full Bg)</label>
-                      <select id="videoStudioScrimLevel" class="form-input">
-                        <option value="light">Light &amp; Bright</option>
-                        <option value="balanced" selected>Balanced Scrim</option>
-                        <option value="moody">Moody High Contrast</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioAudioSpeed">Playback Speed (<span id="videoStudioAudioSpeedLabel">1.00x</span>)</label>
-                      <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.02" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioAudioReverb">Reverb Space</label>
-                      <select id="videoStudioAudioReverb" class="form-input">
-                        <option value="none" selected>None (Dry Studio)</option>
-                        <option value="room">Warm Room</option>
-                        <option value="cathedral">Cathedral Hall</option>
-                        <option value="deep">Deep Sanctuary</option>
-                      </select>
-                    </div>
-                    <div class="video-studio-field">
-                      <label for="videoStudioAudioWarmth">Vocal Warmth / Mastering</label>
-                      <select id="videoStudioAudioWarmth" class="form-input">
-                        <option value="flat" selected>Flat (Original)</option>
-                        <option value="analog">Analog Warmth</option>
-                        <option value="choir">Choir &amp; Lyric Clarity</option>
-                        <option value="bass">Deep Sub Warmth</option>
-                        <option value="bright">Bright Praise</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="video-studio-checks-grid">
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioAudioPitchShift" type="checkbox">
-                      <span>Shift Pitch with Speed (Vinyl Feel)</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioAudio8d" type="checkbox">
-                      <span>8D Spatial Headphone Pan</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioTwoToneLyrics" type="checkbox" checked>
-                      <span>Two-Tone Gold + White Lyrics</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioKenBurns" type="checkbox" checked>
-                      <span>Slow Photo Zoom (Ken Burns)</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioNormalizeAudio" type="checkbox" checked>
-                      <span>Normalize Audio (-14 LUFS)</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioSmoothFades" type="checkbox" checked>
-                      <span>Smooth Audio Fade In/Out</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioFilmGrain" type="checkbox" checked>
-                      <span>Anti-Banding Film Grain</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioHighContrast" type="checkbox" checked>
-                      <span>High-Contrast Lyric Shadow</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioParticles" type="checkbox" checked>
-                      <span>Floating Particles</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioClassicBroadcast" type="checkbox" checked>
-                      <span>1999 Classic Studio Beacon</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioShowWatermark" type="checkbox" checked>
-                      <span>Show @EthioLyricsMedia Tag</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioShowAlbumPill" type="checkbox" checked>
-                      <span>Show Album | Year (16:9)</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioAudioReactive" type="checkbox" checked>
-                      <span>Audio-Reactive Pulse &amp; Glow</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioSpectrumRing" type="checkbox" checked>
-                      <span>Minimalist Vinyl Spectrum Ring</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioLineSweep" type="checkbox" checked>
-                      <span>Active Lyric Progress Sweep</span>
-                    </label>
-                    <label class="video-studio-check-row">
-                      <input id="videoStudioEndCard" type="checkbox" checked>
-                      <span>Outro CTA End Pill</span>
-                    </label>
-                  </div>
-                  <div class="video-studio-field">
-                    <label for="videoStudioHookText">Optional Hook Caption (Great for TikTok)</label>
-                    <input id="videoStudioHookText" type="text" class="form-input" maxlength="90"
-                      placeholder="e.g. Wait for the chorus ✨ (leave blank for clean)">
-                  </div>
-                </div>
-              </details>
-
-              <!-- Live Canvas Frame Preview -->
+              <!-- 4. Live Canvas Frame Preview -->
               <div id="videoStudioPreviewSection" class="video-studio-preview-box">
                 <div class="video-studio-preview-header">
-                  <span>Live Preview</span>
+                  <span>4 · Live Preview</span>
                   <span id="videoStudioPreviewSizeLabel" style="color:var(--color-text-dim); font-weight:500;">1080 × 1920 • 9:16</span>
                 </div>
                 <div id="videoStudioPreviewStage" class="video-studio-preview-stage is-vertical">
@@ -2325,9 +2187,191 @@
                     Sound: Off
                   </button>
                   <input id="videoStudioPreviewScrubber" type="range" min="0" max="1000" value="0" class="video-studio-preview-slider">
-                  <span id="videoStudioPreviewTimeLabel" style="font-size:0.74rem; color:var(--color-text-dim); min-width:44px; text-align:right;">0:00</span>
+                  <span id="videoStudioPreviewTimeLabel" style="font-size:0.74rem; color:var(--color-text-dim); min-width:58px; text-align:right;">0:00</span>
                 </div>
               </div>
+
+              <!-- 5. Fine-Tune Video, Typography & Audio Settings -->
+              <details id="videoStudioOptionsDetails" class="render-history-details">
+                <summary class="render-history-summary">Fine-Tune Video, Typography &amp; Audio</summary>
+                <div class="video-studio-options-body">
+                  <!-- Group A: Hook, Outro & Branding -->
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Hook, Outro &amp; Branding</div>
+                    <div class="video-studio-field" style="margin-bottom:0.5rem;">
+                      <label for="videoStudioHookText">Optional Intro Hook Banner (TikTok / Reels Scroll-Stop)</label>
+                      <input id="videoStudioHookText" type="text" class="form-input" maxlength="90"
+                        placeholder="e.g. Wait for the chorus ✨ (leave blank for clean)">
+                    </div>
+                    <div class="video-studio-checks-grid">
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioShowWatermark" type="checkbox" checked>
+                        <span>ELM @EthioLyricsMedia Tag</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioEndCard" type="checkbox" checked>
+                        <span>Bilingual Outro Card (Amharic + English)</span>
+                      </label>
+                      <label id="videoStudioAlbumPillRow" class="video-studio-check-row">
+                        <input id="videoStudioShowAlbumPill" type="checkbox" checked>
+                        <span>Album | Year Pill (16:9 Disc Themes)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Group B: Typography & Lyrics -->
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Typography &amp; Lyrics</div>
+                    <div class="video-studio-grid">
+                      <div class="video-studio-field">
+                        <label for="videoStudioFontStyle">Amharic Display Font</label>
+                        <select id="videoStudioFontStyle" class="form-input">
+                          <option value="poster-black" selected>Poster Black (Viral Bold)</option>
+                          <option value="sacred-serif">Sacred Serif (Noto Serif)</option>
+                          <option value="manuscript">Manuscript (Abyssinica SIL)</option>
+                          <option value="modern">Modern Sans (Clean)</option>
+                        </select>
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioLyricSize">Lyric Size</label>
+                        <select id="videoStudioLyricSize" class="form-input">
+                          <option value="auto" selected>Auto (9:16 Boosted)</option>
+                          <option value="standard">Standard</option>
+                          <option value="large">Large</option>
+                          <option value="xlarge">Extra Large</option>
+                          <option value="compact">Compact</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label id="videoStudioTwoToneRow" class="video-studio-check-row">
+                        <input id="videoStudioTwoToneLyrics" type="checkbox" checked>
+                        <span>Two-Tone Gold + White Lyrics (Full Bg)</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioLineSweep" type="checkbox" checked>
+                        <span>Active Lyric Progress Sweep</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioHighContrast" type="checkbox" checked>
+                        <span>High-Contrast Lyric Shadow</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Group C: Visual Scene & Atmosphere -->
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Backdrop &amp; Visual Effects</div>
+                    <div class="video-studio-grid-3">
+                      <div id="videoStudioTextPosField" class="video-studio-field">
+                        <label for="videoStudioTextPosition">Lyric Placement (Full Bg)</label>
+                        <select id="videoStudioTextPosition" class="form-input">
+                          <option value="auto" selected>Smart Auto</option>
+                          <option value="upper">Upper Third</option>
+                          <option value="middle">Center</option>
+                          <option value="lower">Lower Third</option>
+                        </select>
+                      </div>
+                      <div id="videoStudioScrimField" class="video-studio-field">
+                        <label for="videoStudioScrimLevel">Backdrop Dimming (Full Bg)</label>
+                        <select id="videoStudioScrimLevel" class="form-input">
+                          <option value="light">Light &amp; Bright</option>
+                          <option value="balanced" selected>Balanced</option>
+                          <option value="moody">Moody Dark</option>
+                        </select>
+                      </div>
+                      <div id="videoStudioProgressBarField" class="video-studio-field">
+                        <label for="videoStudioProgressBar">Progress Bar (Disc Themes)</label>
+                        <select id="videoStudioProgressBar" class="form-input">
+                          <option value="auto" selected>Auto (16:9 Only)</option>
+                          <option value="on">Always On</option>
+                          <option value="off">Off</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label id="videoStudioKenBurnsRow" class="video-studio-check-row">
+                        <input id="videoStudioKenBurns" type="checkbox" checked>
+                        <span>Slow Photo Zoom (Ken Burns)</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioAudioReactive" type="checkbox" checked>
+                        <span>Audio-Reactive Pulse &amp; Glow</span>
+                      </label>
+                      <label id="videoStudioSpectrumRingRow" class="video-studio-check-row">
+                        <input id="videoStudioSpectrumRing" type="checkbox" checked>
+                        <span>Vinyl Spectrum Ring (Disc Themes)</span>
+                      </label>
+                      <label id="videoStudioClassicBeaconRow" class="video-studio-check-row">
+                        <input id="videoStudioClassicBroadcast" type="checkbox" checked>
+                        <span>1999 Classic Studio Beacon</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioParticles" type="checkbox" checked>
+                        <span>Floating Ambient Particles</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioFilmGrain" type="checkbox" checked>
+                        <span>Anti-Banding Film Grain</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Group D: Audio Mixing & Mastering -->
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Audio FX &amp; Mastering</div>
+                    <div class="video-studio-grid-3">
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioSpeed">Speed (<span id="videoStudioAudioSpeedLabel">1.00x</span>)</label>
+                        <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.02" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioReverb">Reverb Space</label>
+                        <select id="videoStudioAudioReverb" class="form-input">
+                          <option value="none" selected>None (Dry)</option>
+                          <option value="room">Warm Room</option>
+                          <option value="cathedral">Cathedral Hall</option>
+                          <option value="deep">Deep Sanctuary</option>
+                        </select>
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioWarmth">Vocal Warmth / EQ</label>
+                        <select id="videoStudioAudioWarmth" class="form-input">
+                          <option value="flat" selected>Flat (Original)</option>
+                          <option value="analog">Analog Warmth</option>
+                          <option value="choir">Choir Clarity</option>
+                          <option value="bass">Deep Sub Warmth</option>
+                          <option value="bright">Bright Praise</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioAudioPitchShift" type="checkbox">
+                        <span>Shift Pitch with Speed (Vinyl Feel)</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioAudio8d" type="checkbox">
+                        <span>8D Spatial Headphone Pan</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioNormalizeAudio" type="checkbox" checked>
+                        <span>Normalize Audio (-14 LUFS)</span>
+                      </label>
+                      <label class="video-studio-check-row">
+                        <input id="videoStudioSmoothFades" type="checkbox" checked>
+                        <span>Smooth Audio Fade In/Out</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div style="display:flex; justify-content:flex-end;">
+                    <button id="btnVideoStudioResetPrefs" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.28rem 0.72rem; color:var(--color-text-dim);">
+                      Reset All Settings to Default
+                    </button>
+                  </div>
+                </div>
+              </details>
 
               <div id="videoStudioEstimateBanner" class="video-studio-estimate-banner">
                 <span id="videoStudioEstimateText">Est. ~25–55s in cloud</span>

@@ -10595,6 +10595,75 @@ elm-logo {
   color: #fce7b2 !important;
 }
 
+.video-studio-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.video-studio-setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.72rem 0.8rem;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.video-studio-subpanel {
+  margin-top: 0.25rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  transition: opacity 0.18s ease;
+}
+
+.video-studio-subpanel.is-context-muted,
+.video-studio-check-row.is-context-muted,
+.video-studio-field.is-context-muted {
+  opacity: 0.45;
+}
+
+.video-studio-group-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-gold, #e5b95a);
+  margin-bottom: 0.1rem;
+}
+
+.video-studio-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 620px) {
+  .video-studio-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.video-studio-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.video-studio-option-group .video-studio-group-title {
+  margin-bottom: 0.25rem;
+}
+
 .render-section-heading {
   font-size: 0.74rem;
   font-weight: 700;

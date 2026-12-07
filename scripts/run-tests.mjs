@@ -814,7 +814,9 @@ async function run() {
     htmlIds.has('videoStudioAudioWarmth') &&
     htmlIds.has('videoStudioAudio8d') &&
     htmlIds.has('videoStudioFontStyle') &&
-    htmlIds.has('btnVideoStudioAuditionAudio'),
+    htmlIds.has('btnVideoStudioAuditionAudio') &&
+    htmlIds.has('btnVideoStudioResetPrefs') &&
+    htmlIds.has('videoStudioBgCard'),
     'index.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, and Sound Audition toggle'
   );
   assert.ok(swSrc.includes('./js/utils/video-audio-fx.js'), 'sw.js must precache ./js/utils/video-audio-fx.js');
