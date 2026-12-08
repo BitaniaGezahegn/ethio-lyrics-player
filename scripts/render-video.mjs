@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
@@ -29,6 +30,96 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const FIREBASE_PROJECT_ID = 'ethio-lyrics-player';
+
+function sha256HexNode(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+function hmacSha256Node(key, data) {
+  return crypto.createHmac('sha256', key).update(data).digest();
+}
+
+function createR2ProgressReporter(jobId) {
+  const accountId = (process.env.R2_ACCOUNT_ID || '').trim();
+  const accessKeyId = (process.env.AWS_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = (process.env.AWS_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || '').trim();
+  const bucket = (process.env.R2_BUCKET_NAME || 'ethio-lyrics-media').trim();
+  const enabled = Boolean(jobId && accountId && accessKeyId && secretAccessKey);
+  const startedMs = Date.now();
+  let lastSentMs = 0;
+  let inFlight = false;
+
+  async function writeProgress(payload, force = false) {
+    if (!enabled) return;
+    const now = Date.now();
+    if (!force && (inFlight || now - lastSentMs < 5000)) return;
+    lastSentMs = now;
+    inFlight = true;
+
+    try {
+      const key = `render-jobs/${jobId}.progress.json`;
+      const bodyStr = JSON.stringify({
+        jobId,
+        ...payload,
+        elapsedSec: Math.max(0, Math.round((now - startedMs) / 1000)),
+        updatedAt: new Date(now).toISOString()
+      });
+      const host = `${accountId}.r2.cloudflarestorage.com`;
+      const canonicalUri = `/${bucket}/${key}`;
+      const amzDate = new Date(now).toISOString().replace(/[:-]|\.\d{3}/g, '');
+      const dateStamp = amzDate.slice(0, 8);
+      const payloadHash = sha256HexNode(bodyStr);
+
+      const canonicalHeaders =
+        `content-type:application/json\n` +
+        `host:${host}\n` +
+        `x-amz-content-sha256:${payloadHash}\n` +
+        `x-amz-date:${amzDate}\n`;
+      const signedHeaders = 'content-type;host;x-amz-content-sha256;x-amz-date';
+      const canonicalRequest = [
+        'PUT',
+        canonicalUri,
+        '',
+        canonicalHeaders,
+        signedHeaders,
+        payloadHash
+      ].join('\n');
+
+      const scope = `${dateStamp}/auto/s3/aws4_request`;
+      const stringToSign = [
+        'AWS4-HMAC-SHA256',
+        amzDate,
+        scope,
+        sha256HexNode(canonicalRequest)
+      ].join('\n');
+
+      const kDate = hmacSha256Node(`AWS4${secretAccessKey}`, dateStamp);
+      const kRegion = hmacSha256Node(kDate, 'auto');
+      const kService = hmacSha256Node(kRegion, 's3');
+      const kSigning = hmacSha256Node(kService, 'aws4_request');
+      const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+      const authHeader = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+      await fetch(`https://${host}${canonicalUri}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-amz-content-sha256': payloadHash,
+          'x-amz-date': amzDate,
+          'Authorization': authHeader
+        },
+        body: bodyStr,
+        signal: AbortSignal.timeout(3500)
+      });
+    } catch {
+      // Best-effort live progress: never fail or stall a render
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  return { enabled, writeProgress };
+}
 
 function parseCliArgs(argv) {
   const args = {};
@@ -306,7 +397,8 @@ async function renderFormat({
   lyricStartSec = null,
   onlyClipLyrics,
   renderOptions,
-  outputMp4Path
+  outputMp4Path,
+  onProgress = null
 }) {
   const sourceClipSpan = Math.max(0.5, endSec - startSec);
   const outDur = Math.max(0.5, Number(outputDurationSec) || sourceClipSpan);
@@ -421,6 +513,21 @@ async function renderFormat({
       await new Promise((resolve) => ffmpegProc.stdin.once('drain', resolve));
     }
 
+    if (onProgress && (frame === 0 || frame % 15 === 0 || frame === totalFrames - 1)) {
+      const elapsedSecRaw = Math.max(0.25, (Date.now() - t0) / 1000);
+      const actualFps = (frame + 1) / elapsedSecRaw;
+      const remFrames = Math.max(0, totalFrames - (frame + 1));
+      const etaSec = Math.max(0, Math.round(remFrames / Math.max(1, actualFps)));
+      onProgress({
+        phase: 'rendering',
+        format,
+        currentFrame: frame + 1,
+        totalFrames,
+        actualFps: Math.round(actualFps * 10) / 10,
+        etaSec
+      });
+    }
+
     if (frame % logStep === 0 || frame === totalFrames - 1) {
       const pct = Math.round(((frame + 1) / totalFrames) * 100);
       const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
@@ -428,6 +535,17 @@ async function renderFormat({
     }
   }
 
+  if (onProgress) {
+    const elapsedSecRaw = Math.max(0.25, (Date.now() - t0) / 1000);
+    onProgress({
+      phase: 'encoding',
+      format,
+      currentFrame: totalFrames,
+      totalFrames,
+      actualFps: Math.round((totalFrames / elapsedSecRaw) * 10) / 10,
+      etaSec: 8
+    }, true);
+  }
   ffmpegProc.stdin.end();
   await ffmpegDone;
   console.log(`Finished ${format}: ${outputMp4Path} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -438,6 +556,8 @@ async function main() {
 
   const args = parseCliArgs(process.argv.slice(2));
   const jobId = args['job-id'] || process.env.JOB_ID || `render_${Date.now()}`;
+  const progressReporter = createR2ProgressReporter(jobId);
+  await progressReporter.writeProgress({ phase: 'preparing', pct: 2, currentFrame: 0, totalFrames: 0 }, true);
   const jobUrl = args['job-url'] || process.env.JOB_URL || '';
   const trackId = args['track-id'] || process.env.TRACK_ID || '';
   const outDir = path.resolve(args['out-dir'] || process.env.OUT_DIR || path.join(ROOT, 'render-output'));
@@ -594,7 +714,12 @@ async function main() {
 
   try {
     const slug = sanitizeFileSlug(trackPayload.title || trackPayload.id, 'mezmur');
-    for (const fmt of formats) {
+    const framesPerFormat = Math.max(1, Math.ceil(outputDurationSec * fps));
+    const overallTotalFrames = framesPerFormat * formats.length;
+    let lastActualFps = 0;
+
+    for (let fmtIdx = 0; fmtIdx < formats.length; fmtIdx++) {
+      const fmt = formats[fmtIdx];
       const mp4Name = `${slug}_${fmt}_${jobId}.mp4`;
       const outputMp4Path = path.join(outDir, mp4Name);
       await renderFormat({
@@ -616,9 +741,37 @@ async function main() {
         lyricStartSec,
         onlyClipLyrics,
         renderOptions: jobSpec.renderOptions || null,
-        outputMp4Path
+        outputMp4Path,
+        onProgress: (info, force = false) => {
+          if (info.actualFps > 0) lastActualFps = info.actualFps;
+          const overallFrame = fmtIdx * framesPerFormat + info.currentFrame;
+          const overallPct = Math.min(96, Math.max(3, Math.round((overallFrame / overallTotalFrames) * 95)));
+          const remOverallFrames = Math.max(0, overallTotalFrames - overallFrame);
+          const overallEtaSec = lastActualFps > 0
+            ? Math.round(remOverallFrames / lastActualFps) + (info.phase === 'encoding' ? 8 : 10)
+            : info.etaSec;
+          void progressReporter.writeProgress({
+            phase: info.phase,
+            format: fmt,
+            formatIndex: fmtIdx + 1,
+            formatCount: formats.length,
+            currentFrame: overallFrame,
+            totalFrames: overallTotalFrames,
+            pct: overallPct,
+            actualFps: lastActualFps || info.actualFps,
+            etaSec: overallEtaSec
+          }, force);
+        }
       });
     }
+    await progressReporter.writeProgress({
+      phase: 'uploading',
+      currentFrame: overallTotalFrames,
+      totalFrames: overallTotalFrames,
+      pct: 97,
+      actualFps: lastActualFps,
+      etaSec: 12
+    }, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

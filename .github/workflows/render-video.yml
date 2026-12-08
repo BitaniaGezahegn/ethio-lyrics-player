@@ -133,6 +133,10 @@ jobs:
           START_SEC: ${{ github.event.inputs.start_sec }}
           END_SEC: ${{ github.event.inputs.end_sec }}
           ONLY_CLIP_LYRICS: ${{ github.event.inputs.only_clip_lyrics }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: |
           node scripts/render-video.mjs --out-dir ./render-output
 

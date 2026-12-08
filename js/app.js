@@ -204,7 +204,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v77';
+    this.cacheVersion = 'v78';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -12688,8 +12688,8 @@ class LyricsApp {
     if (cfg.audioFx && cfg.audioFx.preset && cfg.audioFx.preset !== 'original') complexity *= 1.06;
 
     const cal = this._getRenderCalibration();
-    const baseThroughput = cal ? cal.framesPerSec : 54;
-    const effectiveFps = Math.max(14, baseThroughput / complexity);
+    const baseThroughput = cal ? cal.framesPerSec : 28;
+    const effectiveFps = Math.max(10, baseThroughput / complexity);
 
     // GitHub Actions runner setup (checkout + cache restore + font verify + R2 upload)
     const setupSec = (formatCount === 2 ? 32 : 24) + (hasCustomVideoBg ? 8 : 0);
@@ -13470,19 +13470,50 @@ class LyricsApp {
     const nowMs = Date.now();
     cards.forEach((card) => {
       const startedMs = Number(card.getAttribute('data-run-started-ms')) || nowMs;
-      const estTotalSec = Math.max(15, Number(card.getAttribute('data-est-sec')) || 60);
+      const estTotalSec = Math.max(15, Number(card.getAttribute('data-est-sec')) || 240);
       const stepLabel = card.getAttribute('data-step-label') || 'Rendering in cloud...';
       const elapsedSec = Math.max(0, Math.round((nowMs - startedMs) / 1000));
-      const remSec = Math.max(0, estTotalSec - elapsedSec);
-      const pct = Math.min(95, Math.max(4, Math.round((elapsedSec / estTotalSec) * 100)));
+
+      const hasLive = card.hasAttribute('data-live-pct');
+      const livePhase = card.getAttribute('data-live-phase') || '';
+      const livePct = Number(card.getAttribute('data-live-pct')) || 0;
+      const liveFrame = Number(card.getAttribute('data-live-frame')) || 0;
+      const liveTotalFrames = Number(card.getAttribute('data-live-total-frames')) || 0;
+      const liveFps = Number(card.getAttribute('data-live-fps')) || 0;
+      const liveEtaBase = Number(card.getAttribute('data-live-eta-sec')) || 0;
+      const liveUpdatedMs = Number(card.getAttribute('data-live-updated-ms')) || nowMs;
 
       const subEl = card.querySelector('.render-job-eta-sub');
       const fillEl = card.querySelector('.render-progress-fill');
+
+      if (hasLive && liveTotalFrames > 0) {
+        const sincePollSec = Math.max(0, Math.round((nowMs - liveUpdatedMs) / 1000));
+        const liveRemSec = Math.max(0, liveEtaBase - sincePollSec);
+        const pct = Math.min(99, Math.max(2, livePct));
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        if (subEl) {
+          if (livePhase === 'uploading' || /upload/i.test(stepLabel)) {
+            subEl.textContent = `Uploading MP4 to R2... (${pct}%) • ${this._formatEstDuration(elapsedSec)} elapsed`;
+          } else if (livePhase === 'encoding') {
+            subEl.textContent = `Finalizing MP4 encoding (${pct}%) • ${this._formatEstDuration(elapsedSec)} elapsed`;
+          } else if (livePhase === 'preparing') {
+            subEl.textContent = `Preparing audio & assets... • ${this._formatEstDuration(elapsedSec)} elapsed`;
+          } else {
+            const fpsStr = liveFps > 0 ? ` • ${liveFps.toFixed(1)} fps` : '';
+            const etaStr = liveRemSec > 0 ? ` • ~${this._formatEstDuration(liveRemSec)} left` : ' • Finishing frames...';
+            subEl.textContent = `Frame ${liveFrame.toLocaleString()} / ${liveTotalFrames.toLocaleString()} (${pct}%)${fpsStr}${etaStr}`;
+          }
+        }
+        return;
+      }
+
+      const remSec = Math.max(0, estTotalSec - elapsedSec);
+      const pct = Math.min(95, Math.max(4, Math.round((elapsedSec / estTotalSec) * 100)));
       if (subEl) {
         const isUploading = /upload/i.test(stepLabel);
         const tailText = isUploading
           ? 'Uploading MP4 to R2...'
-          : (remSec > 0 ? `Est. ~${this._formatEstDuration(remSec)} left` : 'Wrapping up...');
+          : (remSec > 0 ? `Est. ~${this._formatEstDuration(remSec)} left` : 'Still rendering (checking GitHub)...');
         subEl.textContent = `${stepLabel} • ${this._formatEstDuration(elapsedSec)} elapsed • ${tailText}`;
       }
       if (fillEl) {
@@ -13535,6 +13566,17 @@ class LyricsApp {
             card.setAttribute('data-run-started-ms', String(startedMs));
             card.setAttribute('data-est-sec', String(estTotalSec));
             card.setAttribute('data-step-label', stepLabel);
+            if (run.liveProgress && typeof run.liveProgress === 'object') {
+              const lp = run.liveProgress;
+              const lpUpdated = lp.updatedAt ? Date.parse(lp.updatedAt) : Date.now();
+              card.setAttribute('data-live-phase', String(lp.phase || 'rendering'));
+              card.setAttribute('data-live-pct', String(Number(lp.pct) || 0));
+              card.setAttribute('data-live-frame', String(Number(lp.currentFrame) || 0));
+              card.setAttribute('data-live-total-frames', String(Number(lp.totalFrames) || 0));
+              card.setAttribute('data-live-fps', String(Number(lp.actualFps) || 0));
+              card.setAttribute('data-live-eta-sec', String(Number(lp.etaSec) || 0));
+              card.setAttribute('data-live-updated-ms', String(Number.isFinite(lpUpdated) ? lpUpdated : Date.now()));
+            }
             card.innerHTML = `
               <div class="render-job-header">
                 <div class="render-job-meta">

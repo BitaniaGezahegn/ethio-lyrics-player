@@ -1065,6 +1065,12 @@ async function run() {
     'style.css must include responsive render-job-header and structured estimate banner styles'
   );
   assert.ok(
+    fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8').includes('createR2ProgressReporter') &&
+    fs.readFileSync(path.join(ROOT, 'functions/api/render.js'), 'utf8').includes('liveProgress') &&
+    appJs.includes('data-live-pct'),
+    'Live R2 frame progress reporting must be wired across render-video.mjs, /api/render, and app.js'
+  );
+  assert.ok(
     fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8').includes("val.startsWith('render-bg/')"),
     'firebase-service.js isR2Url must recognize render-bg/ keys'
   );

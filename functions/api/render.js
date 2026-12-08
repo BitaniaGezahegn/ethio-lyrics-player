@@ -439,8 +439,9 @@ async function _handleGet(context) {
           });
         });
 
-      const jobsListed = await env.MEDIA_BUCKET.list({ prefix: 'render-jobs/', limit: 15 });
-      const jobObjs = Array.isArray(jobsListed.objects) ? jobsListed.objects : [];
+      const jobsListed = await env.MEDIA_BUCKET.list({ prefix: 'render-jobs/', limit: 30 });
+      const jobObjs = (Array.isArray(jobsListed.objects) ? jobsListed.objects : [])
+        .filter((o) => o.key && !o.key.endsWith('.progress.json'));
       const recentJobObjs = jobObjs
         .sort((a, b) => new Date(b.uploaded || 0) - new Date(a.uploaded || 0))
         .slice(0, 10);
@@ -537,6 +538,16 @@ async function _handleGet(context) {
       const specFormatCount = matchedSpec && matchedSpec.format === 'both' ? 2 : 1;
       const specTotalFrames = (specOutDur > 0 && specFps) ? Math.ceil(specOutDur * specFps) * specFormatCount : null;
 
+      let liveProgress = null;
+      if (run.status !== 'completed' && matchedSpec?.jobId && env?.MEDIA_BUCKET) {
+        try {
+          const progObj = await env.MEDIA_BUCKET.get(`render-jobs/${matchedSpec.jobId}.progress.json`);
+          if (progObj) {
+            liveProgress = await progObj.json();
+          }
+        } catch { }
+      }
+
       return {
         id: run.id,
         runNumber: run.run_number,
@@ -554,6 +565,7 @@ async function _handleGet(context) {
         clipDurationSec: specOutDur > 0 ? Math.round(specOutDur * 10) / 10 : null,
         totalFrames: specTotalFrames,
         estimatedTotalSec: matchedSpec ? matchedSpec.estimatedRenderSec : null,
+        liveProgress,
         artifacts
       };
     })
