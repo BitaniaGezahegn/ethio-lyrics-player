@@ -209,7 +209,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v85';
+    this.cacheVersion = 'v86';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -8773,13 +8773,14 @@ class LyricsApp {
       card.title = `${t.name}: ${t.description}`;
 
       card.addEventListener('click', () => {
+        this._lastLocalPrefChangeMs = Date.now();
         this.themeManager.applyTheme(t.id);
         document.querySelectorAll('.theme-compact-card').forEach(c => c.classList.remove('active'));
         card.classList.add('active');
         if (badgeLabel) badgeLabel.textContent = t.name;
         if (descText) descText.textContent = t.description;
         if (this.currentUser) {
-          this.pushCloudSyncDebounced();
+          this.pushCloudSyncDebounced(300);
         }
         FirebaseService.trackEvent('theme_change', {
           theme_id: t.id,
@@ -8803,21 +8804,25 @@ class LyricsApp {
     } catch { }
 
     this.applyLyricsFontStyleSetting(savedFontStyle, false);
-    if (this.selectLyricsFontStyle) {
-      this.selectLyricsFontStyle.addEventListener('change', (e) => {
-        this.applyLyricsFontStyleSetting(e.target.value, true);
+    if (!this._themeSystemListenersBound) {
+      this._themeSystemListenersBound = true;
+      if (this.selectLyricsFontStyle) {
+        this.selectLyricsFontStyle.addEventListener('change', (e) => {
+          this._lastLocalPrefChangeMs = Date.now();
+          this.applyLyricsFontStyleSetting(e.target.value, true);
+        });
+      }
+
+      // Keep active theme state in sync if cloud sync or anything else changes theme
+      this.themeManager.onThemeChange((theme) => {
+        document.querySelectorAll('.theme-compact-card').forEach(c => {
+          c.classList.toggle('active', c.dataset.themeId === theme.id);
+        });
+        if (badgeLabel) badgeLabel.textContent = theme.name;
+        if (descText) descText.textContent = theme.description;
+        this._syncLyricsUnderlineControl();
       });
     }
-
-    // Keep active theme state in sync if cloud sync or anything else changes theme
-    this.themeManager.onThemeChange((theme) => {
-      document.querySelectorAll('.theme-compact-card').forEach(c => {
-        c.classList.toggle('active', c.dataset.themeId === theme.id);
-      });
-      if (badgeLabel) badgeLabel.textContent = theme.name;
-      if (descText) descText.textContent = theme.description;
-      this._syncLyricsUnderlineControl();
-    });
     this._syncLyricsUnderlineControl();
   }
 
@@ -9074,7 +9079,13 @@ class LyricsApp {
           }
         }
 
-        if (remote.preferredTheme) {
+        const hasPendingLocalPref = Boolean(
+          this.isSyncing ||
+          this._cloudSyncTimer ||
+          (this._lastLocalPrefChangeMs && (Date.now() - this._lastLocalPrefChangeMs) < 5000)
+        );
+
+        if (!hasPendingLocalPref && remote.preferredTheme) {
           const normalizedRemote = normalizeStageThemeId(remote.preferredTheme);
           if (normalizedRemote !== this.themeManager.currentTheme) {
             this.themeManager.applyTheme(normalizedRemote);
@@ -9084,7 +9095,9 @@ class LyricsApp {
           }
         }
 
-        this.applyRemoteDisplayPrefs(remote);
+        if (!hasPendingLocalPref) {
+          this.applyRemoteDisplayPrefs(remote);
+        }
 
         if (this.lastSyncedTimeLabel) {
           this.lastSyncedTimeLabel.textContent = `Last synced: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
@@ -9175,12 +9188,13 @@ class LyricsApp {
     }
   }
 
-  pushCloudSyncDebounced() {
+  pushCloudSyncDebounced(delayMs = 1200) {
     if (!this.currentUser) return;
     if (this._cloudSyncTimer) clearTimeout(this._cloudSyncTimer);
     this._cloudSyncTimer = setTimeout(() => {
+      this._cloudSyncTimer = null;
       this.pushCloudSync(true);
-    }, 1200);
+    }, Math.max(100, Number(delayMs) || 1200));
   }
 
   async triggerManualSync() {
