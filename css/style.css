@@ -2172,7 +2172,7 @@ body {
     justify-content: center;
   }
 
-  /* Row 1 - Right: Sleep Timer, Queue & Speed */
+  /* Row 1 - Right: Sleep Timer, Queue & Volume */
   .player-controls-right {
     grid-area: rightctrl;
     width: auto !important;
@@ -2194,13 +2194,6 @@ body {
   .player-controls-right .ctrl-btn svg {
     width: 16px;
     height: 16px;
-  }
-
-  #btnSpeed {
-    padding: 0.2rem 0.45rem;
-    font-size: 0.72rem;
-    height: 28px;
-    border-radius: 6px;
   }
 
   .volume-container {
@@ -9028,7 +9021,6 @@ elm-logo {
 .player-bar-dock.is-collapsed .timeline-container,
 .player-bar-dock.is-collapsed .player-controls-right .btn-sleep-timer,
 .player-bar-dock.is-collapsed .player-controls-right .btn-queue-toggle,
-.player-bar-dock.is-collapsed .player-controls-right #btnSpeed,
 .player-bar-dock.is-collapsed .player-controls-right .volume-container,
 .player-bar-dock.is-collapsed .btn-dock-fav,
 .player-bar-dock.is-collapsed #btnDockFavorite,

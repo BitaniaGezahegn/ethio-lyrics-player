@@ -209,7 +209,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v86';
+    this.cacheVersion = 'v87';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -745,7 +745,6 @@ class LyricsApp {
     this.pauseIcon = document.getElementById('pauseIcon');
     this.btnRewind = document.getElementById('btnRewind');
     this.btnForward = document.getElementById('btnForward');
-    this.btnSpeed = document.getElementById('btnSpeed');
     this.btnMute = document.getElementById('btnMute');
     this.btnTrayMute = document.getElementById('btnTrayMute');
     this.trayMuteIconHigh = document.getElementById('trayMuteIconHigh');
@@ -2712,22 +2711,6 @@ class LyricsApp {
     if (this.inputPlaylistSongSearch) {
       this.inputPlaylistSongSearch.addEventListener('input', (e) => {
         this.renderAddTracksPickerList(e.target.value.trim().toLowerCase());
-      });
-    }
-
-    // Playback Speed Toggle
-    if (this.btnSpeed) {
-      const speeds = [1.0, 1.25, 1.5, 0.75];
-      let speedIdx = 0;
-      this.btnSpeed.addEventListener('click', () => {
-        if (this.isGuestLocked('playback speed')) return;
-        speedIdx = (speedIdx + 1) % speeds.length;
-        const spd = speeds[speedIdx];
-        this.player.setPlaybackRate(spd);
-        this.btnSpeed.textContent = `${spd}x`;
-        if (this.activeRoom && this.isRoomHost) {
-          this.hostBroadcaster?.notify('rate');
-        }
       });
     }
 
