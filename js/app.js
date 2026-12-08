@@ -74,6 +74,8 @@ class LyricsApp {
     this._pendingDeepLinkRoute = null;
     this._isTrackFormOpen = false;
     this._preDetailsReturnUrl = '/mezmurs';
+    this._editReviewCoverFile = null;
+    this._editReviewCoverPreviewUrl = '';
 
     // Cloud Sync State
     this.favorites = Storage.getFavorites();
@@ -213,7 +215,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v94';
+    this.cacheVersion = 'v95';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1204,6 +1206,11 @@ class LyricsApp {
     this.inputEditReviewDebir = document.getElementById('inputEditReviewDebir');
     this.inputEditReviewExternalUrl = document.getElementById('inputEditReviewExternalUrl');
     this.inputEditReviewTags = document.getElementById('inputEditReviewTags');
+    this.editReviewCoverBox = document.getElementById('editReviewCoverBox');
+    this.editReviewCoverImg = document.getElementById('editReviewCoverImg');
+    this.btnUploadEditReviewCover = document.getElementById('btnUploadEditReviewCover');
+    this.btnResetEditReviewCover = document.getElementById('btnResetEditReviewCover');
+    this.inputEditReviewCoverFile = document.getElementById('inputEditReviewCoverFile');
     this.inputEditReviewCover = document.getElementById('inputEditReviewCover');
     this.inputEditReviewLrc = document.getElementById('inputEditReviewLrc');
     this.inputEditReviewLrcFile = document.getElementById('inputEditReviewLrcFile');
@@ -3368,7 +3375,15 @@ class LyricsApp {
     if (this.btnDetailEditSong) {
       this.btnDetailEditSong.addEventListener('click', () => {
         const targetTrack = this._detailTrack || this._detailModalActiveTrack || this.currentTrack;
-        if (targetTrack) {
+        if (!targetTrack) return;
+        const isPublic = this.publicTracks.some(p => p.id === targetTrack.id);
+        const isOfflineSaved = Boolean(targetTrack.audioBlob) || this.tracks.some(l => l.id === targetTrack.id);
+        if (isOfflineSaved && !isPublic) {
+          this.closeSongDetailsModal();
+          this.switchTab('library');
+          this.switchLibraryTab('offline');
+          this.showTrackForm(targetTrack);
+        } else {
           this.openEditSongReviewModal(targetTrack);
         }
       });
@@ -3377,7 +3392,52 @@ class LyricsApp {
     // Community Metadata & Lyrics Review Modal Bindings
     if (this.btnCancelEditReview) {
       this.btnCancelEditReview.addEventListener('click', () => {
+        this._clearEditReviewCoverSelection();
         if (this.editSongReviewModal) this.editSongReviewModal.classList.remove('active');
+      });
+    }
+
+    if (this.editReviewCoverBox && this.inputEditReviewCoverFile) {
+      this.editReviewCoverBox.addEventListener('click', () => this.inputEditReviewCoverFile.click());
+    }
+    if (this.btnUploadEditReviewCover && this.inputEditReviewCoverFile) {
+      this.btnUploadEditReviewCover.addEventListener('click', () => this.inputEditReviewCoverFile.click());
+    }
+    if (this.inputEditReviewCoverFile) {
+      this.inputEditReviewCoverFile.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name || '')) {
+          this.showToast('Please select a valid image file (JPG, PNG, or WebP).');
+          return;
+        }
+        this._clearEditReviewCoverSelection();
+        this._editReviewCoverFile = file;
+        this._editReviewCoverPreviewUrl = URL.createObjectURL(file);
+        if (this.editReviewCoverImg) {
+          this.editReviewCoverImg.src = this._editReviewCoverPreviewUrl;
+        }
+        this.showToast(`Selected "${file.name}" — ready to upload on save`);
+      });
+    }
+    if (this.btnResetEditReviewCover) {
+      this.btnResetEditReviewCover.addEventListener('click', () => {
+        this._clearEditReviewCoverSelection();
+        if (this.inputEditReviewCover) this.inputEditReviewCover.value = '';
+        if (this.editReviewCoverImg) this.editReviewCoverImg.src = 'brand/elm-default-cover.svg';
+      });
+    }
+    if (this.inputEditReviewCover) {
+      this.inputEditReviewCover.addEventListener('input', () => {
+        const rawUrl = this.inputEditReviewCover.value.trim();
+        if (rawUrl) {
+          this._clearEditReviewCoverSelection();
+          if (this.editReviewCoverImg) {
+            this.editReviewCoverImg.src = sanitizeUrl(rawUrl, 'brand/elm-default-cover.svg');
+          }
+        } else if (!this._editReviewCoverFile && this.editReviewCoverImg) {
+          this.editReviewCoverImg.src = 'brand/elm-default-cover.svg';
+        }
       });
     }
 
@@ -9545,16 +9605,44 @@ class LyricsApp {
   // --------------------------------------------------------------------------
   // Community Metadata & Synchronized Lyrics Review Flow
   // --------------------------------------------------------------------------
+  _clearEditReviewCoverSelection() {
+    this._editReviewCoverFile = null;
+    if (this._editReviewCoverPreviewUrl) {
+      try { URL.revokeObjectURL(this._editReviewCoverPreviewUrl); } catch { }
+      this._editReviewCoverPreviewUrl = '';
+    }
+    if (this.inputEditReviewCoverFile) {
+      this.inputEditReviewCoverFile.value = '';
+    }
+  }
+
+  _setEditReviewSubmitButtonIdle(isDirectCatalogSave = false) {
+    if (!this.btnSubmitEditReview) return;
+    this.btnSubmitEditReview.disabled = false;
+    const label = isDirectCatalogSave ? 'Save Changes to Catalog' : 'Submit for Admin Review';
+    this.btnSubmitEditReview.innerHTML = `
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
+      <span>${label}</span>
+    `;
+  }
+
   openEditSongReviewModal(track) {
     if (!track || !this.editSongReviewModal) return;
     this._editingReviewTrack = track;
+    this._clearEditReviewCoverSelection();
 
     // Close song details modal if it was open
     if (this.songDetailsModal) this.songDetailsModal.classList.remove('active');
 
+    const currentArtUrl = this.resolveTrackCover(track);
     // Target song preview
     if (this.editReviewCurrentArt) {
-      this.editReviewCurrentArt.src = track.cover || 'brand/elm-default-cover.svg';
+      this.editReviewCurrentArt.src = currentArtUrl;
+    }
+    if (this.editReviewCoverImg) {
+      this.editReviewCoverImg.src = currentArtUrl;
     }
     if (this.editReviewCurrentTitle) {
       this.editReviewCurrentTitle.textContent = track.title || 'Untitled Mezmur';
@@ -9598,6 +9686,9 @@ class LyricsApp {
       this.editReviewErrorMsg.style.display = 'none';
       this.editReviewErrorMsg.textContent = '';
     }
+
+    const isPublicTrack = this.publicTracks.some(p => p.id === track.id);
+    this._setEditReviewSubmitButtonIdle(Boolean(this.isAdmin && isPublicTrack));
 
     this.editSongReviewModal.classList.add('active');
     CustomDropdown.syncAll();
@@ -9746,66 +9837,114 @@ class LyricsApp {
     const trackNumRaw = this.inputEditReviewTrackNumber ? parseInt(this.inputEditReviewTrackNumber.value, 10) : NaN;
     const trackNumber = Number.isFinite(trackNumRaw) && trackNumRaw > 0 ? trackNumRaw : null;
 
-    const payload = {
-      type: 'metadata_edit',
-      targetTrackId: this._editingReviewTrack.id,
-      originalTitle: this._editingReviewTrack.title || 'Untitled',
-      originalArtist: this._editingReviewTrack.artist || 'Unknown Zemari',
-      title: title,
-      titleEn: (this.inputEditReviewTitleEn ? this.inputEditReviewTitleEn.value.trim() : '') || title,
-      artist: artist,
-      artistEn: artistEn,
-      artistId: artistId,
-      album: album,
-      albumId: albumId,
-      genre: genre,
-      hymnCategory: genre,
-      liturgicalSeason: this.selectEditReviewSeason ? this.selectEditReviewSeason.value.trim() : '',
-      feastOrDedication: this.inputEditReviewFeast ? this.inputEditReviewFeast.value.trim() : '',
-      zemaMode: this.selectEditReviewZema ? this.selectEditReviewZema.value.trim() : '',
-      vocalStyle: this.selectEditReviewVocal ? this.selectEditReviewVocal.value.trim() : '',
-      language: this.selectEditReviewLanguage ? this.selectEditReviewLanguage.value.trim() : '',
-      devotionalMood: this.selectEditReviewMood ? this.selectEditReviewMood.value.trim() : '',
-      era: this.selectEditReviewEra ? this.selectEditReviewEra.value.trim() : '',
-      composer: this.inputEditReviewComposer ? this.inputEditReviewComposer.value.trim() : '',
-      scriptureReference: this.inputEditReviewScripture ? this.inputEditReviewScripture.value.trim() : '',
-      churchDebir: this.inputEditReviewDebir ? this.inputEditReviewDebir.value.trim() : '',
-      externalUrl: normalizeExternalUrl(this.inputEditReviewExternalUrl ? this.inputEditReviewExternalUrl.value.trim() : ''),
-      tags: normalizeTags(this.inputEditReviewTags ? this.inputEditReviewTags.value : ''),
-      trackNumber: trackNumber,
-      year: this.inputEditReviewYear ? this.inputEditReviewYear.value.trim() : '2024',
-      cover: this.inputEditReviewCover ? this.inputEditReviewCover.value.trim() : (this._editingReviewTrack.cover || 'brand/elm-default-cover.svg'),
-      lrc: this.inputEditReviewLrc ? this.inputEditReviewLrc.value.trim() : '',
-      audioUrl: this._editingReviewTrack.audioUrl || '',
-      audioFileName: this._editingReviewTrack.audioFileName || '',
-      contributorNote: this.inputEditReviewNote ? this.inputEditReviewNote.value.trim() : ''
-    };
+    const isPublicTrack = this.publicTracks.some(p => p.id === this._editingReviewTrack.id);
+    const isDirectAdminSave = Boolean(this.isAdmin && isPublicTrack);
+
+    const urlCover = this.inputEditReviewCover ? this.inputEditReviewCover.value.trim() : '';
+    let resolvedCover = urlCover || 'brand/elm-default-cover.svg';
 
     try {
       if (this.btnSubmitEditReview) {
         this.btnSubmitEditReview.disabled = true;
-        this.btnSubmitEditReview.innerHTML = '<span>Submitting to Admin Queue...</span>';
+        this.btnSubmitEditReview.innerHTML = this._editReviewCoverFile
+          ? '<span>Uploading artwork &amp; saving...</span>'
+          : (isDirectAdminSave ? '<span>Saving changes...</span>' : '<span>Submitting to Admin Queue...</span>');
       }
-      await FirebaseService.submitForReview(payload);
 
-      if (this.editSongReviewModal) this.editSongReviewModal.classList.remove('active');
-      this.showToast(`Submitted edits for "${title}" to Admin Review!`, 3400);
-      this.checkPendingSubmissionsCount();
+      if (this._editReviewCoverFile) {
+        if (!this.currentUser) {
+          throw new Error('Please sign in with Google before uploading custom artwork.');
+        }
+        const compCover = await compressCoverImage(this._editReviewCoverFile, {
+          fileName: this._editReviewCoverFile.name || 'cover.jpg',
+          maxSize: 800,
+          quality: 0.85
+        });
+        resolvedCover = await FirebaseService.uploadMediaToR2(compCover.blob, {
+          kind: 'cover',
+          fileName: compCover.fileName,
+          scope: this.isAdmin ? 'live' : 'pending'
+        });
+      }
+
+      const baseFields = {
+        title: title,
+        titleEn: (this.inputEditReviewTitleEn ? this.inputEditReviewTitleEn.value.trim() : '') || title,
+        artist: artist,
+        artistEn: artistEn,
+        artistId: artistId,
+        album: album,
+        albumId: albumId,
+        genre: genre,
+        hymnCategory: genre,
+        liturgicalSeason: this.selectEditReviewSeason ? this.selectEditReviewSeason.value.trim() : '',
+        feastOrDedication: this.inputEditReviewFeast ? this.inputEditReviewFeast.value.trim() : '',
+        zemaMode: this.selectEditReviewZema ? this.selectEditReviewZema.value.trim() : '',
+        vocalStyle: this.selectEditReviewVocal ? this.selectEditReviewVocal.value.trim() : '',
+        language: this.selectEditReviewLanguage ? this.selectEditReviewLanguage.value.trim() : '',
+        devotionalMood: this.selectEditReviewMood ? this.selectEditReviewMood.value.trim() : '',
+        era: this.selectEditReviewEra ? this.selectEditReviewEra.value.trim() : '',
+        composer: this.inputEditReviewComposer ? this.inputEditReviewComposer.value.trim() : '',
+        scriptureReference: this.inputEditReviewScripture ? this.inputEditReviewScripture.value.trim() : '',
+        churchDebir: this.inputEditReviewDebir ? this.inputEditReviewDebir.value.trim() : '',
+        externalUrl: normalizeExternalUrl(this.inputEditReviewExternalUrl ? this.inputEditReviewExternalUrl.value.trim() : ''),
+        tags: normalizeTags(this.inputEditReviewTags ? this.inputEditReviewTags.value : ''),
+        trackNumber: trackNumber,
+        year: this.inputEditReviewYear ? this.inputEditReviewYear.value.trim() : '2024',
+        cover: resolvedCover,
+        discCenter: resolvedCover,
+        lrc: this.inputEditReviewLrc ? this.inputEditReviewLrc.value.trim() : ''
+      };
+
+      if (isDirectAdminSave) {
+        const targetId = this._editingReviewTrack.id;
+        await FirebaseService.updatePublicTrackMetadata(targetId, baseFields);
+        await this.loadPublicCatalog();
+        const refreshed = this.publicTracks.find(p => p.id === targetId);
+        if (this.currentTrack && this.currentTrack.id === targetId && refreshed) {
+          this.currentTrack = { ...this.currentTrack, ...refreshed };
+          const nextArt = this.resolveTrackCover(this.currentTrack);
+          this._setArtworkFallback(this.vinylDisc, this.discArtwork, nextArt);
+          if (this.kineticSleeveArt) this.kineticSleeveArt.src = this._hasCustomArtwork(nextArt) ? nextArt : DEFAULT_COVER;
+          if (this.stageMobileCoverImg) this.stageMobileCoverImg.src = this._hasCustomArtwork(nextArt) ? nextArt : DEFAULT_COVER;
+          this._setArtworkFallback(this.playerMiniArtWrap, this.playerMiniArt, nextArt);
+          PaletteExtractor.extractFromImage(nextArt).then(palette => {
+            if (this.currentTrack && this.currentTrack.id === targetId) {
+              this._currentPalette = palette;
+              PaletteExtractor.applyToElement(this.appEl, palette);
+            }
+          });
+        }
+        this.renderHomePage();
+        if (this.currentView === 'library') this.renderLibraryView();
+        this._clearEditReviewCoverSelection();
+        if (this.editSongReviewModal) this.editSongReviewModal.classList.remove('active');
+        this.showToast(`Updated "${title}" in Global Catalog!`, 3200);
+      } else {
+        const payload = {
+          type: 'metadata_edit',
+          targetTrackId: this._editingReviewTrack.id,
+          originalTitle: this._editingReviewTrack.title || 'Untitled',
+          originalArtist: this._editingReviewTrack.artist || 'Unknown Zemari',
+          originalCover: this._editingReviewTrack.cover || 'brand/elm-default-cover.svg',
+          ...baseFields,
+          audioUrl: this._editingReviewTrack.audioUrl || '',
+          audioFileName: this._editingReviewTrack.audioFileName || '',
+          contributorNote: this.inputEditReviewNote ? this.inputEditReviewNote.value.trim() : ''
+        };
+        await FirebaseService.submitForReview(payload);
+        this._clearEditReviewCoverSelection();
+        if (this.editSongReviewModal) this.editSongReviewModal.classList.remove('active');
+        this.showToast(`Submitted edits for "${title}" to Admin Review!`, 3400);
+        this.checkPendingSubmissionsCount();
+      }
     } catch (err) {
       if (this.editReviewErrorMsg) {
-        this.editReviewErrorMsg.textContent = 'Submission error: ' + (err.message || 'Unknown error');
+        this.editReviewErrorMsg.textContent = 'Save error: ' + (err.message || 'Unknown error');
         this.editReviewErrorMsg.style.display = 'block';
       }
     } finally {
-      if (this.btnSubmitEditReview) {
-        this.btnSubmitEditReview.disabled = false;
-        this.btnSubmitEditReview.innerHTML = `
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          <span>Submit for Admin Review</span>
-        `;
-      }
+      this._setEditReviewSubmitButtonIdle(isDirectAdminSave);
     }
   }
 

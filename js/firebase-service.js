@@ -720,6 +720,60 @@ export const FirebaseService = {
     return { id: trackId, ...payload };
   },
 
+  async updatePublicTrackMetadata(trackId, fields = {}) {
+    if (!db) throw new Error('Firestore not initialized');
+    if (!trackId) throw new Error('Target track ID is required');
+    const docRef = doc(db, 'public_tracks', trackId);
+    const artist = fields.artist || 'Unknown Zemari';
+    const artistEn = fields.artistEn || artist;
+    const hymnCategory = fields.hymnCategory || fields.genre || '';
+    const artistId = fields.artistId || makeArtistId(artist, artistEn);
+    const album = fields.album || 'Single';
+    const albumId = fields.albumId || makeAlbumId(artistId, album);
+
+    const updateData = {
+      title: fields.title,
+      titleEn: fields.titleEn || fields.title,
+      artist,
+      artistEn,
+      artistId,
+      album,
+      albumId,
+      genre: fields.genre || hymnCategory || '',
+      hymnCategory,
+      liturgicalSeason: fields.liturgicalSeason || '',
+      feastOrDedication: fields.feastOrDedication || '',
+      zemaMode: fields.zemaMode || '',
+      vocalStyle: fields.vocalStyle || '',
+      language: fields.language || '',
+      devotionalMood: fields.devotionalMood || '',
+      era: fields.era || '',
+      composer: fields.composer || '',
+      scriptureReference: fields.scriptureReference || '',
+      churchDebir: fields.churchDebir || '',
+      externalUrl: fields.externalUrl || '',
+      tags: Array.isArray(fields.tags) ? fields.tags : [],
+      trackNumber: fields.trackNumber ? Number(fields.trackNumber) : null,
+      year: fields.year || '2024',
+      lrc: fields.lrc || '',
+      updatedAt: serverTimestamp()
+    };
+
+    const resolvedCover = fields.cover
+      ? this._sanitizeCloudUrlForFirestore(fields.cover, 'brand/elm-default-cover.svg')
+      : '';
+    if (resolvedCover) {
+      updateData.cover = resolvedCover;
+      updateData.discCenter = this._sanitizeCloudUrlForFirestore(fields.discCenter || resolvedCover, resolvedCover);
+    }
+    if (fields.audioUrl) {
+      updateData.audioUrl = fields.audioUrl;
+    }
+
+    await setDoc(docRef, updateData, { merge: true });
+    return { id: trackId, ...updateData };
+  },
+
   _collectR2Candidates(record, targetSet) {
     if (!record || typeof record !== 'object') return;
     for (const key of ['audioUrl', 'cover', 'discCenter', 'artistCover', 'albumCover']) {
@@ -1142,50 +1196,14 @@ export const FirebaseService = {
     // If this submission is an edit of an existing catalog track, update that track directly!
     const targetId = submission.targetTrackId || submission.originalTrackId;
     if (submission.type === 'metadata_edit' && targetId) {
-      const docRef = doc(db, 'public_tracks', targetId);
-      const hymnCategory = submission.hymnCategory || submission.genre || '';
-      const artistId = submission.artistId || makeArtistId(submission.artist, submission.artistEn || '');
-      const album = submission.album || 'Single';
-      const albumId = submission.albumId || makeAlbumId(artistId, album);
-      const updateData = {
-        title: submission.title,
-        titleEn: submission.titleEn || submission.title,
-        artist: submission.artist,
-        artistEn: submission.artistEn || submission.artist,
-        artistId,
-        album,
-        albumId,
-        genre: submission.genre || hymnCategory || '',
-        hymnCategory,
-        liturgicalSeason: submission.liturgicalSeason || '',
-        feastOrDedication: submission.feastOrDedication || '',
-        zemaMode: submission.zemaMode || '',
-        vocalStyle: submission.vocalStyle || '',
-        language: submission.language || '',
-        devotionalMood: submission.devotionalMood || '',
-        era: submission.era || '',
-        composer: submission.composer || '',
-        scriptureReference: submission.scriptureReference || '',
-        churchDebir: submission.churchDebir || '',
-        externalUrl: submission.externalUrl || '',
-        tags: Array.isArray(submission.tags) ? submission.tags : [],
-        trackNumber: submission.trackNumber ? Number(submission.trackNumber) : null,
-        year: submission.year || '2024',
-        lrc: submission.lrc || '',
-        updatedAt: serverTimestamp()
-      };
-      if (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') {
-        updateData.cover = resolvedCover;
-        updateData.discCenter = resolvedCover;
-      }
-      if (resolvedAudioUrl && resolvedAudioUrl !== submission.audioUrl) {
-        updateData.audioUrl = resolvedAudioUrl;
-      } else if (customAudioUrl) {
-        updateData.audioUrl = customAudioUrl;
-      }
-      await setDoc(docRef, updateData, { merge: true });
+      const updated = await this.updatePublicTrackMetadata(targetId, {
+        ...submission,
+        cover: (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : '',
+        discCenter: (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : '',
+        audioUrl: customAudioUrl || (resolvedAudioUrl !== submission.audioUrl ? resolvedAudioUrl : '')
+      });
       await deleteDoc(doc(db, 'submissions', submission.id));
-      return { id: targetId, ...updateData };
+      return updated;
     }
 
     // Otherwise, publish as a new public catalog track

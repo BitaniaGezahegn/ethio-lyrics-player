@@ -1236,6 +1236,16 @@ async function run() {
     swSrc.includes('./js/libs/mp4-muxer.mjs'),
     'sw.js must precache local GPU renderer and MP4 muxer assets'
   );
+  assert.ok(
+    htmlIds.has('editReviewCoverBox') &&
+    htmlIds.has('editReviewCoverImg') &&
+    htmlIds.has('btnUploadEditReviewCover') &&
+    htmlIds.has('btnResetEditReviewCover') &&
+    htmlIds.has('inputEditReviewCoverFile') &&
+    firebaseSvcText.includes('updatePublicTrackMetadata(') &&
+    appJs.includes('_editReviewCoverFile'),
+    'editSongReviewModal must accept direct artwork image uploads and direct Admin catalog saves'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

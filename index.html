@@ -3449,12 +3449,29 @@
               </div>
             </div>
 
-            <!-- Cover Artwork URL -->
+            <!-- Cover Artwork Picker (Direct Upload or URL) -->
             <div class="form-group" style="margin:0;">
-              <label style="font-size:0.78rem; font-weight:600; color:var(--color-text-dim);">Cover Artwork Image
-                URL</label>
-              <input type="url" id="inputEditReviewCover" class="form-input"
-                placeholder="https://... (direct image link or leave existing)">
+              <label style="font-size:0.78rem; font-weight:600; color:var(--color-text-dim);">Cover Artwork
+                <span class="optional-badge">(Upload Image or Paste URL)</span></label>
+              <div class="cover-picker-container">
+                <div class="cover-preview-box" id="editReviewCoverBox" title="Click to upload artwork image">
+                  <img id="editReviewCoverImg" src="brand/elm-default-cover.svg" alt="Cover Preview"
+                    class="cover-preview-img" crossorigin="anonymous">
+                  <div class="cover-preview-overlay"><span>Change</span></div>
+                </div>
+                <div class="cover-picker-info">
+                  <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                    <button type="button" id="btnUploadEditReviewCover" class="btn-pill"
+                      style="font-size:0.75rem;">Upload Image</button>
+                    <button type="button" id="btnResetEditReviewCover" class="btn-pill"
+                      style="font-size:0.75rem; color:#ff7b7b;">Reset</button>
+                    <input type="file" id="inputEditReviewCoverFile" accept="image/*" style="display:none;">
+                  </div>
+                  <input type="url" id="inputEditReviewCover" class="form-input"
+                    style="margin-top:0.45rem; font-size:0.78rem; padding:0.42rem 0.65rem;"
+                    placeholder="Or paste image URL (https://... or leave existing)">
+                </div>
+              </div>
             </div>
 
             <!-- Synchronized LRC Lyrics -->
