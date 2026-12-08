@@ -1,5 +1,5 @@
 /**
- * Theme Manager: Unified Lyrics Stage Themes, Backdrop Atmospheres & Typography
+ * Theme Manager: Unified Lyrics Stage Themes, Procedural Atmospheres & Ethiopic Typography
  */
 export const THEMES = [
   {
@@ -9,7 +9,6 @@ export const THEMES = [
     badge: '3D Sleeve',
     layout: 'split',
     thumbClass: 'screen-thumb-kinetic',
-    supportsBackdrop: false,
     previewGradient: 'linear-gradient(135deg, #ec4899, #8b5cf6, #1e1b4b)'
   },
   {
@@ -19,38 +18,7 @@ export const THEMES = [
     badge: 'Broadcast',
     layout: 'classic',
     thumbClass: 'screen-thumb-classic',
-    supportsBackdrop: false,
     previewGradient: 'linear-gradient(135deg, #991b1b, #450a0a, #e5b95a)'
-  },
-  {
-    id: 'theme-sacred-player',
-    name: 'Sacred Player',
-    description: 'Full-bleed devotional atmosphere with warm golden halo and centered spotlight lyrics.',
-    badge: 'Spotlight',
-    layout: 'spotlight',
-    thumbClass: 'screen-thumb-sacred',
-    supportsBackdrop: true,
-    previewGradient: 'linear-gradient(180deg, #5e3819, #241409, #0a0604)'
-  },
-  {
-    id: 'theme-minimal-devotion',
-    name: 'Minimal Story',
-    description: 'Distraction-free sanctuary backdrop with focused single-verse typography.',
-    badge: 'Sanctuary',
-    layout: 'spotlight',
-    thumbClass: 'screen-thumb-minimal',
-    supportsBackdrop: true,
-    previewGradient: 'linear-gradient(160deg, #1b2848, #0c1220)'
-  },
-  {
-    id: 'theme-live-stage',
-    name: 'Live Stage',
-    description: 'Clear upper stage lighting with lower-third frosted lyric backdrop.',
-    badge: 'Stage',
-    layout: 'spotlight',
-    thumbClass: 'screen-thumb-stage',
-    supportsBackdrop: true,
-    previewGradient: 'linear-gradient(180deg, #64748b, #334155, #090b10)'
   },
   {
     id: 'theme-cinema-horizon',
@@ -59,16 +27,15 @@ export const THEMES = [
     badge: '21:9 Cinema',
     layout: 'cinema',
     thumbClass: 'screen-thumb-cinema',
-    supportsBackdrop: true,
     previewGradient: 'linear-gradient(135deg, #ca8a04, #1c1917, #000000)'
   }
 ];
 
 export const STAGE_BACKDROP_PRESETS = [
-  { id: 'auto', label: 'Song Cover' },
-  { id: 'candlelight', label: 'Warm Candle' },
-  { id: 'midnight-cross', label: 'Midnight Cross' },
-  { id: 'warm-gold', label: 'Golden Glow' }
+  { id: 'default', label: 'Theme Default', swatch: 'linear-gradient(135deg, #e11d48, #3b82f6)' },
+  { id: 'candlelight', label: 'Warm Candle', swatch: 'radial-gradient(circle, #fbbf24 0%, #7c2d12 70%)' },
+  { id: 'midnight-cross', label: 'Midnight Cross', swatch: 'radial-gradient(circle, #fde68a 0%, #1e3a8a 75%)' },
+  { id: 'warm-gold', label: 'Golden Glow', swatch: 'radial-gradient(circle, #f59e0b 0%, #451a03 75%)' }
 ];
 
 export const LYRICS_FONT_STYLES = [
@@ -88,7 +55,10 @@ const LEGACY_THEME_MAP = {
   'theme-artwork-ambient': 'theme-apple-kinetic',
   'theme-karaoke-neon': 'theme-apple-kinetic',
   'theme-tiktok-reels': 'theme-apple-kinetic',
-  'theme-spotify-modern': 'theme-apple-kinetic'
+  'theme-spotify-modern': 'theme-apple-kinetic',
+  'theme-sacred-player': 'theme-apple-kinetic',
+  'theme-minimal-devotion': 'theme-apple-kinetic',
+  'theme-live-stage': 'theme-apple-kinetic'
 };
 
 export function normalizeStageThemeId(themeId) {
@@ -118,7 +88,6 @@ export class ThemeManager {
     this.currentTheme = selected.id;
 
     if (this.appElement) {
-      // Remove all known + legacy theme and layout classes cleanly
       THEMES.forEach((t) => this.appElement.classList.remove(t.id));
       Object.keys(LEGACY_THEME_MAP).forEach((legacy) => this.appElement.classList.remove(legacy));
       this.appElement.classList.remove(
@@ -130,9 +99,6 @@ export class ThemeManager {
       );
 
       this.appElement.classList.add(selected.id, `theme-layout-${selected.layout}`);
-      if (selected.supportsBackdrop) {
-        this.appElement.classList.add('theme-layout-fullbleed');
-      }
     }
 
     try {

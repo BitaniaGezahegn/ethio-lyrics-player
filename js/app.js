@@ -211,7 +211,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v80';
+    this.cacheVersion = 'v82';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -714,20 +714,16 @@ class LyricsApp {
     // Lyrics Viewport
     this.lyricsViewport = document.getElementById('lyricsViewport');
     this.lyricsScrollWrap = document.getElementById('lyricsScrollWrap');
-    this.toggleLyricsBullet = document.getElementById('toggleLyricsBullet');
     this.selectLyricsViewMode = document.getElementById('selectLyricsViewMode');
     this.selectLyricsFontSize = document.getElementById('selectLyricsFontSize');
-    this.toggleLyricsTimestamps = document.getElementById('toggleLyricsTimestamps');
     this.togglePlayOnLyricClick = document.getElementById('togglePlayOnLyricClick');
     this.toggleAutoCollapsePlayer = document.getElementById('toggleAutoCollapsePlayer');
     this.noLyricsFileInput = document.getElementById('noLyricsFileInput');
-    this.stageBackdropImage = document.getElementById('stageBackdropImage');
     this.stageBackdropChips = document.getElementById('stageBackdropChips');
     this.stageBackdropContextNote = document.getElementById('stageBackdropContextNote');
     this.selectLyricsFontStyle = document.getElementById('selectLyricsFontStyle');
     this.selectStageScrim = document.getElementById('selectStageScrim');
     this.toggleLyricsTwoTone = document.getElementById('toggleLyricsTwoTone');
-    this.toggleStageMotion = document.getElementById('toggleStageMotion');
 
     // Performance Mode Settings Controls
     this.perfModeGroup = document.getElementById('perfModeGroup');
@@ -1691,6 +1687,7 @@ class LyricsApp {
           const h = this.lyricsViewport.offsetHeight;
           if (h > 0) this._lyricsViewportHeight = h;
         }
+        this._rebalanceWrappedLyrics(true);
         this._measureLyricPositions();
         this.syncLyrics(this.player.currentTime, true);
       });
@@ -1856,7 +1853,17 @@ class LyricsApp {
   initEvents() {
     // Initialize sliding nav glass indicators on load & resize
     this._updateNavGlassIndicators(true);
-    window.addEventListener('resize', () => this._updateNavGlassIndicators(true), { passive: true });
+    window.addEventListener('resize', () => {
+      this._updateNavGlassIndicators(true);
+      if (this._lyricResizeTimer) clearTimeout(this._lyricResizeTimer);
+      this._lyricResizeTimer = setTimeout(() => {
+        if (this.currentView === 'lyrics' || this.currentView === 'stage') {
+          this._rebalanceWrappedLyrics(true);
+          this._measureLyricPositions();
+          this.syncLyrics(this.player ? this.player.currentTime : 0, true, false);
+        }
+      }, 120);
+    }, { passive: true });
 
     // Tab Navigation (Desktop & Mobile-First)
     document.querySelectorAll('[data-tab]').forEach(btn => {
@@ -4815,7 +4822,6 @@ class LyricsApp {
     if (this.stageMobileCoverImg) {
       this.stageMobileCoverImg.src = this._hasCustomArtwork(coverUrl) ? coverUrl : DEFAULT_COVER;
     }
-    this._syncStageBackdropImage(coverUrl);
     this._setArtworkFallback(this.playerMiniArtWrap, this.playerMiniArt, coverUrl);
     if (this.playerMiniTitle) this.playerMiniTitle.textContent = resolvedTrack.title;
     if (this.playerMiniArtist) this.playerMiniArtist.textContent = resolvedTrack.artist;
@@ -5129,30 +5135,12 @@ class LyricsApp {
       lineEl.dataset.time = line.time;
       lineEl.dataset.index = index;
 
-      const mins = Math.floor((line.time || 0) / 60);
-      const secs = Math.floor((line.time || 0) % 60);
-      const tsSpan = document.createElement('span');
-      tsSpan.className = 'lyric-line-ts';
-      tsSpan.textContent = `[${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}]`;
-      lineEl.appendChild(tsSpan);
+      const cleanText = String(line.text || '').trim();
+      lineEl.dataset.rawText = cleanText;
 
       const textWrap = document.createElement('span');
       textWrap.className = 'lyric-line-text';
-      const cleanText = String(line.text || '');
-      const words = cleanText.trim().split(/\s+/);
-      if (words.length >= 3) {
-        const splitAt = Math.ceil(words.length / 2);
-        const leadSpan = document.createElement('span');
-        leadSpan.className = 'lyric-two-tone-lead';
-        leadSpan.textContent = words.slice(0, splitAt).join(' ') + ' ';
-        const restSpan = document.createElement('span');
-        restSpan.className = 'lyric-two-tone-rest';
-        restSpan.textContent = words.slice(splitAt).join(' ');
-        textWrap.appendChild(leadSpan);
-        textWrap.appendChild(restSpan);
-      } else {
-        textWrap.textContent = cleanText;
-      }
+      textWrap.textContent = cleanText;
       lineEl.appendChild(textWrap);
 
       lineEl.addEventListener('click', () => {
@@ -5170,8 +5158,113 @@ class LyricsApp {
       frag.appendChild(lineEl);
     });
     this.lyricsScrollWrap.appendChild(frag);
+    this._lastRebalanceKey = '';
+    this._rebalanceWrappedLyrics(true);
     this._lyricPositions = [];
     this._measureLyricPositions();
+  }
+
+  _rebalanceWrappedLyrics(force = false) {
+    if (!this.lyricsScrollWrap || !this.parsedLyrics || this.parsedLyrics.length === 0) return;
+    const lines = this.lyricsScrollWrap.children;
+    if (!lines || lines.length === 0) return;
+
+    const isSheet = Boolean(this.appEl && this.appEl.classList.contains('lyrics-mode-sheet'));
+    if (isSheet) {
+      if (this._lastRebalanceKey !== 'sheet') {
+        for (let i = 0; i < lines.length; i++) {
+          const el = lines[i];
+          const textWrap = el.querySelector('.lyric-line-text');
+          if (!textWrap) continue;
+          const raw = el.dataset.rawText || textWrap.textContent || '';
+          if (textWrap.classList.contains('is-wrapped')) {
+            textWrap.classList.remove('is-wrapped');
+            textWrap.textContent = raw;
+          }
+        }
+        this._lastRebalanceKey = 'sheet';
+      }
+      return;
+    }
+
+    const wrapW = this.lyricsScrollWrap.clientWidth || 0;
+    if (wrapW <= 0) return; // Lyrics tab hidden; will rebalance cleanly when switchTab('lyrics') runs
+
+    const probeEl = lines[0];
+    const probeStyle = getComputedStyle(probeEl);
+    const padX = (parseFloat(probeStyle.paddingLeft) || 0) + (parseFloat(probeStyle.paddingRight) || 0);
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 820;
+    const activeScale = isMobile ? 1.06 : 1.10;
+    const rawAvailW = Math.max(140, (probeEl.clientWidth || wrapW) - padX);
+    const maxTextW = Math.floor(rawAvailW / activeScale) - 4;
+
+    const activeWeight = (this.appEl && getComputedStyle(this.appEl).getPropertyValue('--stage-lyric-weight').trim()) || probeStyle.fontWeight || '700';
+    const fontStr = `${activeWeight} ${probeStyle.fontSize} ${probeStyle.fontFamily}`;
+    const rebalanceKey = `${maxTextW}|${fontStr}|${this.currentTrack?.id || ''}|${lines.length}`;
+    if (!force && this._lastRebalanceKey === rebalanceKey) return;
+    this._lastRebalanceKey = rebalanceKey;
+
+    if (!this._lyricMeasureCtx && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      this._lyricMeasureCtx = c.getContext('2d');
+    }
+    const mctx = this._lyricMeasureCtx;
+    if (!mctx) return;
+    mctx.font = fontStr;
+
+    for (let i = 0; i < lines.length; i++) {
+      const el = lines[i];
+      const textWrap = el.querySelector('.lyric-line-text');
+      if (!textWrap) continue;
+      const rawText = (el.dataset.rawText !== undefined ? el.dataset.rawText : textWrap.textContent || '').trim();
+      if (!rawText) continue;
+
+      const fullW = mctx.measureText(rawText).width;
+      const words = rawText.split(/\s+/).filter(Boolean);
+
+      // Only split & color top=yellow / bottom=white when the line actually wraps!
+      if (fullW <= maxTextW || words.length < 2) {
+        if (textWrap.classList.contains('is-wrapped') || textWrap.children.length > 0) {
+          textWrap.classList.remove('is-wrapped');
+          textWrap.textContent = rawText;
+        }
+        continue;
+      }
+
+      // Find the most equal two-line split where top & bottom widths match closely
+      let bestK = Math.ceil(words.length / 2);
+      let bestScore = Infinity;
+      for (let k = 1; k < words.length; k++) {
+        const wTop = mctx.measureText(words.slice(0, k).join(' ')).width;
+        const wBot = mctx.measureText(words.slice(k).join(' ')).width;
+        const overflowPenalty =
+          (wTop > maxTextW ? (wTop - maxTextW) * 4 + 500 : 0) +
+          (wBot > maxTextW ? (wBot - maxTextW) * 2 + 250 : 0);
+        const score = overflowPenalty + Math.abs(wTop - wBot);
+        if (score < bestScore) {
+          bestScore = score;
+          bestK = k;
+        }
+      }
+
+      const topText = words.slice(0, bestK).join(' ');
+      const botText = words.slice(bestK).join(' ');
+
+      textWrap.classList.add('is-wrapped');
+      let topSpan = textWrap.querySelector('.lyric-wrap-top');
+      let botSpan = textWrap.querySelector('.lyric-wrap-bottom');
+      if (!topSpan || !botSpan) {
+        textWrap.textContent = '';
+        topSpan = document.createElement('span');
+        topSpan.className = 'lyric-wrap-top';
+        botSpan = document.createElement('span');
+        botSpan.className = 'lyric-wrap-bottom';
+        textWrap.appendChild(topSpan);
+        textWrap.appendChild(botSpan);
+      }
+      if (topSpan.textContent !== topText) topSpan.textContent = topText;
+      if (botSpan.textContent !== botText) botSpan.textContent = botText;
+    }
   }
 
   _measureLyricPositions() {
@@ -8381,21 +8474,16 @@ class LyricsApp {
   }
 
   initLyricsViewPreferences() {
-    // 1. Universal Active Lyric Bullet Indicator
-    let bulletOn = true;
-    try {
-      const saved = localStorage.getItem('ethio_lyrics_bullet_enabled');
-      if (saved !== null) bulletOn = saved === '1';
-    } catch (e) { }
-    this.applyLyricsBulletSetting(bulletOn, false);
-    if (this.toggleLyricsBullet) {
-      this.toggleLyricsBullet.checked = bulletOn;
-      this.toggleLyricsBullet.addEventListener('change', (e) => {
-        this.applyLyricsBulletSetting(!!e.target.checked, true);
-      });
+    // Clean up any legacy localStorage keys & classes for removed bullet/timestamp options
+    if (this.appEl) {
+      this.appEl.classList.remove('lyrics-bullet-on', 'lyrics-bullet-off', 'lyrics-show-timestamps');
     }
+    try {
+      localStorage.removeItem('ethio_lyrics_bullet_enabled');
+      localStorage.removeItem('ethio_lyrics_show_ts');
+    } catch (e) { }
 
-    // 2. Lyrics View Mode (synced | sheet)
+    // 1. Lyrics View Mode (synced | sheet)
     let savedMode = 'synced';
     try {
       const raw = localStorage.getItem('ethio_lyrics_view_mode');
@@ -8409,7 +8497,7 @@ class LyricsApp {
       });
     }
 
-    // 3. Lyrics Text Size (compact | standard | large | xlarge)
+    // 2. Lyrics Text Size (compact | standard | large | xlarge)
     let savedSize = 'standard';
     try {
       const rawSize = localStorage.getItem('ethio_lyrics_font_size');
@@ -8423,20 +8511,7 @@ class LyricsApp {
       });
     }
 
-    // 4. Timestamps Toggle
-    let showTs = false;
-    try {
-      showTs = localStorage.getItem('ethio_lyrics_show_ts') === '1';
-    } catch (e) { }
-    this.applyLyricsTimestampsSetting(showTs, false);
-    if (this.toggleLyricsTimestamps) {
-      this.toggleLyricsTimestamps.checked = showTs;
-      this.toggleLyricsTimestamps.addEventListener('change', (e) => {
-        this.applyLyricsTimestampsSetting(!!e.target.checked, true);
-      });
-    }
-
-    // 4b. Play on Lyric Tap Toggle (default: ON)
+    // 3. Play on Lyric Tap Toggle (default: ON)
     let playOnClick = true;
     try {
       const savedPlay = localStorage.getItem('ethio_lyrics_play_on_click');
@@ -8450,7 +8525,7 @@ class LyricsApp {
       });
     }
 
-    // 5. Auto-Collapse Media Controller
+    // 4. Auto-Collapse Media Controller
     this.initPlayerAutoCollapse();
   }
 
@@ -8461,17 +8536,6 @@ class LyricsApp {
     }
     if (persist) {
       try { localStorage.setItem('ethio_lyrics_play_on_click', this._playOnLyricClick ? '1' : '0'); } catch (e) { }
-      if (this.currentUser) this.pushCloudSyncDebounced();
-    }
-  }
-
-  applyLyricsBulletSetting(enabled, persist = true) {
-    if (!this.appEl) return;
-    this.appEl.classList.toggle('lyrics-bullet-on', !!enabled);
-    this.appEl.classList.toggle('lyrics-bullet-off', !enabled);
-    if (this.toggleLyricsBullet) this.toggleLyricsBullet.checked = !!enabled;
-    if (persist) {
-      try { localStorage.setItem('ethio_lyrics_bullet_enabled', enabled ? '1' : '0'); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
   }
@@ -8491,6 +8555,7 @@ class LyricsApp {
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
     requestAnimationFrame(() => {
+      this._rebalanceWrappedLyrics(true);
       this._measureLyricPositions();
       this.syncLyrics(this.player ? this.player.currentTime : 0, true, false);
     });
@@ -8511,22 +8576,10 @@ class LyricsApp {
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
     requestAnimationFrame(() => {
+      this._rebalanceWrappedLyrics(true);
       this._measureLyricPositions();
       this.syncLyrics(this.player ? this.player.currentTime : 0, true, false);
     });
-  }
-
-  applyLyricsTimestampsSetting(show, persist = true) {
-    if (this.appEl) {
-      this.appEl.classList.toggle('lyrics-show-timestamps', !!show);
-    }
-    if (this.toggleLyricsTimestamps) {
-      this.toggleLyricsTimestamps.checked = !!show;
-    }
-    if (persist) {
-      try { localStorage.setItem('ethio_lyrics_show_ts', show ? '1' : '0'); } catch (e) { }
-      if (this.currentUser) this.pushCloudSyncDebounced();
-    }
   }
 
   _syncPlayerDockMode() {
@@ -8578,43 +8631,13 @@ class LyricsApp {
     this._syncPlayerDockMode();
   }
 
-  _syncStageBackdropImage(explicitCoverUrl = null) {
-    if (!this.stageBackdropImage || !this.appEl) return;
-    const themeObj = THEMES.find((t) => t.id === this.themeManager?.currentTheme) || THEMES[0];
-    const backdropPreset = this.appEl.getAttribute('data-stage-backdrop') || 'auto';
-    const shouldShowCover = Boolean(themeObj && themeObj.supportsBackdrop && backdropPreset === 'auto');
-
-    if (!shouldShowCover) {
-      this.stageBackdropImage.classList.remove('has-image');
-      this.stageBackdropImage.style.backgroundImage = '';
-      return;
-    }
-
-    const coverUrl = explicitCoverUrl || (this.currentTrack ? this.resolveTrackCover(this.currentTrack) : '');
-    if (coverUrl && this._hasCustomArtwork(coverUrl)) {
-      const safe = sanitizeUrl(coverUrl, '');
-      if (safe) {
-        this.stageBackdropImage.style.backgroundImage = `url("${safe.replace(/"/g, '\\"')}")`;
-        this.stageBackdropImage.classList.add('has-image');
-        return;
-      }
-    }
-    this.stageBackdropImage.classList.remove('has-image');
-    this.stageBackdropImage.style.backgroundImage = '';
-  }
-
   _syncStageThemeConfigUI() {
     const themeObj = THEMES.find((t) => t.id === this.themeManager?.currentTheme) || THEMES[0];
-    const supportsBg = Boolean(themeObj && themeObj.supportsBackdrop);
-    const block = this.stageBackdropChips?.closest('.stage-config-block');
-    if (block) block.classList.toggle('is-muted', !supportsBg);
-    if (this.stageBackdropContextNote) {
-      this.stageBackdropContextNote.textContent = supportsBg
-        ? `Active on ${themeObj.name}`
-        : 'Applies to Sacred Player, Minimal Story, Live Stage & Cinema';
+    if (this.stageBackdropContextNote && themeObj) {
+      this.stageBackdropContextNote.textContent = `Active with ${themeObj.name}`;
     }
     if (this.stageBackdropChips) {
-      const curBg = this.appEl?.getAttribute('data-stage-backdrop') || 'auto';
+      const curBg = this.appEl?.getAttribute('data-stage-backdrop') || 'default';
       this.stageBackdropChips.querySelectorAll('[data-stage-backdrop]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.stageBackdrop === curBg);
       });
@@ -8622,9 +8645,9 @@ class LyricsApp {
   }
 
   applyStageBackdropSetting(preset, persist = true) {
-    const valid = STAGE_BACKDROP_PRESETS.some((p) => p.id === preset) ? preset : 'auto';
+    const normalized = preset === 'auto' ? 'default' : preset;
+    const valid = STAGE_BACKDROP_PRESETS.some((p) => p.id === normalized) ? normalized : 'default';
     if (this.appEl) this.appEl.setAttribute('data-stage-backdrop', valid);
-    this._syncStageBackdropImage();
     this._syncStageThemeConfigUI();
     if (persist) {
       try { localStorage.setItem('ethio_stage_backdrop', valid); } catch { }
@@ -8644,6 +8667,7 @@ class LyricsApp {
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
     requestAnimationFrame(() => {
+      this._rebalanceWrappedLyrics(true);
       this._measureLyricPositions();
       this.syncLyrics(this.player ? this.player.currentTime : 0, true, false);
     });
@@ -8670,17 +8694,6 @@ class LyricsApp {
     if (this.toggleLyricsTwoTone) this.toggleLyricsTwoTone.checked = !!enabled;
     if (persist) {
       try { localStorage.setItem('ethio_lyrics_two_tone', enabled ? '1' : '0'); } catch { }
-      if (this.currentUser) this.pushCloudSyncDebounced();
-    }
-  }
-
-  applyStageMotionSetting(enabled, persist = true) {
-    if (this.appEl) {
-      this.appEl.classList.toggle('stage-motion-off', !enabled);
-    }
-    if (this.toggleStageMotion) this.toggleStageMotion.checked = !!enabled;
-    if (persist) {
-      try { localStorage.setItem('ethio_stage_motion', enabled ? '1' : '0'); } catch { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
   }
@@ -8721,7 +8734,6 @@ class LyricsApp {
         card.classList.add('active');
         if (badgeLabel) badgeLabel.textContent = t.name;
         if (descText) descText.textContent = t.description;
-        this._syncStageBackdropImage();
         this._syncStageThemeConfigUI();
         if (this.currentUser) {
           this.pushCloudSyncDebounced();
@@ -8731,6 +8743,7 @@ class LyricsApp {
           theme_name: t.name
         });
         requestAnimationFrame(() => {
+          this._rebalanceWrappedLyrics(true);
           this._measureLyricPositions();
           if (this.currentView === 'stage' || this.currentView === 'lyrics') {
             this.syncLyrics(this.player ? this.player.currentTime : 0, true, false);
@@ -8740,12 +8753,11 @@ class LyricsApp {
       this.themeOptionsList.appendChild(card);
     });
 
-    // Hydrate configurable theme options (backdrop, font style, scrim, two-tone, motion)
-    let savedBg = 'auto';
+    // Hydrate configurable theme options (atmosphere, font style, scrim, two-tone)
+    let savedBg = 'default';
     let savedFontStyle = 'poster-black';
     let savedScrim = 'balanced';
     let savedTwoTone = true;
-    let savedMotion = true;
     try {
       const rawBg = localStorage.getItem('ethio_stage_backdrop');
       if (rawBg) savedBg = rawBg;
@@ -8755,15 +8767,12 @@ class LyricsApp {
       if (rawSc) savedScrim = rawSc;
       const rawTt = localStorage.getItem('ethio_lyrics_two_tone');
       if (rawTt !== null) savedTwoTone = rawTt === '1';
-      const rawMo = localStorage.getItem('ethio_stage_motion');
-      if (rawMo !== null) savedMotion = rawMo === '1';
     } catch { }
 
     this.applyStageBackdropSetting(savedBg, false);
     this.applyLyricsFontStyleSetting(savedFontStyle, false);
     this.applyStageScrimSetting(savedScrim, false);
     this.applyLyricsTwoToneSetting(savedTwoTone, false);
-    this.applyStageMotionSetting(savedMotion, false);
 
     if (this.stageBackdropChips) {
       this.stageBackdropChips.addEventListener('click', (e) => {
@@ -8787,11 +8796,6 @@ class LyricsApp {
         this.applyLyricsTwoToneSetting(!!e.target.checked, true);
       });
     }
-    if (this.toggleStageMotion) {
-      this.toggleStageMotion.addEventListener('change', (e) => {
-        this.applyStageMotionSetting(!!e.target.checked, true);
-      });
-    }
 
     // Keep active theme state in sync if cloud sync or anything else changes theme
     this.themeManager.onThemeChange((theme) => {
@@ -8800,7 +8804,6 @@ class LyricsApp {
       });
       if (badgeLabel) badgeLabel.textContent = theme.name;
       if (descText) descText.textContent = theme.description;
-      this._syncStageBackdropImage();
       this._syncStageThemeConfigUI();
     });
   }
@@ -9091,10 +9094,6 @@ class LyricsApp {
 
   applyRemoteDisplayPrefs(remote) {
     if (!remote || typeof remote !== 'object') return;
-    if (typeof remote.lyricsBullet === 'boolean') {
-      this.applyLyricsBulletSetting(remote.lyricsBullet, false);
-      try { localStorage.setItem('ethio_lyrics_bullet_enabled', remote.lyricsBullet ? '1' : '0'); } catch (e) { }
-    }
     if (remote.lyricsViewMode === 'synced' || remote.lyricsViewMode === 'sheet') {
       this.setLyricsViewMode(remote.lyricsViewMode, false);
       try { localStorage.setItem('ethio_lyrics_view_mode', remote.lyricsViewMode); } catch (e) { }
@@ -9102,10 +9101,6 @@ class LyricsApp {
     if (['compact', 'standard', 'large', 'xlarge'].includes(remote.lyricsFontSize)) {
       this.setLyricsFontSize(remote.lyricsFontSize, false);
       try { localStorage.setItem('ethio_lyrics_font_size', remote.lyricsFontSize); } catch (e) { }
-    }
-    if (typeof remote.lyricsShowTs === 'boolean') {
-      this.applyLyricsTimestampsSetting(remote.lyricsShowTs, false);
-      try { localStorage.setItem('ethio_lyrics_show_ts', remote.lyricsShowTs ? '1' : '0'); } catch (e) { }
     }
     if (typeof remote.lyricsPlayOnClick === 'boolean') {
       this.applyPlayOnLyricClickSetting(remote.lyricsPlayOnClick, false);
@@ -9131,10 +9126,6 @@ class LyricsApp {
       this.applyLyricsTwoToneSetting(remote.lyricsTwoTone, false);
       try { localStorage.setItem('ethio_lyrics_two_tone', remote.lyricsTwoTone ? '1' : '0'); } catch (e) { }
     }
-    if (typeof remote.stageMotion === 'boolean') {
-      this.applyStageMotionSetting(remote.stageMotion, false);
-      try { localStorage.setItem('ethio_stage_motion', remote.stageMotion ? '1' : '0'); } catch (e) { }
-    }
   }
 
   async pushCloudSync(updateBadge = true) {
@@ -9147,17 +9138,14 @@ class LyricsApp {
         playlists: Storage.getPlaylists(),
         preferredTheme: this.themeManager.currentTheme,
         lastActiveTrackId: this.currentTrack ? this.currentTrack.id : null,
-        lyricsBullet: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : true,
         lyricsViewMode: this.appEl?.classList.contains('lyrics-mode-sheet') ? 'sheet' : 'synced',
         lyricsFontSize: (this.selectLyricsFontSize && this.selectLyricsFontSize.value) || 'standard',
-        lyricsShowTs: !!(this.appEl && this.appEl.classList.contains('lyrics-show-timestamps')),
         lyricsPlayOnClick: this._playOnLyricClick !== false,
         playerAutoCollapse: !!this._autoCollapseEnabled,
-        stageBackdrop: (this.appEl && this.appEl.getAttribute('data-stage-backdrop')) || 'auto',
+        stageBackdrop: (this.appEl && this.appEl.getAttribute('data-stage-backdrop')) || 'default',
         lyricsFontStyle: (this.appEl && this.appEl.getAttribute('data-font-style')) || 'poster-black',
         stageScrim: (this.appEl && this.appEl.getAttribute('data-stage-scrim')) || 'balanced',
-        lyricsTwoTone: this.appEl ? !this.appEl.classList.contains('lyrics-two-tone-off') : true,
-        stageMotion: this.appEl ? !this.appEl.classList.contains('stage-motion-off') : true
+        lyricsTwoTone: this.appEl ? !this.appEl.classList.contains('lyrics-two-tone-off') : true
       };
 
       await FirebaseService.saveUserSync(this.currentUser.uid, syncData);
@@ -12042,12 +12030,8 @@ class LyricsApp {
         this._renderScrollTop = null;
         if (trackData.lyricsPrefs && typeof trackData.lyricsPrefs === 'object') {
           const lp = trackData.lyricsPrefs;
-          if (typeof lp.bulletEnabled === 'boolean') this.applyLyricsBulletSetting(lp.bulletEnabled, false);
           if (lp.viewMode) this.setLyricsViewMode(lp.viewMode, false);
           if (lp.fontSize) this.setLyricsFontSize(lp.fontSize, false);
-          if (typeof lp.showTimestamps === 'boolean') this.applyLyricsTimestampsSetting(lp.showTimestamps, false);
-        } else {
-          this.applyLyricsBulletSetting(false, false);
         }
         await this.loadTrack(trackData, false);
         if (this.tiktokWatermark) this.tiktokWatermark.style.display = 'block';
@@ -13164,10 +13148,8 @@ class LyricsApp {
     const previewTrack = {
       ...track,
       lyricsPrefs: {
-        bulletEnabled: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : false,
         viewMode: this.selectLyricsViewMode ? this.selectLyricsViewMode.value : 'synced',
-        fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard',
-        showTimestamps: this.appEl ? this.appEl.classList.contains('lyrics-show-timestamps') : false
+        fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard'
       }
     };
 
@@ -13397,9 +13379,8 @@ class LyricsApp {
     }
     if (this.videoStudioTheme && !this._hasVideoStudioSavedTheme()) {
       const currentTheme = this.themeManager ? this.themeManager.currentTheme : '';
-      const videoSupported = ['theme-apple-kinetic', 'theme-ethio-classic', 'theme-sacred-player', 'theme-minimal-devotion', 'theme-live-stage'];
-      this.videoStudioTheme.value = videoSupported.includes(currentTheme)
-        ? currentTheme
+      this.videoStudioTheme.value = currentTheme === 'theme-ethio-classic'
+        ? 'theme-ethio-classic'
         : 'theme-apple-kinetic';
     }
     if (this.videoStudioEndInput && dur > 0 && (!this.videoStudioEndInput.value || this.videoStudioEndInput.value === '0:45')) {
@@ -13625,10 +13606,8 @@ class LyricsApp {
         renderOptions: cfg.renderOptions,
         estimatedRenderSec: est.estSec,
         lyricsPrefs: {
-          bulletEnabled: this.appEl ? this.appEl.classList.contains('lyrics-bullet-on') : false,
           viewMode: this.selectLyricsViewMode ? this.selectLyricsViewMode.value : 'synced',
-          fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard',
-          showTimestamps: this.appEl ? this.appEl.classList.contains('lyrics-show-timestamps') : false
+          fontSize: this.selectLyricsFontSize ? this.selectLyricsFontSize.value : 'standard'
         }
       };
 

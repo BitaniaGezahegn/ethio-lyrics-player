@@ -1091,14 +1091,26 @@ async function run() {
   console.log('   OK');
 
   console.log('19. Testing Unified Lyrics Stage Themes & Configurable Settings...');
-  assert.equal(THEMES.length, 6, 'Lyrics stage must expose 6 distinct themes');
-  assert.ok(!THEMES.some((t) => t.id === 'theme-artwork-ambient' || t.id === 'theme-karaoke-neon'), 'Removed duplicate/neon themes must not remain in THEMES');
-  assert.equal(normalizeStageThemeId('theme-artwork-ambient'), 'theme-apple-kinetic', 'Legacy theme-artwork-ambient must migrate to Kinetic Canvas');
-  assert.equal(normalizeStageThemeId('theme-karaoke-neon'), 'theme-apple-kinetic', 'Legacy theme-karaoke-neon must migrate to Kinetic Canvas');
-  assert.equal(normalizeStageThemeId('theme-sacred-player'), 'theme-sacred-player');
-  assert.equal(normalizeStageThemeId('theme-minimal-devotion'), 'theme-minimal-devotion');
-  assert.equal(normalizeStageThemeId('theme-live-stage'), 'theme-live-stage');
+  assert.equal(THEMES.length, 3, 'Lyrics stage must expose 3 distinct non-image themes');
+  assert.ok(
+    !THEMES.some((t) => [
+      'theme-artwork-ambient',
+      'theme-karaoke-neon',
+      'theme-sacred-player',
+      'theme-minimal-devotion',
+      'theme-live-stage'
+    ].includes(t.id)),
+    'Removed legacy and photo-backdrop themes must not remain in THEMES'
+  );
+  assert.equal(normalizeStageThemeId('theme-artwork-ambient'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-karaoke-neon'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-sacred-player'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-minimal-devotion'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-live-stage'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-ethio-classic'), 'theme-ethio-classic');
+  assert.equal(normalizeStageThemeId('theme-cinema-horizon'), 'theme-cinema-horizon');
   assert.equal(STAGE_BACKDROP_PRESETS.length, 4);
+  assert.ok(STAGE_BACKDROP_PRESETS.every((p) => p.id !== 'auto'), 'Procedural atmospheres must not use Song Cover image backdrop');
   assert.equal(LYRICS_FONT_STYLES.length, 4);
   assert.equal(STAGE_SCRIM_LEVELS.length, 3);
 
@@ -1112,38 +1124,42 @@ async function run() {
   };
   const tm = new ThemeManager(mockAppEl);
   assert.equal(tm.currentTheme, 'theme-apple-kinetic');
-  tm.applyTheme('theme-sacred-player');
-  assert.ok(mockClassSet.has('theme-sacred-player') && mockClassSet.has('theme-layout-spotlight') && mockClassSet.has('theme-layout-fullbleed'));
+  tm.applyTheme('theme-ethio-classic');
+  assert.ok(mockClassSet.has('theme-ethio-classic') && mockClassSet.has('theme-layout-classic'));
   assert.ok(!mockClassSet.has('theme-apple-kinetic') && !mockClassSet.has('theme-layout-split'));
   tm.applyTheme('theme-cinema-horizon');
-  assert.ok(mockClassSet.has('theme-cinema-horizon') && mockClassSet.has('theme-layout-cinema') && mockClassSet.has('theme-layout-fullbleed'));
+  assert.ok(mockClassSet.has('theme-cinema-horizon') && mockClassSet.has('theme-layout-cinema'));
 
   const themesCss = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
-  assert.ok(!themesCss.includes('theme-artwork-ambient') && !themesCss.includes('theme-karaoke-neon'), 'themes.css must completely remove legacy themes');
   assert.ok(
-    themesCss.includes('.theme-layout-spotlight') &&
-    themesCss.includes('#app.theme-sacred-player') &&
-    themesCss.includes('#app.theme-minimal-devotion') &&
-    themesCss.includes('#app.theme-live-stage'),
-    'themes.css must define spotlight layout and all 3 new template themes'
+    !themesCss.includes('theme-artwork-ambient') &&
+    !themesCss.includes('theme-karaoke-neon') &&
+    !themesCss.includes('stage-backdrop-image'),
+    'themes.css must completely remove legacy themes and full-bleed cover backdrop image'
   );
   assert.ok(
-    htmlIds.has('stageBackdropImage') &&
+    themesCss.includes('.lyric-wrap-top') &&
+    themesCss.includes('.lyric-wrap-bottom') &&
+    themesCss.includes('#app[data-stage-backdrop="candlelight"]'),
+    'themes.css must define wrap-only two-tone lyric classes and universal stage atmospheres'
+  );
+  assert.ok(
+    !htmlIds.has('stageBackdropImage') &&
+    !htmlIds.has('toggleStageMotion') &&
     htmlIds.has('stageThemeConfigPanel') &&
     htmlIds.has('stageBackdropChips') &&
     htmlIds.has('selectLyricsFontStyle') &&
     htmlIds.has('selectStageScrim') &&
-    htmlIds.has('toggleLyricsTwoTone') &&
-    htmlIds.has('toggleStageMotion'),
-    'index.html must include backdrop image layer and configurable Settings theme controls'
+    htmlIds.has('toggleLyricsTwoTone'),
+    'index.html must exclude stageBackdropImage and include polished Settings theme controls'
   );
   assert.ok(
+    appJs.includes('_rebalanceWrappedLyrics(') &&
     appJs.includes('applyStageBackdropSetting(') &&
     appJs.includes('applyLyricsFontStyleSetting(') &&
     appJs.includes('applyStageScrimSetting(') &&
-    appJs.includes('applyLyricsTwoToneSetting(') &&
-    appJs.includes('applyStageMotionSetting('),
-    'app.js must implement all configurable theme setting methods'
+    appJs.includes('applyLyricsTwoToneSetting('),
+    'app.js must implement balanced wrap-only splitting and all theme setting methods'
   );
   console.log('   OK');
 

@@ -31,6 +31,7 @@ import {
   updateDoc,
   addDoc,
   deleteDoc,
+  deleteField,
   query,
   where,
   limit,
@@ -1285,6 +1286,8 @@ export const FirebaseService = {
       const docRef = doc(db, 'user_sync', userId);
       await setDoc(docRef, {
         ...syncData,
+        lyricsBullet: deleteField(),
+        lyricsShowTs: deleteField(),
         updatedAt: serverTimestamp()
       }, { merge: true });
     } catch (e) {

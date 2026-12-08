@@ -65,7 +65,7 @@
 
 <body>
 
-  <div id="app" class="theme-apple-kinetic theme-layout-split" data-active-tab="home" data-stage-backdrop="auto" data-font-style="poster-black" data-stage-scrim="balanced">
+  <div id="app" class="theme-apple-kinetic theme-layout-split" data-active-tab="home" data-stage-backdrop="default" data-font-style="poster-black" data-stage-scrim="balanced">
 
     <!-- Splash / Initial Loading Screen -->
     <div id="appSplashScreen" class="app-splash-screen" aria-hidden="true">
@@ -207,7 +207,6 @@
       <!-- Ambient Visual Backdrop -->
       <div class="stage-backdrop">
         <div class="backdrop-gradient"></div>
-        <div id="stageBackdropImage" class="stage-backdrop-image" aria-hidden="true"></div>
         <div class="backdrop-vignette"></div>
         <div class="backdrop-particles">
           <canvas id="ambientParticlesCanvas" class="ambient-particles-canvas"></canvas>
@@ -1362,14 +1361,14 @@
               <div id="stageThemeConfigPanel" class="stage-theme-config-panel">
                 <div class="stage-config-block">
                   <div class="stage-config-head">
-                    <span class="stage-config-label">Stage Backdrop Atmosphere</span>
-                    <span id="stageBackdropContextNote" class="stage-config-note">Best on Sacred, Minimal, Stage &amp; Cinema</span>
+                    <span class="stage-config-label">Stage Background Atmosphere</span>
+                    <span id="stageBackdropContextNote" class="stage-config-note">Applies to any Lyrics stage theme</span>
                   </div>
                   <div id="stageBackdropChips" class="stage-backdrop-chips">
-                    <button type="button" class="btn-pill stage-config-chip active" data-stage-backdrop="auto">Song Cover</button>
-                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="candlelight">Warm Candle</button>
-                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="midnight-cross">Midnight Cross</button>
-                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="warm-gold">Golden Glow</button>
+                    <button type="button" class="btn-pill stage-config-chip active" data-stage-backdrop="default"><span class="stage-chip-swatch" style="background:linear-gradient(135deg,#e11d48,#3b82f6);"></span>Theme Default</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="candlelight"><span class="stage-chip-swatch" style="background:radial-gradient(circle,#fbbf24,#7c2d12);"></span>Warm Candle</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="midnight-cross"><span class="stage-chip-swatch" style="background:radial-gradient(circle,#fde68a,#1e3a8a);"></span>Midnight Cross</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="warm-gold"><span class="stage-chip-swatch" style="background:radial-gradient(circle,#f59e0b,#451a03);"></span>Golden Glow</button>
                   </div>
                 </div>
 
@@ -1389,7 +1388,7 @@
                 <div class="settings-pref-row">
                   <div>
                     <div style="font-weight:600; font-size:0.86rem; color:#fff;">Backdrop Contrast Scrim</div>
-                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Control how dark or bright the stage backdrop appears</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Control how dark or bright the stage atmosphere appears</div>
                   </div>
                   <select id="selectStageScrim" class="form-input form-select settings-compact-select">
                     <option value="light">Light</option>
@@ -1400,22 +1399,11 @@
 
                 <div class="settings-pref-row">
                   <div>
-                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Two-Tone Gold Spotlight Lyrics</div>
-                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Accent the opening phrase of active lyrics in warm gold</div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Two-Tone Wrapped Lyrics</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Color the top line gold and bottom white whenever a lyric wraps</div>
                   </div>
-                  <label class="elm-switch" title="Toggle two-tone gold active lyrics">
+                  <label class="elm-switch" title="Toggle two-tone wrapped active lyrics">
                     <input type="checkbox" id="toggleLyricsTwoTone" checked>
-                    <span class="elm-switch-slider"></span>
-                  </label>
-                </div>
-
-                <div class="settings-pref-row">
-                  <div>
-                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Slow Backdrop Motion</div>
-                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Gentle Ken Burns drift on full-bleed artwork themes</div>
-                  </div>
-                  <label class="elm-switch" title="Toggle slow backdrop motion">
-                    <input type="checkbox" id="toggleStageMotion" checked>
                     <span class="elm-switch-slider"></span>
                   </label>
                 </div>
@@ -1481,30 +1469,6 @@
                   <option value="large">Large</option>
                   <option value="xlarge">Extra Large</option>
                 </select>
-              </div>
-
-              <div class="settings-pref-row">
-                <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Active Lyric Bullet Dot</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Show a glowing bullet indicator next to
-                    the active line</div>
-                </div>
-                <label class="elm-switch" title="Toggle lyric bullet indicator">
-                  <input type="checkbox" id="toggleLyricsBullet" checked>
-                  <span class="elm-switch-slider"></span>
-                </label>
-              </div>
-
-              <div class="settings-pref-row">
-                <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Show Lyric Timestamps</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Display [mm:ss] timecodes beside each
-                    lyric line</div>
-                </div>
-                <label class="elm-switch" title="Toggle lyric timestamps">
-                  <input type="checkbox" id="toggleLyricsTimestamps">
-                  <span class="elm-switch-slider"></span>
-                </label>
               </div>
 
               <div class="settings-pref-row">

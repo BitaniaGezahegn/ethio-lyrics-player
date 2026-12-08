@@ -379,11 +379,11 @@ body {
 /* Stage Split Grid */
 .stage-split {
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
   align-items: center;
   padding: 0 4rem;
-  height: calc(100% - 130px);
   gap: 3rem;
   overflow: hidden;
 }
@@ -679,16 +679,17 @@ body {
 
 /* Album & Year Meta Tag Below Disc */
 .album-meta-tag {
-  margin-top: 2rem;
+  margin-top: 1.15rem;
   font-family: var(--font-ethiopic);
-  font-size: 2.4rem;
+  font-size: clamp(1.05rem, 1.7vw, 1.35rem);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: #fff;
   text-shadow: 0 3px 15px rgba(0, 0, 0, 0.8);
   display: flex;
   align-items: center;
-  gap: 1rem;
+  justify-content: center;
+  gap: 0.75rem;
 }
 
 .album-meta-divider {
@@ -1269,8 +1270,8 @@ body {
 /* Theme Cards Compact Strip & Makeover */
 .theme-compact-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: 0.55rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
 }
 
 .theme-compact-card {
@@ -1354,6 +1355,17 @@ body {
 .stage-config-chip {
   font-size: 0.76rem !important;
   padding: 0.34rem 0.75rem !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.stage-chip-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
 }
 
 .stage-config-chip.active {
@@ -2238,8 +2250,8 @@ body {
   }
 
   #themeOptionsList {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.5rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.45rem;
   }
 
   .form-grid-2col {
@@ -5171,8 +5183,8 @@ body {
   }
 
   #tabViewSettings {
-    padding: 70px 1rem calc(56px + 78px + env(safe-area-inset-bottom, 0px)) 1rem !important;
-    scroll-padding-bottom: calc(56px + 78px + env(safe-area-inset-bottom, 0px));
+    padding: 70px 1rem calc(56px + 128px + env(safe-area-inset-bottom, 0px)) 1rem !important;
+    scroll-padding-bottom: calc(56px + 128px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Hero Content on Mobile (Compact horizontal row) */
@@ -8817,23 +8829,6 @@ elm-logo {
   font-size: 2.1rem !important;
 }
 
-.lyric-line-ts {
-  display: none;
-  font-family: ui-monospace, monospace;
-  font-size: 0.72rem;
-  color: rgba(229, 185, 90, 0.9);
-  background: rgba(229, 185, 90, 0.14);
-  border: 1px solid rgba(229, 185, 90, 0.25);
-  border-radius: 6px;
-  padding: 0.1rem 0.38rem;
-  margin-right: 0.55rem;
-  vertical-align: middle;
-}
-
-#app.lyrics-show-timestamps .lyric-line-ts {
-  display: inline-block;
-}
-
 /* Full Sheet Mode: Crisp, scrollable full-song lyric sheet (overrides theme distant hiding) */
 #app.lyrics-mode-sheet .visualizer-container {
   display: none !important;
@@ -8909,24 +8904,24 @@ elm-logo {
 @media (max-width: 768px) {
   .theme-compact-strip {
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 0.45rem !important;
   }
 
   .theme-compact-card {
-    padding: 0.55rem 0.45rem !important;
+    padding: 0.55rem 0.35rem !important;
     min-width: 0 !important;
     border-radius: 12px !important;
     gap: 0.28rem !important;
   }
 
   .theme-compact-name {
-    font-size: 0.74rem !important;
+    font-size: 0.72rem !important;
   }
 
   .theme-compact-badge {
     display: inline-block !important;
-    font-size: 0.6rem !important;
+    font-size: 0.58rem !important;
   }
 }
 
