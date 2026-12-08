@@ -16,6 +16,14 @@ import { shouldCompressAudio, chooseTargetBitrateKbps } from '../js/utils/media-
 import { Mp3Encoder } from '../js/libs/lamejs.esm.js';
 import { parseRoute, buildPath, getRouteTitle } from '../js/router.js';
 import {
+  THEMES,
+  ThemeManager,
+  STAGE_BACKDROP_PRESETS,
+  LYRICS_FONT_STYLES,
+  STAGE_SCRIM_LEVELS,
+  normalizeStageThemeId
+} from '../js/theme-manager.js';
+import {
   onRequestPost as uploadPostHandler,
   onRequestGet as uploadGetHandler,
   onRequestDelete as uploadDeleteHandler,
@@ -1080,6 +1088,63 @@ async function run() {
   assert.ok(html.includes('id="videoStudioOnlyClipLyrics" type="checkbox" checked'), 'Clip lyrics checkbox must be checked by default');
   assert.ok(html.includes('id="videoStudioHistoryDetails"') && !html.includes('id="videoStudioHistoryDetails" open'), 'Workflow history details must be collapsed by default');
   assert.ok(html.includes('id="videoStudioPreviewCanvas"'), 'Video Studio must include live preview canvas');
+  console.log('   OK');
+
+  console.log('19. Testing Unified Lyrics Stage Themes & Configurable Settings...');
+  assert.equal(THEMES.length, 6, 'Lyrics stage must expose 6 distinct themes');
+  assert.ok(!THEMES.some((t) => t.id === 'theme-artwork-ambient' || t.id === 'theme-karaoke-neon'), 'Removed duplicate/neon themes must not remain in THEMES');
+  assert.equal(normalizeStageThemeId('theme-artwork-ambient'), 'theme-apple-kinetic', 'Legacy theme-artwork-ambient must migrate to Kinetic Canvas');
+  assert.equal(normalizeStageThemeId('theme-karaoke-neon'), 'theme-apple-kinetic', 'Legacy theme-karaoke-neon must migrate to Kinetic Canvas');
+  assert.equal(normalizeStageThemeId('theme-sacred-player'), 'theme-sacred-player');
+  assert.equal(normalizeStageThemeId('theme-minimal-devotion'), 'theme-minimal-devotion');
+  assert.equal(normalizeStageThemeId('theme-live-stage'), 'theme-live-stage');
+  assert.equal(STAGE_BACKDROP_PRESETS.length, 4);
+  assert.equal(LYRICS_FONT_STYLES.length, 4);
+  assert.equal(STAGE_SCRIM_LEVELS.length, 3);
+
+  const mockClassSet = new Set();
+  const mockAppEl = {
+    classList: {
+      add: (...cls) => cls.forEach((c) => mockClassSet.add(c)),
+      remove: (...cls) => cls.forEach((c) => mockClassSet.delete(c)),
+      contains: (c) => mockClassSet.has(c)
+    }
+  };
+  const tm = new ThemeManager(mockAppEl);
+  assert.equal(tm.currentTheme, 'theme-apple-kinetic');
+  tm.applyTheme('theme-sacred-player');
+  assert.ok(mockClassSet.has('theme-sacred-player') && mockClassSet.has('theme-layout-spotlight') && mockClassSet.has('theme-layout-fullbleed'));
+  assert.ok(!mockClassSet.has('theme-apple-kinetic') && !mockClassSet.has('theme-layout-split'));
+  tm.applyTheme('theme-cinema-horizon');
+  assert.ok(mockClassSet.has('theme-cinema-horizon') && mockClassSet.has('theme-layout-cinema') && mockClassSet.has('theme-layout-fullbleed'));
+
+  const themesCss = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+  assert.ok(!themesCss.includes('theme-artwork-ambient') && !themesCss.includes('theme-karaoke-neon'), 'themes.css must completely remove legacy themes');
+  assert.ok(
+    themesCss.includes('.theme-layout-spotlight') &&
+    themesCss.includes('#app.theme-sacred-player') &&
+    themesCss.includes('#app.theme-minimal-devotion') &&
+    themesCss.includes('#app.theme-live-stage'),
+    'themes.css must define spotlight layout and all 3 new template themes'
+  );
+  assert.ok(
+    htmlIds.has('stageBackdropImage') &&
+    htmlIds.has('stageThemeConfigPanel') &&
+    htmlIds.has('stageBackdropChips') &&
+    htmlIds.has('selectLyricsFontStyle') &&
+    htmlIds.has('selectStageScrim') &&
+    htmlIds.has('toggleLyricsTwoTone') &&
+    htmlIds.has('toggleStageMotion'),
+    'index.html must include backdrop image layer and configurable Settings theme controls'
+  );
+  assert.ok(
+    appJs.includes('applyStageBackdropSetting(') &&
+    appJs.includes('applyLyricsFontStyleSetting(') &&
+    appJs.includes('applyStageScrimSetting(') &&
+    appJs.includes('applyLyricsTwoToneSetting(') &&
+    appJs.includes('applyStageMotionSetting('),
+    'app.js must implement all configurable theme setting methods'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

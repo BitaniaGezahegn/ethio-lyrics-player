@@ -65,7 +65,7 @@
 
 <body>
 
-  <div id="app" class="theme-artwork-ambient" data-active-tab="home">
+  <div id="app" class="theme-apple-kinetic theme-layout-split" data-active-tab="home" data-stage-backdrop="auto" data-font-style="poster-black" data-stage-scrim="balanced">
 
     <!-- Splash / Initial Loading Screen -->
     <div id="appSplashScreen" class="app-splash-screen" aria-hidden="true">
@@ -207,6 +207,7 @@
       <!-- Ambient Visual Backdrop -->
       <div class="stage-backdrop">
         <div class="backdrop-gradient"></div>
+        <div id="stageBackdropImage" class="stage-backdrop-image" aria-hidden="true"></div>
         <div class="backdrop-vignette"></div>
         <div class="backdrop-particles">
           <canvas id="ambientParticlesCanvas" class="ambient-particles-canvas"></canvas>
@@ -1166,6 +1167,7 @@
           <div class="lyrics-stage-col">
             <div id="lyricsInstrumentalCue" class="lyrics-instrumental-cue" style="display:none;"
               title="Skip to next verse">
+              <span class="cue-star-icon" aria-hidden="true">✦</span>
               <div class="cue-dots"><span></span><span></span><span></span></div>
               <span id="lyricsCueLabel" class="cue-label">Instrumental</span>
             </div>
@@ -1354,8 +1356,69 @@
               <div class="theme-compact-strip" id="themeOptionsList"></div>
               <div class="theme-compact-info" id="themeActiveDesc">
                 <span class="theme-info-dot">✦</span>
-                <span id="themeDescText">Living fluid ambient mesh dynamically extracted from song artwork with floating
-                  particles.</span>
+                <span id="themeDescText">3D tilted album sleeve, peeking vinyl disc, and dynamic artwork mesh.</span>
+              </div>
+
+              <div id="stageThemeConfigPanel" class="stage-theme-config-panel">
+                <div class="stage-config-block">
+                  <div class="stage-config-head">
+                    <span class="stage-config-label">Stage Backdrop Atmosphere</span>
+                    <span id="stageBackdropContextNote" class="stage-config-note">Best on Sacred, Minimal, Stage &amp; Cinema</span>
+                  </div>
+                  <div id="stageBackdropChips" class="stage-backdrop-chips">
+                    <button type="button" class="btn-pill stage-config-chip active" data-stage-backdrop="auto">Song Cover</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="candlelight">Warm Candle</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="midnight-cross">Midnight Cross</button>
+                    <button type="button" class="btn-pill stage-config-chip" data-stage-backdrop="warm-gold">Golden Glow</button>
+                  </div>
+                </div>
+
+                <div class="settings-pref-row">
+                  <div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Ethiopic Typeface</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Choose the Amharic lettering style across stage themes</div>
+                  </div>
+                  <select id="selectLyricsFontStyle" class="form-input form-select settings-compact-select">
+                    <option value="poster-black">Poster Black</option>
+                    <option value="sacred-serif">Sacred Serif</option>
+                    <option value="manuscript">Manuscript</option>
+                    <option value="modern">Modern Sans</option>
+                  </select>
+                </div>
+
+                <div class="settings-pref-row">
+                  <div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Backdrop Contrast Scrim</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Control how dark or bright the stage backdrop appears</div>
+                  </div>
+                  <select id="selectStageScrim" class="form-input form-select settings-compact-select">
+                    <option value="light">Light</option>
+                    <option value="balanced" selected>Balanced</option>
+                    <option value="moody">Moody</option>
+                  </select>
+                </div>
+
+                <div class="settings-pref-row">
+                  <div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Two-Tone Gold Spotlight Lyrics</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Accent the opening phrase of active lyrics in warm gold</div>
+                  </div>
+                  <label class="elm-switch" title="Toggle two-tone gold active lyrics">
+                    <input type="checkbox" id="toggleLyricsTwoTone" checked>
+                    <span class="elm-switch-slider"></span>
+                  </label>
+                </div>
+
+                <div class="settings-pref-row">
+                  <div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Slow Backdrop Motion</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Gentle Ken Burns drift on full-bleed artwork themes</div>
+                  </div>
+                  <label class="elm-switch" title="Toggle slow backdrop motion">
+                    <input type="checkbox" id="toggleStageMotion" checked>
+                    <span class="elm-switch-slider"></span>
+                  </label>
+                </div>
               </div>
             </div>
             <div class="settings-card-body" id="settingsPerformanceCard"
