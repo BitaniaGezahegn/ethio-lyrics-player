@@ -366,13 +366,13 @@
 
 #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet) .stage-backdrop::before {
   top: 0;
-  height: clamp(58px, 8.5vh, 80px);
+  height: 72px;
   border-bottom: 1px solid rgba(250, 204, 21, 0.20);
 }
 
 #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet) .stage-backdrop::after {
   bottom: 0;
-  height: clamp(84px, 14vh, 136px);
+  height: clamp(96px, 12vh, 118px);
   border-top: 1px solid rgba(250, 204, 21, 0.20);
 }
 
@@ -396,8 +396,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: clamp(72px, 10.5vh, 96px);
-  padding-bottom: 0.75rem;
+  padding-top: calc(72px + 1.15rem);
+  padding-bottom: 0.85rem;
   border-bottom: 1px solid rgba(255, 215, 0, 0.16);
 }
 
@@ -492,13 +492,19 @@
   }
 
   #app.theme-ethio-classic .song-header-section {
-    padding-top: 3.8rem;
-    border-bottom: none;
+    border-bottom: 1px solid rgba(229, 185, 90, 0.22);
   }
 
   #app.theme-cinema-horizon .song-header-section {
-    padding-top: 4.1rem;
-    border-bottom: none;
+    border-bottom: 1px solid rgba(255, 215, 0, 0.16);
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet) .stage-backdrop::before {
+    height: 72px;
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet) .stage-backdrop::after {
+    height: clamp(96px, 12vh, 120px);
   }
 
   #app.theme-ethio-classic .lyric-line.active {
@@ -522,6 +528,28 @@
   #app .lyric-line.next,
   #app .lyric-line.near {
     font-size: 1.15rem !important;
+  }
+}
+
+@media (max-width: 680px) {
+  #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet) .stage-backdrop::before {
+    height: 56px;
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active.is-fullscreen:not(.lyrics-mode-sheet) .stage-backdrop::before {
+    height: calc(56px + max(env(safe-area-inset-top, 0px), 10px));
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet).dock-is-mini .stage-backdrop::after {
+    height: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active:not(.lyrics-mode-sheet):not(.dock-is-mini) .stage-backdrop::after {
+    height: calc(244px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #app.theme-cinema-horizon.tab-lyrics-active.is-fullscreen:not(.lyrics-mode-sheet) .stage-backdrop::after {
+    height: clamp(52px, 8vh, 76px);
   }
 }
 

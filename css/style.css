@@ -9737,7 +9737,7 @@ elm-logo {
     align-items: center;
     text-align: left !important;
     gap: 0.12rem 0.75rem !important;
-    padding: 4.1rem 1rem 0.45rem 1rem !important;
+    padding: calc(70px + 0.7rem) 1.25rem 0.65rem 1.25rem !important;
   }
 
   .stage-mobile-art-box {
@@ -9790,6 +9790,12 @@ elm-logo {
     transform-origin: center center !important;
     text-align: center;
     justify-content: center;
+  }
+}
+
+@media (max-width: 680px) {
+  .song-header-section {
+    padding: calc(56px + 0.65rem) 1rem 0.6rem 1rem !important;
   }
 }
 
