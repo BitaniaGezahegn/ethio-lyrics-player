@@ -19,8 +19,9 @@ const ALLOWED_CORS_ORIGINS = new Set([
 ]);
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB (after client-side MP3 compression)
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;  // 2 MB (after client-side WebP/JPEG compression)
-const MAX_RENDER_BG_IMAGE_BYTES = 8 * 1024 * 1024;  // 8 MB custom backdrop photo for Video Studio
-const MAX_RENDER_BG_VIDEO_BYTES = 35 * 1024 * 1024; // 35 MB custom backdrop video for Video Studio
+const MAX_RENDER_BG_IMAGE_BYTES = 20 * 1024 * 1024;  // 20 MB custom backdrop photo for Video Studio
+const MAX_RENDER_BG_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB custom backdrop video (direct stream <= 40 MB, R2 multipart > 40 MB)
+const MULTIPART_CHUNK_BYTES = 16 * 1024 * 1024;      // 16 MB per part (under Cloudflare 100 MB request cap)
 
 const DEFAULT_BURST_LIMIT = 4;
 const DEFAULT_BURST_WINDOW_SEC = 60;
@@ -41,7 +42,7 @@ function getCorsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Kind, X-File-Name, X-Upload-Scope, X-Content-Hash, X-File-Size',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Kind, X-File-Name, X-Upload-Scope, X-Content-Hash, X-File-Size, X-Upload-Id, X-Part-Number, X-R2-Key',
     'Vary': 'Origin'
   };
 }
@@ -522,18 +523,30 @@ async function _handlePost(context) {
 
   const contentType = request.headers.get('Content-Type') || '';
 
-  // Optional POST action routing (delete / promote)
+  // Optional POST action routing (delete / promote / multipart backdrop upload)
   if (contentType.includes('application/json')) {
+    let body = null;
     try {
       const cloned = request.clone();
-      const body = await cloned.json();
-      if (body && body.action === 'delete') {
-        return _handleDelete(context);
-      }
-      if (body && body.action === 'promote') {
-        return handlePromotePending(body, decodedUser, env);
-      }
-    } catch (e) {}
+      body = await cloned.json();
+    } catch (e) { }
+    if (body && body.action === 'delete') {
+      return await _handleDelete(context);
+    }
+    if (body && body.action === 'promote') {
+      return await handlePromotePending(body, decodedUser, env);
+    }
+    if (body && (body.action === 'multipart-init' || body.action === 'multipart-complete' || body.action === 'multipart-abort')) {
+      return await _handleRenderBgMultipartAction(body, decodedUser, request, env);
+    }
+  }
+
+  let kind = (request.headers.get('X-Upload-Kind') || 'audio').toLowerCase();
+  const admin = isAdminUser(decodedUser);
+
+  // Raw binary part upload for Admin chunked R2 multipart video backdrops (exempt from per-part rate quota)
+  if (kind === 'render-bg-part') {
+    return _handleRenderBgMultipartPart(request, decodedUser, env);
   }
 
   // Enforce per-user & per-IP upload rate limits
@@ -559,8 +572,6 @@ async function _handlePost(context) {
     'X-RateLimit-Reset': String(Math.ceil(rateCheck.result.resetAt / 1000))
   } : {};
 
-  let kind = (request.headers.get('X-Upload-Kind') || 'audio').toLowerCase();
-  const admin = isAdminUser(decodedUser);
   const isRenderBg = kind === 'render-bg';
   if (isRenderBg && !admin) {
     return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
@@ -750,6 +761,183 @@ async function _handlePost(context) {
     size: fileBuffer.byteLength,
     contentType: fileMime
   }, 200, rateHeaders);
+}
+
+async function _handleRenderBgMultipartAction(body, decodedUser, request, env) {
+  if (!isAdminUser(decodedUser)) {
+    return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
+  }
+  if (typeof env.MEDIA_BUCKET.createMultipartUpload !== 'function' || typeof env.MEDIA_BUCKET.resumeMultipartUpload !== 'function') {
+    return jsonResponse({ error: 'R2 multipart uploads are not supported in this bucket runtime.' }, 501);
+  }
+
+  if (body.action === 'multipart-init') {
+    const rateCheck = await enforceUploadRateLimits(decodedUser, request, env);
+    if (rateCheck.blocked) {
+      const r = rateCheck.result;
+      return jsonResponse({
+        error: `Upload rate limit exceeded. Please wait ${r.retryAfterSec}s before uploading again.`,
+        retryAfterSec: r.retryAfterSec
+      }, 429);
+    }
+    const rateHeaders = rateCheck.result ? {
+      'X-RateLimit-Limit': String(rateCheck.result.limit),
+      'X-RateLimit-Remaining': String(rateCheck.result.remaining),
+      'X-RateLimit-Reset': String(Math.ceil(rateCheck.result.resetAt / 1000))
+    } : {};
+
+    const fileName = String(body.fileName || 'backdrop.mp4');
+    const mime = String(body.contentType || 'video/mp4').split(';')[0].trim() || 'video/mp4';
+    const fileSize = Number(body.fileSize || 0);
+    const contentHashRaw = String(body.contentHash || '').trim().toLowerCase();
+    if (!Number.isFinite(fileSize) || fileSize <= 0) {
+      return jsonResponse({ error: 'Invalid fileSize for multipart upload.' }, 400);
+    }
+
+    const isVideo = mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(fileName);
+    const isImage = mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(fileName);
+    if (!isVideo && !isImage) {
+      return jsonResponse({ error: 'Video Studio backdrop must be an image or video (.mp4, .webm, .mov).' }, 400);
+    }
+
+    const maxBytes = isVideo ? MAX_RENDER_BG_VIDEO_BYTES : MAX_RENDER_BG_IMAGE_BYTES;
+    if (fileSize > maxBytes) {
+      return jsonResponse({
+        error: `File too large (${(fileSize / (1024 * 1024)).toFixed(1)}MB). Max allowed is ${Math.round(maxBytes / (1024 * 1024))}MB.`
+      }, 413, rateHeaders);
+    }
+
+    const hashHex = /^[0-9a-f]{16,64}$/.test(contentHashRaw)
+      ? contentHashRaw.slice(0, 16)
+      : await sha256Hex(new TextEncoder().encode(`${fileName}:${fileSize}:${Date.now()}`), 16);
+    const safeName = sanitizeFileName(fileName, isVideo ? 'mp4' : 'jpg');
+    const requestedScope = String(body.scope || 'live').toLowerCase();
+    const scope = requestedScope !== 'pending' ? 'live' : 'pending';
+    const key = buildR2ObjectKey({ folder: 'render-bg', hashHex, safeName, scope });
+
+    if (typeof env.MEDIA_BUCKET.head === 'function') {
+      try {
+        const existing = await env.MEDIA_BUCKET.head(key);
+        if (existing) {
+          return jsonResponse({
+            ok: true,
+            deduplicated: true,
+            key,
+            url: buildPublicUrl(key),
+            scope,
+            size: fileSize,
+            contentType: mime
+          }, 200, rateHeaders);
+        }
+      } catch { }
+    }
+
+    const multipart = await env.MEDIA_BUCKET.createMultipartUpload(key, {
+      httpMetadata: {
+        contentType: mime,
+        cacheControl: scope === 'live' ? 'public, max-age=31536000' : 'public, max-age=86400'
+      },
+      customMetadata: {
+        uploadedBy: decodedUser.email || decodedUser.sub || 'user',
+        uploadedBySub: String(decodedUser.sub || ''),
+        scope,
+        sha256: hashHex
+      }
+    });
+
+    return jsonResponse({
+      ok: true,
+      deduplicated: false,
+      key,
+      uploadId: multipart.uploadId,
+      chunkSize: MULTIPART_CHUNK_BYTES,
+      scope
+    }, 200, rateHeaders);
+  }
+
+  const key = String(body.key || '');
+  const uploadId = String(body.uploadId || '');
+  if (!key.startsWith('render-bg/') || !uploadId) {
+    return jsonResponse({ error: 'Valid render-bg/ key and uploadId are required.' }, 400);
+  }
+
+  const multipart = env.MEDIA_BUCKET.resumeMultipartUpload(key, uploadId);
+
+  if (body.action === 'multipart-abort') {
+    try { await multipart.abort(); } catch { }
+    return jsonResponse({ ok: true, aborted: true }, 200);
+  }
+
+  const rawParts = Array.isArray(body.parts) ? body.parts : [];
+  if (rawParts.length === 0) {
+    return jsonResponse({ error: 'At least one uploaded part is required to complete upload.' }, 400);
+  }
+  const sortedParts = rawParts
+    .map((p) => ({
+      partNumber: Number(p && p.partNumber),
+      etag: String((p && p.etag) || '')
+    }))
+    .filter((p) => Number.isInteger(p.partNumber) && p.partNumber >= 1 && p.etag)
+    .sort((a, b) => a.partNumber - b.partNumber);
+
+  if (sortedParts.length !== rawParts.length) {
+    return jsonResponse({ error: 'Invalid uploaded part metadata.' }, 400);
+  }
+
+  await multipart.complete(sortedParts);
+  return jsonResponse({
+    ok: true,
+    key,
+    url: buildPublicUrl(key),
+    scope: 'live',
+    size: Number(body.fileSize || 0),
+    contentType: String(body.contentType || 'video/mp4')
+  }, 200);
+}
+
+async function _handleRenderBgMultipartPart(request, decodedUser, env) {
+  if (!isAdminUser(decodedUser)) {
+    return jsonResponse({ error: 'Forbidden: Only Admin can upload Video Studio backdrops.' }, 403);
+  }
+  if (typeof env.MEDIA_BUCKET.resumeMultipartUpload !== 'function') {
+    return jsonResponse({ error: 'R2 multipart uploads are not supported in this bucket runtime.' }, 501);
+  }
+
+  let key = String(request.headers.get('X-R2-Key') || '');
+  try { key = decodeURIComponent(key); } catch { }
+  const uploadId = String(request.headers.get('X-Upload-Id') || '');
+  const partNumber = Number(request.headers.get('X-Part-Number') || 0);
+  const partSize = Number(request.headers.get('X-File-Size') || request.headers.get('Content-Length') || 0);
+
+  if (!key.startsWith('render-bg/') || !uploadId || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
+    try { if (request.body) await request.body.cancel(); } catch { }
+    return jsonResponse({ error: 'Valid X-R2-Key, X-Upload-Id, and X-Part-Number headers are required.' }, 400);
+  }
+  if (!Number.isFinite(partSize) || partSize <= 0 || partSize > 64 * 1024 * 1024) {
+    try { if (request.body) await request.body.cancel(); } catch { }
+    return jsonResponse({ error: 'Invalid part size (must be > 0 and <= 64MB).' }, 413);
+  }
+
+  const multipart = env.MEDIA_BUCKET.resumeMultipartUpload(key, uploadId);
+  let uploadedPart = null;
+
+  if (typeof FixedLengthStream === 'function' && request.body) {
+    const { readable, writable } = new FixedLengthStream(partSize);
+    const [, partRes] = await Promise.all([
+      request.body.pipeTo(writable),
+      multipart.uploadPart(partNumber, readable)
+    ]);
+    uploadedPart = partRes;
+  } else {
+    const buf = await request.arrayBuffer();
+    uploadedPart = await multipart.uploadPart(partNumber, buf);
+  }
+
+  return jsonResponse({
+    ok: true,
+    partNumber,
+    etag: uploadedPart?.etag || ''
+  }, 200);
 }
 
 export async function onRequestDelete(context) {

@@ -212,7 +212,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v92';
+    this.cacheVersion = 'v93';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -12539,10 +12539,19 @@ class LyricsApp {
       this.showToast('Please choose an image (.jpg, .png, .webp) or video (.mp4, .webm, .mov).');
       return;
     }
-    if (isVideo && file.size > 35 * 1024 * 1024) {
+    const MAX_BG_VIDEO_BYTES = 500 * 1024 * 1024;
+    const MAX_BG_IMAGE_BYTES = 20 * 1024 * 1024;
+    if (isVideo && file.size > MAX_BG_VIDEO_BYTES) {
       AppDialog.alert({
         title: 'Backdrop Video Too Large',
-        message: `Selected video is ${formatBytesCompact(file.size)}. Please choose a clip under 35 MB for smooth cloud rendering.`
+        message: `Selected video is ${formatBytesCompact(file.size)}. Maximum supported backdrop video size is 500 MB.`
+      });
+      return;
+    }
+    if (!isVideo && file.size > MAX_BG_IMAGE_BYTES) {
+      AppDialog.alert({
+        title: 'Backdrop Photo Too Large',
+        message: `Selected image is ${formatBytesCompact(file.size)}. Maximum supported backdrop photo size is 20 MB.`
       });
       return;
     }
@@ -12556,18 +12565,20 @@ class LyricsApp {
       v.muted = true;
       v.loop = true;
       v.playsInline = true;
-      v.preload = 'auto';
+      v.preload = 'metadata';
       v.src = objectUrl;
       await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 4000);
-        v.onloadeddata = () => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           resolve();
         };
-        v.onerror = () => {
-          clearTimeout(timer);
-          resolve();
-        };
+        const timer = setTimeout(done, 6000);
+        v.onloadeddata = done;
+        v.onloadedmetadata = done;
+        v.onerror = done;
       });
       mediaEl = v;
     } else {
@@ -13646,7 +13657,7 @@ class LyricsApp {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url, true);
-      xhr.timeout = 150000;
+      xhr.timeout = 300000;
       for (const [k, v] of Object.entries(headers || {})) {
         xhr.setRequestHeader(k, String(v));
       }
@@ -13663,10 +13674,46 @@ class LyricsApp {
         resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
       };
       xhr.onerror = () => reject(new Error('Network connection dropped during upload.'));
-      xhr.ontimeout = () => reject(new Error('Upload timed out — try a shorter/smaller clip or stronger connection.'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out — try a stronger connection.'));
       xhr.onabort = () => reject(new Error('Upload was cancelled.'));
       xhr.send(blob);
     });
+  }
+
+  async _hashBackdropBlobFingerprint(blob, name = '') {
+    try {
+      if (typeof crypto === 'undefined' || !crypto.subtle) return '';
+      const total = Number(blob.size || 0);
+      let bytes;
+      if (total <= 4 * 1024 * 1024) {
+        bytes = await blob.arrayBuffer();
+      } else {
+        // Sample head + mid + tail slices + file metadata so 500 MB videos hash without RAM spikes
+        const sampleBytes = 256 * 1024;
+        const midStart = Math.max(0, Math.floor((total - sampleBytes) / 2));
+        const tailStart = Math.max(0, total - sampleBytes);
+        const meta = new TextEncoder().encode(`${name}|${total}|${blob.type || ''}`);
+        const [headBuf, midBuf, tailBuf] = await Promise.all([
+          blob.slice(0, sampleBytes).arrayBuffer(),
+          blob.slice(midStart, midStart + sampleBytes).arrayBuffer(),
+          blob.slice(tailStart, total).arrayBuffer()
+        ]);
+        const combined = new Uint8Array(meta.byteLength + headBuf.byteLength + midBuf.byteLength + tailBuf.byteLength);
+        let off = 0;
+        combined.set(meta, off); off += meta.byteLength;
+        combined.set(new Uint8Array(headBuf), off); off += headBuf.byteLength;
+        combined.set(new Uint8Array(midBuf), off); off += midBuf.byteLength;
+        combined.set(new Uint8Array(tailBuf), off);
+        bytes = combined.buffer;
+      }
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest))
+        .slice(0, 8)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      return '';
+    }
   }
 
   async _uploadVideoStudioCustomBg(token) {
@@ -13687,68 +13734,179 @@ class LyricsApp {
       uploadType = compressed.contentType || uploadType;
     }
 
-    // Materialize into memory & hash upfront so mobile file URIs don't expire mid-upload
-    // and Cloudflare Workers can stream directly to R2 via FixedLengthStream.
-    let rawBuf;
-    try {
-      rawBuf = await uploadBlob.arrayBuffer();
-    } catch {
+    const totalSize = Number(uploadBlob.size || 0);
+    if (!totalSize) {
       throw new Error('Could not read the selected backdrop file — please re-pick it.');
     }
-    const safeBlob = new Blob([rawBuf], { type: uploadType });
-    let contentHash = '';
-    try {
-      if (typeof crypto !== 'undefined' && crypto.subtle) {
-        const digest = await crypto.subtle.digest('SHA-256', rawBuf);
-        contentHash = Array.from(new Uint8Array(digest))
-          .slice(0, 8)
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-      }
-    } catch { }
 
-    const headers = {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': uploadType,
-      'X-Upload-Kind': 'render-bg',
-      'X-File-Name': encodeURIComponent(uploadName),
-      'X-Upload-Scope': 'live',
-      'X-File-Size': String(safeBlob.size)
-    };
-    if (contentHash) headers['X-Content-Hash'] = contentHash;
-
+    const contentHash = await this._hashBackdropBlobFingerprint(uploadBlob, uploadName);
     const kindLabel = custom.kind === 'video' ? 'video' : 'photo';
-    const sizeLabel = formatBytesCompact(safeBlob.size);
-    const onProgress = (pct) => {
-      if (this.videoStudioStatusMsg) {
-        this.videoStudioStatusMsg.textContent = `Uploading custom ${kindLabel} backdrop (${sizeLabel}): ${pct}%...`;
-      }
-    };
+    const sizeLabel = formatBytesCompact(totalSize);
+    const MULTIPART_THRESHOLD_BYTES = 40 * 1024 * 1024;
 
-    let result = null;
-    let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        if (attempt > 0 && this.videoStudioStatusMsg) {
-          this.videoStudioStatusMsg.textContent = `Retrying ${kindLabel} backdrop upload (${sizeLabel})...`;
+    if (totalSize <= MULTIPART_THRESHOLD_BYTES) {
+      const headers = {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': uploadType,
+        'X-Upload-Kind': 'render-bg',
+        'X-File-Name': encodeURIComponent(uploadName),
+        'X-Upload-Scope': 'live',
+        'X-File-Size': String(totalSize)
+      };
+      if (contentHash) headers['X-Content-Hash'] = contentHash;
+
+      const onProgress = (pct) => {
+        if (this.videoStudioStatusMsg) {
+          this.videoStudioStatusMsg.textContent = `Uploading custom ${kindLabel} backdrop (${sizeLabel}): ${pct}%...`;
         }
-        result = await this._xhrUploadBlob('/api/upload', headers, safeBlob, onProgress);
-        break;
-      } catch (err) {
-        lastErr = err;
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 900));
+      };
+
+      let result = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (attempt > 0 && this.videoStudioStatusMsg) {
+            this.videoStudioStatusMsg.textContent = `Retrying ${kindLabel} backdrop upload (${sizeLabel})...`;
+          }
+          result = await this._xhrUploadBlob('/api/upload', headers, uploadBlob, onProgress);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 900));
+          }
         }
       }
+      if (!result) {
+        throw new Error(`Backdrop upload failed: ${lastErr ? lastErr.message : 'Network error'}`);
+      }
+      if (!result.ok || !result.data?.url) {
+        throw new Error(result.data?.error || `Backdrop upload failed (${result.status})`);
+      }
+      custom.uploadedUrl = result.data.url;
+      return { bgMediaUrl: result.data.url, bgMediaType: custom.kind };
     }
-    if (!result) {
-      throw new Error(`Backdrop upload failed: ${lastErr ? lastErr.message : 'Network error'}`);
+
+    // Large high-quality video backdrop (> 40 MB): upload in streamed 16 MB R2 multipart chunks
+    const initRes = await fetch('/api/upload', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        action: 'multipart-init',
+        kind: 'render-bg',
+        fileName: uploadName,
+        contentType: uploadType,
+        fileSize: totalSize,
+        contentHash,
+        scope: 'live'
+      })
+    });
+    const initData = await initRes.json().catch(() => ({}));
+    if (!initRes.ok || !initData?.ok) {
+      throw new Error(initData?.error || `Failed to start large backdrop upload (${initRes.status})`);
     }
-    if (!result.ok || !result.data?.url) {
-      throw new Error(result.data?.error || `Backdrop upload failed (${result.status})`);
+    if (initData.deduplicated && initData.url) {
+      custom.uploadedUrl = initData.url;
+      return { bgMediaUrl: initData.url, bgMediaType: custom.kind };
     }
-    custom.uploadedUrl = result.data.url;
-    return { bgMediaUrl: result.data.url, bgMediaType: custom.kind };
+
+    const chunkSize = Math.max(5 * 1024 * 1024, Number(initData.chunkSize) || (16 * 1024 * 1024));
+    const totalParts = Math.ceil(totalSize / chunkSize);
+    const uploadedParts = [];
+    let completedBytes = 0;
+
+    try {
+      for (let partIndex = 0; partIndex < totalParts; partIndex++) {
+        const partNumber = partIndex + 1;
+        const start = partIndex * chunkSize;
+        const end = Math.min(totalSize, start + chunkSize);
+        const chunkBlob = uploadBlob.slice(start, end, 'application/octet-stream');
+        const chunkLen = chunkBlob.size;
+
+        const partHeaders = {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/octet-stream',
+          'X-Upload-Kind': 'render-bg-part',
+          'X-R2-Key': encodeURIComponent(initData.key),
+          'X-Upload-Id': initData.uploadId,
+          'X-Part-Number': String(partNumber),
+          'X-File-Size': String(chunkLen)
+        };
+
+        let partRes = null;
+        let lastPartErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            if (attempt > 0 && this.videoStudioStatusMsg) {
+              this.videoStudioStatusMsg.textContent = `Retrying part ${partNumber}/${totalParts} of ${sizeLabel} ${kindLabel}...`;
+            }
+            partRes = await this._xhrUploadBlob('/api/upload', partHeaders, chunkBlob, (partPct) => {
+              if (this.videoStudioStatusMsg) {
+                const overallBytes = completedBytes + Math.round((partPct / 100) * chunkLen);
+                const overallPct = Math.min(99, Math.round((overallBytes / totalSize) * 100));
+                this.videoStudioStatusMsg.textContent = `Uploading custom ${kindLabel} backdrop (${sizeLabel}): ${overallPct}% (part ${partNumber}/${totalParts})...`;
+              }
+            });
+            if (partRes.ok && partRes.data?.etag) break;
+            lastPartErr = new Error(partRes.data?.error || `Part ${partNumber} failed (${partRes.status})`);
+          } catch (err) {
+            lastPartErr = err;
+          }
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+          }
+        }
+
+        if (!partRes || !partRes.ok || !partRes.data?.etag) {
+          throw lastPartErr || new Error(`Failed uploading part ${partNumber}/${totalParts}`);
+        }
+        uploadedParts.push({ partNumber, etag: partRes.data.etag });
+        completedBytes += chunkLen;
+      }
+
+      if (this.videoStudioStatusMsg) {
+        this.videoStudioStatusMsg.textContent = `Finalizing ${sizeLabel} ${kindLabel} backdrop...`;
+      }
+      const completeRes = await fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          action: 'multipart-complete',
+          key: initData.key,
+          uploadId: initData.uploadId,
+          parts: uploadedParts,
+          fileSize: totalSize,
+          contentType: uploadType
+        })
+      });
+      const completeData = await completeRes.json().catch(() => ({}));
+      if (!completeRes.ok || !completeData?.url) {
+        throw new Error(completeData?.error || `Failed to finalize backdrop upload (${completeRes.status})`);
+      }
+
+      custom.uploadedUrl = completeData.url;
+      return { bgMediaUrl: completeData.url, bgMediaType: custom.kind };
+    } catch (err) {
+      fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          action: 'multipart-abort',
+          key: initData.key,
+          uploadId: initData.uploadId
+        })
+      }).catch(() => { });
+      throw err;
+    }
   }
 
   switchAdminTab(tab) {

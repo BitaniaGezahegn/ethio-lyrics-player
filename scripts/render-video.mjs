@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
@@ -178,6 +180,10 @@ async function downloadFile(url, destPath) {
   const res = await fetch(url);
   if (!res.ok) {
     throw new Error(`Failed to download ${url}: ${res.status} ${res.statusText}`);
+  }
+  if (res.body && typeof res.body.getReader === 'function') {
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(destPath));
+    return destPath;
   }
   const buf = Buffer.from(await res.arrayBuffer());
   fs.writeFileSync(destPath, buf);

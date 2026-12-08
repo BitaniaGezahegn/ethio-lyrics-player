@@ -1185,6 +1185,25 @@ async function run() {
     appJs.includes('_serializeDisplayPrefs'),
     'app.js Cloud Sync must only apply theme/display prefs when remote state actually changed'
   );
+  const uploadFnText = fs.readFileSync(path.join(ROOT, 'functions/api/upload.js'), 'utf8');
+  const renderScriptText = fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8');
+  assert.ok(
+    uploadFnText.includes('500 * 1024 * 1024') &&
+    uploadFnText.includes('multipart-init') &&
+    uploadFnText.includes('multipart-complete') &&
+    uploadFnText.includes('render-bg-part'),
+    'functions/api/upload.js must support up to 500 MB R2 multipart video backdrop uploads'
+  );
+  assert.ok(
+    appJs.includes('500 * 1024 * 1024') &&
+    appJs.includes('_hashBackdropBlobFingerprint(') &&
+    appJs.includes('multipart-complete'),
+    'js/app.js must support up to 500 MB video backdrops with sampled hashing and R2 multipart upload'
+  );
+  assert.ok(
+    renderScriptText.includes('Readable.fromWeb'),
+    'scripts/render-video.mjs must stream downloaded backdrop videos to disk'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');
