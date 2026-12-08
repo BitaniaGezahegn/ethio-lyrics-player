@@ -334,12 +334,28 @@ service cloud.firestore {
              isValidSubmissionBase(data);
     }
 
+    function isValidLiveAudioFx(fx) {
+      return fx is map &&
+             hasOnlyAllowedFields(fx, [
+               'preset', 'speedRate', 'shiftPitch', 'reverbLevel', 'warmthPreset', 'spatial8d'
+             ]) &&
+             (!('preset' in fx) || fx.preset in [
+               'original', 'slowed-reverb', 'sacred-reverb', 'choir-clarity', '8d-ethereal', 'sped-up'
+             ]) &&
+             (!('speedRate' in fx) || (fx.speedRate is number && fx.speedRate >= 0.5 && fx.speedRate <= 2.0)) &&
+             isOptionalBool(fx, 'shiftPitch') &&
+             (!('reverbLevel' in fx) || fx.reverbLevel in ['none', 'room', 'cathedral', 'deep']) &&
+             (!('warmthPreset' in fx) || fx.warmthPreset in ['flat', 'analog', 'choir', 'bass', 'bright']) &&
+             isOptionalBool(fx, 'spatial8d');
+    }
+
     function isValidUserSync(data) {
       return hasOnlyAllowedFields(data, [
                'favorites', 'recentlyPlayed', 'playlists', 'preferredTheme',
                'lastActiveTrackId', 'lyricsBullet', 'lyricsViewMode',
                'lyricsFontSize', 'lyricsShowTs', 'lyricsPlayOnClick',
-               'playerAutoCollapse', 'updatedAt'
+               'playerAutoCollapse', 'lyricsFontStyle', 'lyricsUnderline',
+               'eqPreset', 'liveAudioFx', 'updatedAt'
              ]) &&
              isOptionalList(data, 'favorites', 5000) &&
              isOptionalList(data, 'recentlyPlayed', 200) &&
@@ -352,6 +368,10 @@ service cloud.firestore {
              isOptionalBool(data, 'lyricsShowTs') &&
              isOptionalBool(data, 'lyricsPlayOnClick') &&
              isOptionalBool(data, 'playerAutoCollapse') &&
+             (!('lyricsFontStyle' in data) || data.lyricsFontStyle in ['poster-black', 'sacred-serif', 'manuscript', 'modern']) &&
+             isOptionalBool(data, 'lyricsUnderline') &&
+             (!('eqPreset' in data) || data.eqPreset in ['flat', 'tizita', 'vocal', 'bass', 'treble']) &&
+             (!('liveAudioFx' in data) || isValidLiveAudioFx(data.liveAudioFx)) &&
              (!('updatedAt' in data) || data.updatedAt == request.time);
     }
 

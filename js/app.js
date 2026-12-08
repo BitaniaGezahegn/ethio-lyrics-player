@@ -80,6 +80,9 @@ class LyricsApp {
     this.userSyncUnsubscribe = null;
     this.isSyncing = false;
     this._cloudSyncTimer = null;
+    this._lastLocalPrefChangeMs = 0;
+    this._lastRemoteTheme = null;
+    this._lastRemotePrefsSnapshot = null;
 
     // Playlists & Playback Control State
     this.playlists = Storage.getPlaylists();
@@ -209,7 +212,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v87';
+    this.cacheVersion = 'v88';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1270,6 +1273,8 @@ class LyricsApp {
         this.userSyncUnsubscribe();
         this.userSyncUnsubscribe = null;
       }
+      this._lastRemoteTheme = null;
+      this._lastRemotePrefsSnapshot = null;
     }
 
     // Show Admin Badge if Admin
@@ -2593,6 +2598,7 @@ class LyricsApp {
       this.selectEqPreset.value = this.player?.equalizer?.preset || 'flat';
       this.selectEqPreset.addEventListener('change', (e) => {
         const applied = this.player.setEqPreset(e.target.value);
+        this._lastLocalPrefChangeMs = Date.now();
         if (this.currentUser) this.pushCloudSyncDebounced();
         const isCors = this.player.isCorsSafeStream();
         if (!isCors && applied !== 'flat') {
@@ -8494,6 +8500,7 @@ class LyricsApp {
     }
     this._syncLyricsUnderlineControl();
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_lyrics_underline', enabled ? '1' : '0'); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8508,6 +8515,7 @@ class LyricsApp {
       this.togglePlayOnLyricClick.checked = this._playOnLyricClick;
     }
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_lyrics_play_on_click', this._playOnLyricClick ? '1' : '0'); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8524,6 +8532,7 @@ class LyricsApp {
     }
     CustomDropdown.sync(this.selectLyricsViewMode);
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_lyrics_view_mode', valid); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8544,6 +8553,7 @@ class LyricsApp {
     }
     CustomDropdown.sync(this.selectLyricsFontSize);
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_lyrics_font_size', valid); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8596,6 +8606,7 @@ class LyricsApp {
       this.toggleAutoCollapsePlayer.checked = this._compactDockEnabled;
     }
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_player_mini_browse', this._compactDockEnabled ? '1' : '0'); } catch (err) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8610,6 +8621,7 @@ class LyricsApp {
     }
     CustomDropdown.sync(this.selectLyricsFontStyle);
     if (persist) {
+      this._lastLocalPrefChangeMs = Date.now();
       try { localStorage.setItem('ethio_lyrics_font_style', valid); } catch { }
       if (this.currentUser) this.pushCloudSyncDebounced();
     }
@@ -8653,6 +8665,7 @@ class LyricsApp {
     const applied = this.player.setAudioFx(rawFx);
     this._syncSettingsAudioFxUI();
     if (persistCloud && this.currentUser) {
+      this._lastLocalPrefChangeMs = Date.now();
       this.pushCloudSyncDebounced();
     }
     return applied;
@@ -8989,24 +9002,36 @@ class LyricsApp {
           Storage.setPlaylists(mergedPlaylists);
         }
 
+        const hasPendingAtInit = Boolean(
+          this._cloudSyncTimer ||
+          (this._lastLocalPrefChangeMs && (Date.now() - this._lastLocalPrefChangeMs) < 10000)
+        );
+
         // Sync preferred theme if stored (normalize legacy IDs)
         if (remoteData.preferredTheme) {
           const normalizedRemote = normalizeStageThemeId(remoteData.preferredTheme);
-          if (normalizedRemote !== this.themeManager.currentTheme) {
+          this._lastRemoteTheme = normalizedRemote;
+          if (!hasPendingAtInit && normalizedRemote !== this.themeManager.currentTheme) {
             this.themeManager.applyTheme(normalizedRemote);
             const badgeLabel = document.getElementById('activeThemeBadgeLabel');
             const tObj = THEMES.find(t => t.id === normalizedRemote);
             if (badgeLabel && tObj) badgeLabel.textContent = tObj.name;
           }
+        } else {
+          this._lastRemoteTheme = this.themeManager.currentTheme;
         }
 
         // Sync Lyrics & Player Display preferences
-        this.applyRemoteDisplayPrefs(remoteData);
+        this._lastRemotePrefsSnapshot = this._serializeDisplayPrefs(remoteData);
+        if (!hasPendingAtInit) {
+          this.applyRemoteDisplayPrefs(remoteData);
+        }
 
         // Push combined state back to cloud so both sides are completely reconciled
         await this.pushCloudSync(false);
       } else {
         // No remote document yet; push initial local state
+        this._lastRemoteTheme = this.themeManager.currentTheme;
         await this.pushCloudSync(false);
       }
 
@@ -9025,7 +9050,7 @@ class LyricsApp {
         this.userSyncUnsubscribe();
       }
 
-      this.userSyncUnsubscribe = FirebaseService.subscribeUserSync(userId, (remote) => {
+      this.userSyncUnsubscribe = FirebaseService.subscribeUserSync(userId, (remote, meta) => {
         if (!remote) return;
         let changed = false;
 
@@ -9065,12 +9090,15 @@ class LyricsApp {
         const hasPendingLocalPref = Boolean(
           this.isSyncing ||
           this._cloudSyncTimer ||
-          (this._lastLocalPrefChangeMs && (Date.now() - this._lastLocalPrefChangeMs) < 5000)
+          meta?.hasPendingWrites ||
+          (this._lastLocalPrefChangeMs && (Date.now() - this._lastLocalPrefChangeMs) < 8000)
         );
 
         if (!hasPendingLocalPref && remote.preferredTheme) {
           const normalizedRemote = normalizeStageThemeId(remote.preferredTheme);
-          if (normalizedRemote !== this.themeManager.currentTheme) {
+          const remoteThemeChanged = this._lastRemoteTheme !== null && normalizedRemote !== this._lastRemoteTheme;
+          this._lastRemoteTheme = normalizedRemote;
+          if (remoteThemeChanged && normalizedRemote !== this.themeManager.currentTheme) {
             this.themeManager.applyTheme(normalizedRemote);
             const badgeLabel = document.getElementById('activeThemeBadgeLabel');
             const tObj = THEMES.find(t => t.id === normalizedRemote);
@@ -9079,7 +9107,11 @@ class LyricsApp {
         }
 
         if (!hasPendingLocalPref) {
-          this.applyRemoteDisplayPrefs(remote);
+          const nextRemotePrefs = this._serializeDisplayPrefs(remote);
+          if (this._lastRemotePrefsSnapshot !== null && nextRemotePrefs !== this._lastRemotePrefsSnapshot) {
+            this.applyRemoteDisplayPrefs(remote);
+          }
+          this._lastRemotePrefsSnapshot = nextRemotePrefs;
         }
 
         if (this.lastSyncedTimeLabel) {
@@ -9099,6 +9131,20 @@ class LyricsApp {
         this.syncStatusBadge.textContent = 'Offline (Local)';
       }
     }
+  }
+
+  _serializeDisplayPrefs(remote) {
+    if (!remote || typeof remote !== 'object') return '{}';
+    return JSON.stringify({
+      lyricsViewMode: remote.lyricsViewMode ?? null,
+      lyricsFontSize: remote.lyricsFontSize ?? null,
+      lyricsPlayOnClick: typeof remote.lyricsPlayOnClick === 'boolean' ? remote.lyricsPlayOnClick : null,
+      playerAutoCollapse: typeof remote.playerAutoCollapse === 'boolean' ? remote.playerAutoCollapse : null,
+      lyricsFontStyle: remote.lyricsFontStyle ?? null,
+      lyricsUnderline: typeof remote.lyricsUnderline === 'boolean' ? remote.lyricsUnderline : null,
+      eqPreset: remote.eqPreset ?? null,
+      liveAudioFx: remote.liveAudioFx ?? null
+    });
   }
 
   applyRemoteDisplayPrefs(remote) {
@@ -9140,7 +9186,7 @@ class LyricsApp {
   }
 
   async pushCloudSync(updateBadge = true) {
-    if (!this.currentUser) return;
+    if (!this.currentUser) return false;
     try {
       this.isSyncing = true;
       const syncData = {
@@ -9159,13 +9205,23 @@ class LyricsApp {
         liveAudioFx: this.player?.equalizer?.fx || { preset: 'original' }
       };
 
-      await FirebaseService.saveUserSync(this.currentUser.uid, syncData);
+      const res = await FirebaseService.saveUserSync(this.currentUser.uid, syncData);
+      if (!res || !res.ok) {
+        return false;
+      }
+
+      this._lastRemoteTheme = syncData.preferredTheme;
+      if (!res.usedFallback) {
+        this._lastRemotePrefsSnapshot = this._serializeDisplayPrefs(syncData);
+      }
 
       if (updateBadge && this.lastSyncedTimeLabel) {
         this.lastSyncedTimeLabel.textContent = `Last synced: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
       }
+      return true;
     } catch (e) {
       console.warn('pushCloudSync error:', e);
+      return false;
     } finally {
       this.isSyncing = false;
     }
@@ -9194,9 +9250,9 @@ class LyricsApp {
     }
 
     try {
-      await this.pushCloudSync(true);
+      const ok = await this.pushCloudSync(true);
       if (this.syncStatusBadge) {
-        this.syncStatusBadge.textContent = 'Synced!';
+        this.syncStatusBadge.textContent = ok ? 'Synced!' : 'Sync Error';
         setTimeout(() => {
           if (this.syncStatusBadge) this.syncStatusBadge.textContent = 'Real-Time Active';
         }, 1500);

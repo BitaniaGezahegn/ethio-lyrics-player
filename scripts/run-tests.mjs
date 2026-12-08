@@ -1164,6 +1164,27 @@ async function run() {
     !appJs.includes('_rebalanceWrappedLyrics('),
     'app.js must implement active underline sweep, Audio FX Settings, and remove wrap-only two-tone splitter'
   );
+  const rulesText = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  const firebaseSvcText = fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8');
+  assert.ok(
+    rulesText.includes("'lyricsFontStyle'") &&
+    rulesText.includes("'lyricsUnderline'") &&
+    rulesText.includes("'eqPreset'") &&
+    rulesText.includes("'liveAudioFx'") &&
+    rulesText.includes('isValidLiveAudioFx'),
+    'firestore.rules isValidUserSync must allow lyricsFontStyle, lyricsUnderline, eqPreset, and liveAudioFx'
+  );
+  assert.ok(
+    firebaseSvcText.includes('usedFallback') &&
+    firebaseSvcText.includes('hasPendingWrites'),
+    'firebase-service.js saveUserSync/subscribeUserSync must report status, handle permission-denied fallback, and pass snapshot metadata'
+  );
+  assert.ok(
+    appJs.includes('remoteThemeChanged') &&
+    appJs.includes('_lastRemoteTheme') &&
+    appJs.includes('_serializeDisplayPrefs'),
+    'app.js Cloud Sync must only apply theme/display prefs when remote state actually changed'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

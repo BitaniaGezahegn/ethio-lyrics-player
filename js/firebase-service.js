@@ -1281,9 +1281,9 @@ export const FirebaseService = {
   },
 
   async saveUserSync(userId, syncData) {
-    if (!db || !userId) return;
+    if (!db || !userId) return { ok: false, error: new Error('Firestore not initialized') };
+    const docRef = doc(db, 'user_sync', userId);
     try {
-      const docRef = doc(db, 'user_sync', userId);
       await setDoc(docRef, {
         ...syncData,
         lyricsBullet: deleteField(),
@@ -1293,8 +1293,35 @@ export const FirebaseService = {
         lyricsTwoTone: deleteField(),
         updatedAt: serverTimestamp()
       }, { merge: true });
+      return { ok: true, usedFallback: false };
     } catch (e) {
+      const isPermDenied = e?.code === 'permission-denied' ||
+        String(e?.message || '').toLowerCase().includes('permission');
+      if (isPermDenied) {
+        // Fallback for older deployed firestore.rules before rules deploy completes:
+        // keep core theme, library, and display fields syncing cleanly.
+        try {
+          const {
+            lyricsFontStyle,
+            lyricsUnderline,
+            eqPreset,
+            liveAudioFx,
+            ...baseSyncData
+          } = syncData || {};
+          await setDoc(docRef, {
+            ...baseSyncData,
+            lyricsBullet: deleteField(),
+            lyricsShowTs: deleteField(),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          return { ok: true, usedFallback: true };
+        } catch (fallbackErr) {
+          console.warn('Failed to save user sync data (fallback):', fallbackErr);
+          return { ok: false, error: fallbackErr };
+        }
+      }
       console.warn('Failed to save user sync data:', e);
+      return { ok: false, error: e };
     }
   },
 
@@ -1304,7 +1331,10 @@ export const FirebaseService = {
       const docRef = doc(db, 'user_sync', userId);
       return onSnapshot(docRef, (docSnap) => {
         if (docSnap.exists()) {
-          callback(docSnap.data());
+          callback(docSnap.data(), {
+            fromCache: Boolean(docSnap.metadata?.fromCache),
+            hasPendingWrites: Boolean(docSnap.metadata?.hasPendingWrites)
+          });
         }
       }, (err) => {
         console.warn('User sync subscription error:', err);
