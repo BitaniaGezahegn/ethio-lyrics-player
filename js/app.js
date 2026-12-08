@@ -209,7 +209,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v84';
+    this.cacheVersion = 'v85';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -8479,12 +8479,37 @@ class LyricsApp {
     this.initPlayerAutoCollapse();
   }
 
+  _syncLyricsUnderlineControl() {
+    if (!this.toggleLyricsUnderline) return;
+    const isClassic = this.themeManager?.currentTheme === 'theme-ethio-classic';
+    const row = this.toggleLyricsUnderline.closest('.settings-pref-row');
+    this.toggleLyricsUnderline.disabled = isClassic;
+    if (isClassic) {
+      this.toggleLyricsUnderline.checked = false;
+      if (row) {
+        row.style.opacity = '0.5';
+        row.title = 'Disabled on 1999 Classic theme';
+      }
+    } else {
+      this.toggleLyricsUnderline.checked = Boolean(this.appEl?.classList.contains('lyrics-underline-on'));
+      if (row) {
+        row.style.opacity = '';
+        row.title = '';
+      }
+    }
+  }
+
   applyLyricsUnderlineSetting(enabled, persist = true) {
+    const isClassic = this.themeManager?.currentTheme === 'theme-ethio-classic';
+    if (isClassic && enabled) {
+      this._syncLyricsUnderlineControl();
+      return;
+    }
     if (this.appEl) {
       this.appEl.classList.toggle('lyrics-underline-on', !!enabled);
       this.appEl.classList.toggle('lyrics-underline-off', !enabled);
     }
-    if (this.toggleLyricsUnderline) this.toggleLyricsUnderline.checked = !!enabled;
+    this._syncLyricsUnderlineControl();
     if (persist) {
       try { localStorage.setItem('ethio_lyrics_underline', enabled ? '1' : '0'); } catch (e) { }
       if (this.currentUser) this.pushCloudSyncDebounced();
@@ -8791,7 +8816,9 @@ class LyricsApp {
       });
       if (badgeLabel) badgeLabel.textContent = theme.name;
       if (descText) descText.textContent = theme.description;
+      this._syncLyricsUnderlineControl();
     });
+    this._syncLyricsUnderlineControl();
   }
 
   _detectAutoPerformanceLite() {

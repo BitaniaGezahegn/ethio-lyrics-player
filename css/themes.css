@@ -28,8 +28,8 @@
 #app {
   --stage-font-ethiopic: 'Noto Sans Ethiopic', 'Abyssinica SIL', 'Inter', sans-serif;
   --stage-lyric-weight: 700;
-  --lyric-sweep-gradient: linear-gradient(90deg, var(--art-primary, #e5b95a), #fde68a);
-  --lyric-sweep-glow: rgba(253, 224, 71, 0.55);
+  --lyric-sweep-color: var(--art-primary, #e5b95a);
+  --lyric-sweep-glow: rgba(229, 185, 90, 0.38);
 }
 
 #app[data-font-style="poster-black"] {
@@ -74,12 +74,12 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -5px;
-  height: 1.5px;
+  bottom: -8px;
+  height: 1px;
   border-radius: 999px;
-  background: var(--lyric-sweep-gradient);
-  box-shadow: 0 0 8px var(--lyric-sweep-glow), 0 0 2px rgba(255, 255, 255, 0.42);
-  opacity: 0.92;
+  background: var(--lyric-sweep-color);
+  box-shadow: 0 0 4px var(--lyric-sweep-glow);
+  opacity: 0.72;
   transform-origin: left center;
   transform: scaleX(var(--lyric-sweep, 0));
   will-change: transform;
@@ -209,8 +209,13 @@
    THEME 2: 1999 Classic (Authentic Ethiopian Broadcast Stage)
    ========================================================================== */
 #app.theme-ethio-classic {
-  --lyric-sweep-gradient: linear-gradient(90deg, #e5b95a, #fef08a);
-  --lyric-sweep-glow: rgba(229, 185, 90, 0.65);
+  --lyric-sweep-color: #e5b95a;
+  --lyric-sweep-glow: rgba(229, 185, 90, 0.42);
+}
+
+#app.theme-ethio-classic .lyric-line.active .lyric-line-text::after {
+  display: none !important;
+  content: none !important;
 }
 
 #app.theme-ethio-classic .backdrop-gradient {
@@ -323,8 +328,8 @@
    THEME 3: Cinema Horizon (21:9 Widescreen Theatrical Subtitle Stage)
    ========================================================================== */
 #app.theme-cinema-horizon {
-  --lyric-sweep-gradient: linear-gradient(90deg, #facc15, #fef3c7);
-  --lyric-sweep-glow: rgba(250, 204, 21, 0.65);
+  --lyric-sweep-color: #facc15;
+  --lyric-sweep-glow: rgba(250, 204, 21, 0.42);
 }
 
 #app.theme-cinema-horizon .backdrop-gradient {
@@ -498,8 +503,8 @@
 
   #app.theme-ethio-classic .lyric-line.active {
     box-shadow: none;
-    background: rgba(229, 185, 90, 0.12);
-    border-radius: 12px;
+    background: linear-gradient(90deg, transparent 0%, rgba(229, 185, 90, 0.16) 22%, rgba(229, 185, 90, 0.16) 78%, transparent 100%);
+    border-radius: 0;
   }
 
   #app .lyric-line {
