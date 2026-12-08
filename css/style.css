@@ -758,17 +758,14 @@ body {
   background: rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.8);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), background 0.18s ease, color 0.18s ease;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease;
   flex-shrink: 0;
-}
-
-.btn-dock-collapse:hover {
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn-dock-collapse:active {
   transform: scale(0.92);
+  opacity: 0.78;
 }
 
 .btn-dock-collapse .dock-collapse-icon {
@@ -850,15 +847,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, color 0.15s ease;
   padding: 8px;
   border-radius: 50%;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  transform: scale(1.12);
+.ctrl-btn:active {
+  transform: scale(0.9);
+  opacity: 0.72;
 }
 
 .btn-play-pause {
@@ -866,10 +863,11 @@ body {
   height: 46px;
   background: #ffffff !important;
   color: #12060c !important;
-  border: 2px solid transparent;
+  border: none;
   border-radius: 50%;
   box-shadow: 0 4px 16px rgba(255, 255, 255, 0.35);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, box-shadow 0.16s ease !important;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn-play-pause svg {
@@ -878,15 +876,18 @@ body {
 }
 
 .btn-play-pause:hover {
-  background: #14080e !important;
-  color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.6) !important;
-  transform: scale(1.1) !important;
-  box-shadow: 0 0 24px rgba(255, 255, 255, 0.4) !important;
+  background: #ffffff !important;
+  color: #12060c !important;
+  transform: none !important;
+  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.35) !important;
 }
 
 .btn-play-pause:active {
-  transform: scale(0.96) !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #12060c !important;
+  transform: scale(0.91) !important;
+  opacity: 1 !important;
+  box-shadow: 0 2px 10px rgba(255, 255, 255, 0.25) !important;
 }
 
 /* Timeline & Scrubber */
@@ -1062,16 +1063,13 @@ body {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
-}
-
-.btn-tray-mute:hover {
-  background: rgba(229, 185, 90, 0.2);
-  color: var(--color-gold);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn-tray-mute:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
+  opacity: 0.75;
 }
 
 .volume-slider-range {
@@ -5449,6 +5447,18 @@ body {
   height: 30px;
   padding: 0;
   margin-left: 0.15rem;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-dock-fav:hover {
+  background: transparent;
+  border-color: transparent;
+  transform: none;
+}
+
+.btn-dock-fav:active {
+  transform: scale(0.88);
+  opacity: 0.75;
 }
 
 .btn-hero-fav {
@@ -7140,13 +7150,13 @@ body.is-party-guest .guest-locked-control:hover::after {
   justify-content: center;
   padding: 6px;
   border-radius: 50%;
-  transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.btn-dock-action:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  transform: scale(1.12);
+.btn-dock-action:active {
+  transform: scale(0.9);
+  opacity: 0.72;
 }
 
 /* Mode Toggles: Shuffle & Repeat */
@@ -7193,10 +7203,6 @@ body.is-party-guest .guest-locked-control:hover::after {
 
 .ctrl-btn-seek {
   opacity: 0.7;
-}
-
-.ctrl-btn-seek:hover {
-  opacity: 1;
 }
 
 /* Sleep Timer & Queue Buttons */
@@ -9042,10 +9048,17 @@ elm-logo {
   cursor: pointer;
   flex-shrink: 0;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .player-bar-dock.is-collapsed .btn-dock-mini-play:hover {
-  transform: scale(1.06);
+  transform: none;
+}
+
+.player-bar-dock.is-collapsed .btn-dock-mini-play:active {
+  transform: scale(0.91);
+  opacity: 0.85;
 }
 
 .player-bar-dock.is-collapsed .btn-dock-mini-next {
@@ -9061,12 +9074,13 @@ elm-logo {
   border: 1px solid rgba(255, 255, 255, 0.2);
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.16s ease, background 0.16s ease;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.player-bar-dock.is-collapsed .btn-dock-mini-next:hover {
-  background: rgba(255, 255, 255, 0.2);
-  transform: scale(1.06);
+.player-bar-dock.is-collapsed .btn-dock-mini-next:active {
+  transform: scale(0.91);
+  opacity: 0.78;
 }
 
 .player-bar-dock.is-collapsed .btn-dock-collapse {
