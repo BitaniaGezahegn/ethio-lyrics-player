@@ -24,6 +24,7 @@ import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { parseRoute, buildPath, getRouteTitle } from './router.js';
 import { createVideoScene, isFullBleedVideoTheme } from './video-canvas-renderer.js';
+import { probeLocalGpuRenderCapabilities, renderVideoLocallyGpu } from './local-gpu-renderer.js';
 import {
   AUDIO_FX_PRESETS,
   VideoAudioFxPreview,
@@ -212,7 +213,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v93';
+    this.cacheVersion = 'v94';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1071,6 +1072,7 @@ class LyricsApp {
     this.videoStudioTextPosition = document.getElementById('videoStudioTextPosition');
     this.videoStudioScrimLevel = document.getElementById('videoStudioScrimLevel');
     this.videoStudioTextPosField = document.getElementById('videoStudioTextPosField');
+    this.videoStudioLocalResolution = document.getElementById('videoStudioLocalResolution');
     this.videoStudioScrimField = document.getElementById('videoStudioScrimField');
     this.videoStudioProgressBarField = document.getElementById('videoStudioProgressBarField');
     this.videoStudioTwoToneRow = document.getElementById('videoStudioTwoToneRow');
@@ -1125,12 +1127,16 @@ class LyricsApp {
     this.videoStudioPreviewTimeLabel = document.getElementById('videoStudioPreviewTimeLabel');
     this.videoStudioEstimateBanner = document.getElementById('videoStudioEstimateBanner');
     this.videoStudioEstimateText = document.getElementById('videoStudioEstimateText');
+    this.videoStudioGpuBadge = document.getElementById('videoStudioGpuBadge');
     this.videoStudioStatusMsg = document.getElementById('videoStudioStatusMsg');
     this.btnRefreshCloudRenders = document.getElementById('btnRefreshCloudRenders');
     this.btnStartCloudRender = document.getElementById('btnStartCloudRender');
+    this.btnStartLocalRender = document.getElementById('btnStartLocalRender');
+    this.btnCancelLocalRender = document.getElementById('btnCancelLocalRender');
     this.videoStudioOngoingSection = document.getElementById('videoStudioOngoingSection');
     this.videoStudioOngoingList = document.getElementById('videoStudioOngoingList');
     this.videoStudioReadySection = document.getElementById('videoStudioReadySection');
+    this.videoStudioLocalReadyList = document.getElementById('videoStudioLocalReadyList');
     this.videoStudioReadyList = document.getElementById('videoStudioReadyList');
     this.videoStudioHistoryDetails = document.getElementById('videoStudioHistoryDetails');
     this.videoStudioHistorySummary = document.getElementById('videoStudioHistorySummary');
@@ -2139,7 +2145,8 @@ class LyricsApp {
       this.videoStudioSpectrumRing,
       this.videoStudioLineSweep,
       this.videoStudioEndCard,
-      this.videoStudioClipIntroFx
+      this.videoStudioClipIntroFx,
+      this.videoStudioLocalResolution
     ].forEach((el) => {
       if (el) {
         el.addEventListener('change', () => {
@@ -2325,6 +2332,12 @@ class LyricsApp {
     }
     if (this.btnStartCloudRender) {
       this.btnStartCloudRender.addEventListener('click', () => this.triggerCloudRender());
+    }
+    if (this.btnStartLocalRender) {
+      this.btnStartLocalRender.addEventListener('click', () => this.triggerLocalGpuRender());
+    }
+    if (this.btnCancelLocalRender) {
+      this.btnCancelLocalRender.addEventListener('click', () => this.cancelLocalGpuRender());
     }
     if (this.btnRefreshCloudRenders) {
       this.btnRefreshCloudRenders.addEventListener('click', () => this.refreshVideoStudioJobs());
@@ -12969,6 +12982,7 @@ class LyricsApp {
       if (this.videoStudioLyricSize && p.lyricSize) this.videoStudioLyricSize.value = p.lyricSize;
       if (this.videoStudioFontStyle && p.fontStyle) this.videoStudioFontStyle.value = p.fontStyle;
       if (this.videoStudioProgressBar && p.progressBarMode) this.videoStudioProgressBar.value = p.progressBarMode;
+      if (this.videoStudioLocalResolution && p.localResolution) this.videoStudioLocalResolution.value = p.localResolution;
       if (this.videoStudioTextPosition && p.textPosition) this.videoStudioTextPosition.value = p.textPosition;
       if (this.videoStudioScrimLevel && p.scrimLevel) this.videoStudioScrimLevel.value = p.scrimLevel;
       if (this.videoStudioShowLyrics && typeof p.showLyrics === 'boolean') this.videoStudioShowLyrics.checked = p.showLyrics;
@@ -13086,6 +13100,7 @@ class LyricsApp {
         theme: cfg.theme,
         fps: cfg.fps,
         onlyClipLyrics: this.videoStudioOnlyClipLyrics ? this.videoStudioOnlyClipLyrics.checked : true,
+        localResolution: this.videoStudioLocalResolution ? this.videoStudioLocalResolution.value : '1080p',
         clipIntroFx: this.videoStudioClipIntroFx ? this.videoStudioClipIntroFx.value : 'breath-swell',
         audioLeadSec: this._videoStudioAudioLeadSec,
         audioFx: cfg.audioFx,
@@ -13742,7 +13757,7 @@ class LyricsApp {
     const contentHash = await this._hashBackdropBlobFingerprint(uploadBlob, uploadName);
     const kindLabel = custom.kind === 'video' ? 'video' : 'photo';
     const sizeLabel = formatBytesCompact(totalSize);
-    const MULTIPART_THRESHOLD_BYTES = 40 * 1024 * 1024;
+    const MULTIPART_THRESHOLD_BYTES = 8 * 1024 * 1024;
 
     if (totalSize <= MULTIPART_THRESHOLD_BYTES) {
       const headers = {
@@ -13755,6 +13770,12 @@ class LyricsApp {
       };
       if (contentHash) headers['X-Content-Hash'] = contentHash;
 
+      // Materialize small <= 8 MB payload in memory so Android Chrome content:// URIs never drop mid-XHR
+      let singlePayload = uploadBlob;
+      try {
+        singlePayload = new Uint8Array(await uploadBlob.arrayBuffer());
+      } catch { }
+
       const onProgress = (pct) => {
         if (this.videoStudioStatusMsg) {
           this.videoStudioStatusMsg.textContent = `Uploading custom ${kindLabel} backdrop (${sizeLabel}): ${pct}%...`;
@@ -13763,18 +13784,19 @@ class LyricsApp {
 
       let result = null;
       let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
           if (attempt > 0 && this.videoStudioStatusMsg) {
             this.videoStudioStatusMsg.textContent = `Retrying ${kindLabel} backdrop upload (${sizeLabel})...`;
           }
-          result = await this._xhrUploadBlob('/api/upload', headers, uploadBlob, onProgress);
-          break;
+          result = await this._xhrUploadBlob('/api/upload', headers, singlePayload, onProgress);
+          if (result.ok) break;
+          lastErr = new Error(result.data?.error || `Upload failed (${result.status})`);
         } catch (err) {
           lastErr = err;
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 900));
-          }
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
         }
       }
       if (!result) {
@@ -13787,7 +13809,7 @@ class LyricsApp {
       return { bgMediaUrl: result.data.url, bgMediaType: custom.kind };
     }
 
-    // Large high-quality video backdrop (> 40 MB): upload in streamed 16 MB R2 multipart chunks
+    // Medium/Large high-quality video backdrop (> 8 MB): upload in streamed 8 MB R2 multipart chunks
     const initRes = await fetch('/api/upload', {
       method: 'POST',
       headers: {
@@ -13813,7 +13835,7 @@ class LyricsApp {
       return { bgMediaUrl: initData.url, bgMediaType: custom.kind };
     }
 
-    const chunkSize = Math.max(5 * 1024 * 1024, Number(initData.chunkSize) || (16 * 1024 * 1024));
+    const chunkSize = Math.max(5 * 1024 * 1024, Math.min(8 * 1024 * 1024, Number(initData.chunkSize) || (8 * 1024 * 1024)));
     const totalParts = Math.ceil(totalSize / chunkSize);
     const uploadedParts = [];
     let completedBytes = 0;
@@ -13823,8 +13845,15 @@ class LyricsApp {
         const partNumber = partIndex + 1;
         const start = partIndex * chunkSize;
         const end = Math.min(totalSize, start + chunkSize);
-        const chunkBlob = uploadBlob.slice(start, end, 'application/octet-stream');
-        const chunkLen = chunkBlob.size;
+        const chunkSlice = uploadBlob.slice(start, end, 'application/octet-stream');
+        const chunkLen = chunkSlice.size;
+        // Materialize each 8 MB chunk into Uint8Array so Android scoped-storage URIs never stall mid-XHR
+        let chunkPayload;
+        try {
+          chunkPayload = new Uint8Array(await chunkSlice.arrayBuffer());
+        } catch {
+          throw new Error(`Could not read video part ${partNumber}/${totalParts} — please re-pick the file.`);
+        }
 
         const partHeaders = {
           'Authorization': `Bearer ${token}`,
@@ -13838,12 +13867,12 @@ class LyricsApp {
 
         let partRes = null;
         let lastPartErr = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 4; attempt++) {
           try {
             if (attempt > 0 && this.videoStudioStatusMsg) {
               this.videoStudioStatusMsg.textContent = `Retrying part ${partNumber}/${totalParts} of ${sizeLabel} ${kindLabel}...`;
             }
-            partRes = await this._xhrUploadBlob('/api/upload', partHeaders, chunkBlob, (partPct) => {
+            partRes = await this._xhrUploadBlob('/api/upload', partHeaders, chunkPayload, (partPct) => {
               if (this.videoStudioStatusMsg) {
                 const overallBytes = completedBytes + Math.round((partPct / 100) * chunkLen);
                 const overallPct = Math.min(99, Math.round((overallBytes / totalSize) * 100));
@@ -13855,7 +13884,7 @@ class LyricsApp {
           } catch (err) {
             lastPartErr = err;
           }
-          if (attempt < 2) {
+          if (attempt < 3) {
             await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
           }
         }
@@ -13918,6 +13947,7 @@ class LyricsApp {
     if (this.adminVideoStudioSection) this.adminVideoStudioSection.style.display = isVideo ? 'block' : 'none';
     if (isVideo) {
       this._populateVideoStudioTrack();
+      this._updateVideoStudioGpuBadge();
       this.refreshVideoStudioJobs();
     }
   }
@@ -13928,6 +13958,285 @@ class LyricsApp {
       return;
     }
     this.openAdminModal('video');
+  }
+
+  async _updateVideoStudioGpuBadge() {
+    if (!this.videoStudioGpuBadge) return;
+    try {
+      const caps = await probeLocalGpuRenderCapabilities({ width: 1080, height: 1920, fps: 60 });
+      this.videoStudioGpuBadge.style.display = 'inline-block';
+      if (caps.supported) {
+        const gpuTag = caps.gpuLabel ? ` (${caps.gpuLabel})` : '';
+        this.videoStudioGpuBadge.style.color = caps.hardwareAccelerated ? '#6ee7b7' : '#fde68a';
+        this.videoStudioGpuBadge.textContent = caps.hardwareAccelerated
+          ? `Device GPU Ready${gpuTag} • Hardware WebCodecs H.264 + AAC`
+          : `Device Local Encoder Ready${gpuTag} • WebCodecs H.264`;
+      } else {
+        this.videoStudioGpuBadge.style.color = '#fca5a5';
+        this.videoStudioGpuBadge.textContent = caps.reason || 'On-device MP4 render unavailable in this browser';
+      }
+    } catch {
+      this.videoStudioGpuBadge.style.display = 'none';
+    }
+  }
+
+  cancelLocalGpuRender() {
+    if (this._localGpuRenderAbort) {
+      this._localGpuRenderAbort.abort();
+    }
+  }
+
+  _renderLocalGpuProgressCard({ title, message, pct = 0 }) {
+    if (!this.videoStudioOngoingSection || !this.videoStudioOngoingList) return;
+    this.videoStudioOngoingSection.style.display = 'flex';
+    let card = this.videoStudioOngoingList.querySelector('[data-local-gpu-card="1"]');
+    if (!card) {
+      card = document.createElement('div');
+      card.setAttribute('data-local-gpu-card', '1');
+      card.className = 'render-job-card is-ongoing';
+      card.innerHTML = `
+        <div class="render-job-header">
+          <div class="render-job-meta">
+            <div class="render-job-title local-gpu-title"></div>
+            <div class="render-job-sub local-gpu-sub"></div>
+          </div>
+          <div class="render-job-controls">
+            <span class="render-status-pill in_progress">GPU Local</span>
+          </div>
+        </div>
+        <div class="render-progress-track"><div class="render-progress-fill local-gpu-fill" style="width:4%;"></div></div>
+      `;
+      this.videoStudioOngoingList.prepend(card);
+    }
+    const tEl = card.querySelector('.local-gpu-title');
+    const sEl = card.querySelector('.local-gpu-sub');
+    const fEl = card.querySelector('.local-gpu-fill');
+    if (tEl) tEl.textContent = title || 'On-Device GPU Render';
+    if (sEl) sEl.textContent = message || 'Preparing GPU pipeline...';
+    if (fEl) fEl.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+  }
+
+  _removeLocalGpuProgressCard() {
+    const card = this.videoStudioOngoingList
+      ? this.videoStudioOngoingList.querySelector('[data-local-gpu-card="1"]')
+      : null;
+    if (card) card.remove();
+    if (this.videoStudioOngoingSection && this.videoStudioOngoingList && this.videoStudioOngoingList.children.length === 0) {
+      this.videoStudioOngoingSection.style.display = 'none';
+    }
+  }
+
+  _triggerBlobDownload(blob, fileName) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'mezmur-render.mp4';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch { }
+  }
+
+  _addLocalRenderedVideoCard(item) {
+    if (!this._localRenderedVideos) this._localRenderedVideos = [];
+    const url = URL.createObjectURL(item.blob);
+    this._localRenderedVideos.unshift({ ...item, url });
+    if (this._localRenderedVideos.length > 6) {
+      const removed = this._localRenderedVideos.pop();
+      if (removed?.url) {
+        try { URL.revokeObjectURL(removed.url); } catch { }
+      }
+    }
+    this._renderLocalRenderedVideosList();
+  }
+
+  _renderLocalRenderedVideosList() {
+    if (!this.videoStudioLocalReadyList) return;
+    const list = Array.isArray(this._localRenderedVideos) ? this._localRenderedVideos : [];
+    this.videoStudioLocalReadyList.innerHTML = '';
+    if (list.length === 0) {
+      this.videoStudioLocalReadyList.style.display = 'none';
+      return;
+    }
+    this.videoStudioLocalReadyList.style.display = 'flex';
+    list.forEach((entry, idx) => {
+      const card = document.createElement('div');
+      card.className = 'render-job-card';
+      card.style.flexDirection = 'column';
+      card.style.alignItems = 'stretch';
+      card.style.gap = '0.55rem';
+      const mb = formatBytesCompact(entry.sizeBytes || 0);
+      const gpuNote = entry.hardwareAccelerated
+        ? `GPU Accelerated${entry.gpuLabel ? ` (${entry.gpuLabel})` : ''}`
+        : 'Device WebCodecs';
+      const meta = `${gpuNote} • ${entry.width}×${entry.height} @ ${entry.fps}fps • ${mb} • ${entry.elapsedSec}s`;
+
+      const row = document.createElement('div');
+      row.className = 'render-job-header';
+      row.innerHTML = `
+        <div class="render-job-meta">
+          <div class="render-job-title">${escapeHtml(entry.titleLabel)}</div>
+          <div class="render-job-sub">${escapeHtml(meta)}</div>
+        </div>
+        <div class="render-job-controls">
+          <span class="render-status-pill completed">Device MP4</span>
+          <a class="btn-pill" style="font-size:0.75rem; padding:0.35rem 0.7rem; text-decoration:none;" href="${escapeHtml(entry.url)}" download="${escapeHtml(entry.fileName)}">Save MP4</a>
+          <button type="button" class="btn-pill btn-share-local-mp4" style="font-size:0.75rem; padding:0.35rem 0.65rem;">Share</button>
+          <button type="button" class="btn-pill btn-preview-local-mp4" style="font-size:0.75rem; padding:0.35rem 0.65rem;">Watch</button>
+          <button type="button" class="btn-pill btn-remove-local-mp4" style="font-size:0.75rem; padding:0.35rem 0.55rem; color:#fca5a5;">✕</button>
+        </div>
+      `;
+
+      const videoBox = document.createElement('div');
+      videoBox.style.display = 'none';
+      videoBox.innerHTML = `<video controls playsinline style="width:100%; max-height:360px; border-radius:10px; background:#000;" src="${escapeHtml(entry.url)}"></video>`;
+
+      const shareBtn = row.querySelector('.btn-share-local-mp4');
+      if (shareBtn) {
+        const canShareFiles = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+        if (!canShareFiles) shareBtn.style.display = 'none';
+        shareBtn.addEventListener('click', async () => {
+          try {
+            const file = new File([entry.blob], entry.fileName, { type: 'video/mp4' });
+            if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+              this.showToast('Use Save MP4 to download and share from your Downloads folder.');
+              return;
+            }
+            await navigator.share({ files: [file], title: entry.titleLabel });
+          } catch (err) {
+            if (err?.name !== 'AbortError') {
+              this.showToast('Could not open native share sheet — use Save MP4 instead.');
+            }
+          }
+        });
+      }
+
+      const previewBtn = row.querySelector('.btn-preview-local-mp4');
+      if (previewBtn) {
+        previewBtn.addEventListener('click', () => {
+          const v = videoBox.querySelector('video');
+          const showing = videoBox.style.display !== 'none';
+          if (showing) {
+            videoBox.style.display = 'none';
+            previewBtn.textContent = 'Watch';
+            if (v) v.pause();
+          } else {
+            videoBox.style.display = 'block';
+            previewBtn.textContent = 'Hide';
+            if (v) v.play().catch(() => { });
+          }
+        });
+      }
+
+      const removeBtn = row.querySelector('.btn-remove-local-mp4');
+      if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+          if (entry.url) {
+            try { URL.revokeObjectURL(entry.url); } catch { }
+          }
+          this._localRenderedVideos.splice(idx, 1);
+          this._renderLocalRenderedVideosList();
+        });
+      }
+
+      card.appendChild(row);
+      card.appendChild(videoBox);
+      this.videoStudioLocalReadyList.appendChild(card);
+    });
+  }
+
+  async triggerLocalGpuRender() {
+    if (!this.isAdmin) return;
+    if (this._localGpuRenderAbort) {
+      this.showToast('A device GPU render is already running.');
+      return;
+    }
+    const track = this.currentTrack;
+    if (!track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.rangeValid) {
+      this.showToast('End time must be greater than Start time.');
+      return;
+    }
+
+    this._stopVideoStudioPreview();
+    const abortCtrl = new AbortController();
+    this._localGpuRenderAbort = abortCtrl;
+    const resolution = this.videoStudioLocalResolution ? this.videoStudioLocalResolution.value : '1080p';
+    const formatsToRender = cfg.format === 'both' ? ['9x16', '16x9'] : [cfg.format === '16x9' ? '16x9' : '9x16'];
+
+    if (this.btnStartLocalRender) {
+      this.btnStartLocalRender.disabled = true;
+      this.btnStartLocalRender.textContent = 'Rendering GPU...';
+    }
+    if (this.btnStartCloudRender) this.btnStartCloudRender.disabled = true;
+    if (this.btnCancelLocalRender) this.btnCancelLocalRender.style.display = 'inline-flex';
+
+    const bgMediaEl = this._videoStudioCustomBg ? this._videoStudioCustomBg.mediaEl : null;
+
+    try {
+      for (let fIdx = 0; fIdx < formatsToRender.length; fIdx++) {
+        const fmt = formatsToRender[fIdx];
+        const fmtLabel = fmt === '9x16' ? '9:16' : '16:9';
+        const multiPrefix = formatsToRender.length > 1 ? `[${fIdx + 1}/${formatsToRender.length} ${fmtLabel}] ` : '';
+        const titleLabel = `${track.title || 'Mezmur'} (${fmtLabel})`;
+
+        const result = await renderVideoLocallyGpu({
+          track,
+          coverUrl: this.resolveTrackCover(track),
+          bgMedia: bgMediaEl,
+          config: { ...cfg, format: fmt },
+          resolution,
+          previewCanvas: this.videoStudioPreviewCanvas,
+          abortSignal: abortCtrl.signal,
+          onProgress: (p) => {
+            let msg = p.message || 'Rendering on device GPU...';
+            if (p.phase === 'rendering' && p.totalFrames) {
+              const fpsStr = p.actualFps ? ` • ${p.actualFps.toFixed(1)} fps` : '';
+              const etaStr = p.etaSec > 0 ? ` • ~${this._formatEstDuration(p.etaSec)} left` : '';
+              msg = `${multiPrefix}Frame ${p.currentFrame.toLocaleString()} / ${p.totalFrames.toLocaleString()} (${p.pct}%)${fpsStr}${etaStr}`;
+            } else {
+              msg = `${multiPrefix}${msg}`;
+            }
+            if (this.videoStudioStatusMsg) this.videoStudioStatusMsg.textContent = msg;
+            this._renderLocalGpuProgressCard({
+              title: `${titleLabel} — ${resolution}`,
+              message: msg,
+              pct: Number(p.pct) || 5
+            });
+          }
+        });
+
+        this._addLocalRenderedVideoCard({ ...result, titleLabel });
+        this._triggerBlobDownload(result.blob, result.fileName);
+        this.showToast(`GPU MP4 ready (${fmtLabel} • ${formatBytesCompact(result.sizeBytes)} in ${result.elapsedSec}s)!`, 3600);
+      }
+
+      if (this.videoStudioStatusMsg) {
+        this.videoStudioStatusMsg.textContent = 'Device GPU render finished! Click Save MP4 or Share below.';
+      }
+    } catch (err) {
+      const msg = err?.message === 'Render cancelled.'
+        ? 'Device GPU render cancelled.'
+        : (err?.message || 'Device GPU render failed.');
+      if (this.videoStudioStatusMsg) this.videoStudioStatusMsg.textContent = msg;
+      this.showToast(msg, 3500);
+    } finally {
+      this._localGpuRenderAbort = null;
+      this._removeLocalGpuProgressCard();
+      if (this.btnStartLocalRender) {
+        this.btnStartLocalRender.disabled = false;
+        this.btnStartLocalRender.textContent = 'Render on Device (GPU)';
+      }
+      if (this.btnStartCloudRender) this.btnStartCloudRender.disabled = false;
+      if (this.btnCancelLocalRender) this.btnCancelLocalRender.style.display = 'none';
+      this._rebuildVideoStudioPreview();
+    }
   }
 
   async _getAdminBearerToken() {

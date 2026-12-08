@@ -1204,6 +1204,38 @@ async function run() {
     renderScriptText.includes('Readable.fromWeb'),
     'scripts/render-video.mjs must stream downloaded backdrop videos to disk'
   );
+  const localGpuSrc = fs.readFileSync(path.join(ROOT, 'js/local-gpu-renderer.js'), 'utf8');
+  const muxerSrc = fs.readFileSync(path.join(ROOT, 'js/libs/mp4-muxer.mjs'), 'utf8');
+  assert.ok(
+    localGpuSrc.includes("hardwareAcceleration: accel") &&
+    localGpuSrc.includes('prefer-hardware') &&
+    localGpuSrc.includes('VideoEncoder') &&
+    localGpuSrc.includes('AudioEncoder') &&
+    localGpuSrc.includes('stretchStereoWsola'),
+    'js/local-gpu-renderer.js must implement hardware GPU WebCodecs encoding and OfflineAudioContext FX'
+  );
+  assert.ok(
+    muxerSrc.includes('ArrayBufferTarget') && muxerSrc.includes('Muxer'),
+    'js/libs/mp4-muxer.mjs must export Muxer and ArrayBufferTarget'
+  );
+  assert.ok(
+    htmlIds.has('btnStartLocalRender') &&
+    htmlIds.has('btnCancelLocalRender') &&
+    htmlIds.has('videoStudioLocalResolution') &&
+    htmlIds.has('videoStudioLocalReadyList') &&
+    htmlIds.has('videoStudioGpuBadge'),
+    'index.html must expose local GPU render UI controls and ready MP4 container'
+  );
+  assert.ok(
+    appJs.includes('triggerLocalGpuRender(') &&
+    appJs.includes('new Uint8Array(await chunkSlice.arrayBuffer())'),
+    'js/app.js must wire triggerLocalGpuRender and Android-safe materialized upload chunks'
+  );
+  assert.ok(
+    swSrc.includes('./js/local-gpu-renderer.js') &&
+    swSrc.includes('./js/libs/mp4-muxer.mjs'),
+    'sw.js must precache local GPU renderer and MP4 muxer assets'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

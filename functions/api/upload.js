@@ -21,7 +21,7 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB (after client-side MP3 compre
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;  // 2 MB (after client-side WebP/JPEG compression)
 const MAX_RENDER_BG_IMAGE_BYTES = 20 * 1024 * 1024;  // 20 MB custom backdrop photo for Video Studio
 const MAX_RENDER_BG_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB custom backdrop video (direct stream <= 40 MB, R2 multipart > 40 MB)
-const MULTIPART_CHUNK_BYTES = 16 * 1024 * 1024;      // 16 MB per part (under Cloudflare 100 MB request cap)
+const MULTIPART_CHUNK_BYTES = 8 * 1024 * 1024;       // 8 MB per part (mobile-reliable, >= 5 MB R2 minimum, under 100 MB cap)
 
 const DEFAULT_BURST_LIMIT = 4;
 const DEFAULT_BURST_WINDOW_SEC = 60;

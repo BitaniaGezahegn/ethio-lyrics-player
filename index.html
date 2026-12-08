@@ -2452,6 +2452,13 @@
                           <option value="off">Off</option>
                         </select>
                       </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioLocalResolution">Device GPU Quality</label>
+                        <select id="videoStudioLocalResolution" class="form-input">
+                          <option value="1080p" selected>1080p Full HD (Best)</option>
+                          <option value="720p">720p Fast (2x Quicker)</option>
+                        </select>
+                      </div>
                     </div>
                     <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
                       <label id="videoStudioKenBurnsRow" class="video-studio-check-row">
@@ -2539,11 +2546,12 @@
 
               <div id="videoStudioEstimateBanner" class="video-studio-estimate-banner">
                 <span id="videoStudioEstimateText">Est. ~25–55s in cloud</span>
+                <span id="videoStudioGpuBadge" style="font-size:0.71rem; color:#6ee7b7; font-weight:600; display:none;"></span>
               </div>
 
               <div class="video-studio-actions">
                 <span id="videoStudioStatusMsg" style="font-size:0.78rem; color:var(--color-text-dim);">
-                  Renders run in GitHub Actions (0% load on your PC).
+                  Render directly on your phone/PC GPU (zero upload) or dispatch to Cloud.
                 </span>
                 <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
                   <button id="btnVideoStudioCopyCaption" type="button" class="btn-pill" style="font-size:0.78rem;">
@@ -2552,19 +2560,26 @@
                   <button id="btnRefreshCloudRenders" type="button" class="btn-pill" style="font-size:0.8rem;">
                     Refresh
                   </button>
-                  <button id="btnStartCloudRender" type="button" class="btn-primary" style="font-size:0.82rem; padding:0.5rem 1.05rem;">
+                  <button id="btnCancelLocalRender" type="button" class="btn-pill" style="display:none; font-size:0.8rem; color:#fca5a5; border-color:rgba(248,113,113,0.4);">
+                    Cancel GPU Render
+                  </button>
+                  <button id="btnStartCloudRender" type="button" class="btn-pill" style="font-size:0.82rem; padding:0.5rem 0.95rem;">
                     Render in Cloud
+                  </button>
+                  <button id="btnStartLocalRender" type="button" class="btn-primary" style="font-size:0.82rem; padding:0.5rem 1.05rem;">
+                    Render on Device (GPU)
                   </button>
                 </div>
               </div>
 
               <div id="videoStudioOngoingSection" style="display:none; flex-direction:column; gap:0.45rem;">
-                <div class="render-section-heading">Ongoing Cloud Renders</div>
+                <div class="render-section-heading">Ongoing Renders</div>
                 <div id="videoStudioOngoingList" class="render-jobs-list"></div>
               </div>
 
               <div id="videoStudioReadySection" style="display:flex; flex-direction:column; gap:0.45rem;">
                 <div class="render-section-heading">Ready MP4 Videos</div>
+                <div id="videoStudioLocalReadyList" class="render-jobs-list" style="display:none;"></div>
                 <div id="videoStudioReadyList" class="render-jobs-list">
                   <div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.35rem 0;">
                     Click Refresh to load ready MP4 downloads.
