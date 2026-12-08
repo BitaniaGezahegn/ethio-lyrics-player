@@ -212,7 +212,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v91';
+    this.cacheVersion = 'v92';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -861,6 +861,8 @@ class LyricsApp {
     this.queueNowPlayingArtist = document.getElementById('queueNowPlayingArtist');
     this.queueUpcomingList = document.getElementById('queueUpcomingList');
     this.queueUpcomingCount = document.getElementById('queueUpcomingCount');
+    this.queueAriaStatus = document.getElementById('queueAriaStatus');
+    this.queueDrawerBody = this.queueDrawerModal?.querySelector('.queue-drawer-body') || null;
     this.sleepTimerModal = document.getElementById('sleepTimerModal');
     this.btnTurnOffSleepTimer = document.getElementById('btnTurnOffSleepTimer');
     this.btnDetailAddToPlaylist = document.getElementById('btnDetailAddToPlaylist');
@@ -11287,28 +11289,35 @@ class LyricsApp {
       const safeCover = this.resolveTrackCover(track);
       const item = document.createElement('div');
       item.className = 'queue-track-item';
+      item.dataset.queueIdx = String(actualIdx);
       item.innerHTML = `
+        <button class="queue-drag-handle" title="Drag to reorder" type="button"
+          aria-label="Reorder ${safeTitle} (position ${relIdx + 1} of ${upcoming.length})"
+          aria-roledescription="sortable" ${upcoming.length <= 1 ? 'disabled' : ''}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <circle cx="5.5" cy="3.5" r="1.25"></circle>
+            <circle cx="10.5" cy="3.5" r="1.25"></circle>
+            <circle cx="5.5" cy="8" r="1.25"></circle>
+            <circle cx="10.5" cy="8" r="1.25"></circle>
+            <circle cx="5.5" cy="12.5" r="1.25"></circle>
+            <circle cx="10.5" cy="12.5" r="1.25"></circle>
+          </svg>
+        </button>
         <img src="${safeCover}" alt="${safeTitle}" class="queue-thumb-img" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
         <div style="flex:1; min-width:0;">
           <div style="font-weight:600; font-size:0.88rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeTitle}</div>
           <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeArtist}</div>
         </div>
         <div style="display:flex; gap:0.3rem; align-items:center;">
-          <button class="btn-reorder-row btn-queue-up" title="Move Up" type="button" ${relIdx === 0 ? 'disabled' : ''}>&uarr;</button>
-          <button class="btn-reorder-row btn-queue-down" title="Move Down" type="button" ${relIdx === upcoming.length - 1 ? 'disabled' : ''}>&darr;</button>
           <button class="btn-pill btn-sm btn-queue-play" style="font-size:0.75rem; padding:0.3rem 0.65rem;" title="Play Now" type="button">Play</button>
           <button class="btn-remove-from-playlist btn-queue-remove" title="Remove from Queue" type="button">&times;</button>
         </div>
       `;
 
-      item.querySelector('.btn-queue-up')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.moveQueueItem(actualIdx, actualIdx - 1);
-      });
-      item.querySelector('.btn-queue-down')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.moveQueueItem(actualIdx, actualIdx + 1);
-      });
+      const dragHandle = item.querySelector('.queue-drag-handle');
+      if (dragHandle && upcoming.length > 1) {
+        this._bindQueueDragReorder(item, dragHandle, relIdx, actualIdx, upcoming.length, track.title || 'Track');
+      }
 
       item.querySelector('.btn-queue-play').addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -11323,6 +11332,175 @@ class LyricsApp {
       });
 
       this.queueUpcomingList.appendChild(item);
+    });
+  }
+
+  _announceQueueMove(title, newPos, total) {
+    if (!this.queueAriaStatus) return;
+    this.queueAriaStatus.textContent = `${title} moved to position ${newPos} of ${total} in queue.`;
+  }
+
+  _bindQueueDragReorder(item, handle, startRelIdx, startActualIdx, totalUpcoming, trackTitle) {
+    // Keyboard accessibility (ArrowUp / ArrowDown to reorder and preserve focus)
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.key === 'ArrowUp' ? -1 : 1;
+      const targetRelIdx = startRelIdx + delta;
+      if (targetRelIdx < 0 || targetRelIdx >= totalUpcoming) return;
+      const targetActualIdx = this.queueIndex + 1 + targetRelIdx;
+      this.moveQueueItem(startActualIdx, targetActualIdx);
+      this._announceQueueMove(trackTitle, targetRelIdx + 1, totalUpcoming);
+      const nextHandle = this.queueUpcomingList?.children?.[targetRelIdx]?.querySelector('.queue-drag-handle');
+      nextHandle?.focus();
+    });
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const listEl = this.queueUpcomingList;
+      if (!listEl) return;
+      const items = Array.from(listEl.querySelectorAll('.queue-track-item'));
+      if (items.length <= 1) return;
+
+      const scrollBody = this.queueDrawerBody;
+      const rects = items.map((el) => el.getBoundingClientRect());
+      const draggedRect = rects[startRelIdx];
+      if (!draggedRect) return;
+
+      const rowGap = items.length > 1
+        ? Math.max(0, rects[1].top - rects[0].bottom)
+        : 7;
+      const shiftAmount = draggedRect.height + rowGap;
+      const origMids = rects.map((r) => r.top + r.height / 2);
+      const minDy = rects[0].top - draggedRect.top;
+      const maxDy = rects[items.length - 1].bottom - draggedRect.bottom;
+
+      const startClientY = e.clientY;
+      const startScrollTop = scrollBody ? scrollBody.scrollTop : 0;
+      let lastClientY = e.clientY;
+      let targetRelIdx = startRelIdx;
+      let autoScrollRaf = 0;
+      let finished = false;
+
+      listEl.classList.add('is-reordering');
+      if (scrollBody) scrollBody.classList.add('is-reordering');
+      item.classList.add('is-dragging');
+
+      let captured = false;
+      try {
+        handle.setPointerCapture(e.pointerId);
+        captured = true;
+      } catch {}
+      const eventTarget = captured ? handle : window;
+
+      const updatePositions = () => {
+        const scrollDelta = scrollBody ? (scrollBody.scrollTop - startScrollTop) : 0;
+        const rawDy = (lastClientY - startClientY) + scrollDelta;
+        const clampedDy = Math.max(minDy, Math.min(maxDy, rawDy));
+        item.style.transform = `translate3d(0, ${clampedDy}px, 0) scale(1.02)`;
+
+        const draggedCenter = origMids[startRelIdx] + clampedDy;
+        let nextRelIdx = startRelIdx;
+
+        for (let i = 0; i < items.length; i++) {
+          if (i === startRelIdx) continue;
+          let shift = 0;
+          if (i < startRelIdx && draggedCenter < origMids[i]) {
+            shift = shiftAmount;
+            nextRelIdx--;
+          } else if (i > startRelIdx && draggedCenter > origMids[i]) {
+            shift = -shiftAmount;
+            nextRelIdx++;
+          }
+          items[i].style.transform = shift !== 0 ? `translate3d(0, ${shift}px, 0)` : '';
+        }
+        targetRelIdx = nextRelIdx;
+      };
+
+      const stepAutoScroll = () => {
+        if (finished || !scrollBody || scrollBody.scrollHeight <= scrollBody.clientHeight) {
+          autoScrollRaf = 0;
+          return;
+        }
+        const bodyRect = scrollBody.getBoundingClientRect();
+        const edge = 48;
+        let scrollVel = 0;
+        if (lastClientY < bodyRect.top + edge) {
+          scrollVel = -Math.max(3, Math.round(((bodyRect.top + edge) - lastClientY) / 4));
+        } else if (lastClientY > bodyRect.bottom - edge) {
+          scrollVel = Math.max(3, Math.round((lastClientY - (bodyRect.bottom - edge)) / 4));
+        }
+
+        if (scrollVel !== 0) {
+          const prevScroll = scrollBody.scrollTop;
+          scrollBody.scrollTop += scrollVel;
+          if (scrollBody.scrollTop !== prevScroll) {
+            updatePositions();
+          }
+          autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+        } else {
+          autoScrollRaf = 0;
+        }
+      };
+
+      const onPointerMove = (moveEvent) => {
+        if (finished || moveEvent.pointerId !== e.pointerId) return;
+        lastClientY = moveEvent.clientY;
+        updatePositions();
+        if (!autoScrollRaf && scrollBody && scrollBody.scrollHeight > scrollBody.clientHeight) {
+          autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+        }
+      };
+
+      const finishDrag = (commit) => {
+        if (finished) return;
+        finished = true;
+        if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
+
+        eventTarget.removeEventListener('pointermove', onPointerMove);
+        eventTarget.removeEventListener('pointerup', onPointerUp);
+        eventTarget.removeEventListener('pointercancel', onPointerCancel);
+        handle.removeEventListener('lostpointercapture', onPointerCancel);
+
+        try {
+          if (captured && handle.hasPointerCapture(e.pointerId)) {
+            handle.releasePointerCapture(e.pointerId);
+          }
+        } catch {}
+
+        listEl.classList.remove('is-reordering');
+        if (scrollBody) scrollBody.classList.remove('is-reordering');
+        item.classList.remove('is-dragging');
+        for (const el of items) {
+          el.style.transform = '';
+        }
+
+        if (commit && targetRelIdx !== startRelIdx) {
+          const targetActualIdx = this.queueIndex + 1 + targetRelIdx;
+          this.moveQueueItem(startActualIdx, targetActualIdx);
+          this._announceQueueMove(trackTitle, targetRelIdx + 1, totalUpcoming);
+        }
+      };
+
+      const onPointerUp = (upEvent) => {
+        if (upEvent.pointerId !== e.pointerId) return;
+        finishDrag(true);
+      };
+      const onPointerCancel = (cancelEvent) => {
+        if (cancelEvent.pointerId !== undefined && cancelEvent.pointerId !== e.pointerId) return;
+        finishDrag(false);
+      };
+
+      eventTarget.addEventListener('pointermove', onPointerMove);
+      eventTarget.addEventListener('pointerup', onPointerUp);
+      eventTarget.addEventListener('pointercancel', onPointerCancel);
+      if (captured) {
+        handle.addEventListener('lostpointercapture', onPointerCancel);
+      }
     });
   }
 
