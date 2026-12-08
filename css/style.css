@@ -495,17 +495,23 @@ body {
   visibility: visible !important;
 }
 
-/* Middle playing line: crystal clear, crisp vector glyphs (no fractional scale blur) */
+/* Middle playing line: smooth GPU-composited scale (no font-size reflow) */
 .lyric-line.active {
   opacity: 1 !important;
-  transform: translate3d(4px, 0, 0);
-  font-size: 2.35rem;
+  transform: scale3d(1.1, 1.1, 1) translate3d(4px, 0, 0);
   font-weight: 700;
   color: #ffffff;
   text-shadow: 0 2px 14px rgba(255, 255, 255, 0.3), 0 2px 8px rgba(0, 0, 0, 0.85);
   pointer-events: auto;
   z-index: 2;
   visibility: visible !important;
+  will-change: transform, opacity;
+}
+
+.lyric-line.prev,
+.lyric-line.next,
+.lyric-line.near {
+  will-change: transform, opacity;
 }
 
 /* Distant lines: softly visible for continuous song context, active line retains spotlight */
@@ -8861,37 +8867,21 @@ elm-logo {
   flex-shrink: 0;
 }
 
-/* Lyrics Text Size Presets (applied across all themes) */
+/* Lyrics Text Size Presets (applied across all themes; active scaling uses GPU transform) */
 #app.lyrics-size-compact .lyric-line {
   font-size: 1.05rem !important;
-}
-
-#app.lyrics-size-compact .lyric-line.active {
-  font-size: 1.18rem !important;
 }
 
 #app.lyrics-size-standard .lyric-line {
   font-size: 1.32rem !important;
 }
 
-#app.lyrics-size-standard .lyric-line.active {
-  font-size: 1.5rem !important;
-}
-
 #app.lyrics-size-large .lyric-line {
   font-size: 1.58rem !important;
 }
 
-#app.lyrics-size-large .lyric-line.active {
-  font-size: 1.8rem !important;
-}
-
 #app.lyrics-size-xlarge .lyric-line {
   font-size: 1.85rem !important;
-}
-
-#app.lyrics-size-xlarge .lyric-line.active {
-  font-size: 2.1rem !important;
 }
 
 /* Full Sheet Mode: Crisp, scrollable full-song lyric sheet (overrides theme distant hiding) */
