@@ -1288,6 +1288,9 @@ export const FirebaseService = {
         ...syncData,
         lyricsBullet: deleteField(),
         lyricsShowTs: deleteField(),
+        stageBackdrop: deleteField(),
+        stageScrim: deleteField(),
+        lyricsTwoTone: deleteField(),
         updatedAt: serverTimestamp()
       }, { merge: true });
     } catch (e) {

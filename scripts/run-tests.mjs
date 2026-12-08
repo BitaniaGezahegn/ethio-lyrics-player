@@ -18,9 +18,7 @@ import { parseRoute, buildPath, getRouteTitle } from '../js/router.js';
 import {
   THEMES,
   ThemeManager,
-  STAGE_BACKDROP_PRESETS,
   LYRICS_FONT_STYLES,
-  STAGE_SCRIM_LEVELS,
   normalizeStageThemeId
 } from '../js/theme-manager.js';
 import {
@@ -1109,10 +1107,7 @@ async function run() {
   assert.equal(normalizeStageThemeId('theme-live-stage'), 'theme-apple-kinetic');
   assert.equal(normalizeStageThemeId('theme-ethio-classic'), 'theme-ethio-classic');
   assert.equal(normalizeStageThemeId('theme-cinema-horizon'), 'theme-cinema-horizon');
-  assert.equal(STAGE_BACKDROP_PRESETS.length, 4);
-  assert.ok(STAGE_BACKDROP_PRESETS.every((p) => p.id !== 'auto'), 'Procedural atmospheres must not use Song Cover image backdrop');
   assert.equal(LYRICS_FONT_STYLES.length, 4);
-  assert.equal(STAGE_SCRIM_LEVELS.length, 3);
 
   const mockClassSet = new Set();
   const mockAppEl = {
@@ -1134,32 +1129,40 @@ async function run() {
   assert.ok(
     !themesCss.includes('theme-artwork-ambient') &&
     !themesCss.includes('theme-karaoke-neon') &&
-    !themesCss.includes('stage-backdrop-image'),
-    'themes.css must completely remove legacy themes and full-bleed cover backdrop image'
+    !themesCss.includes('stage-backdrop-image') &&
+    !themesCss.includes('lyrics-bullet') &&
+    !themesCss.includes('lyric-wrap-top'),
+    'themes.css must completely remove legacy themes, cover backdrop image, bullet dot, and two-tone wrap classes'
   );
   assert.ok(
-    themesCss.includes('.lyric-wrap-top') &&
-    themesCss.includes('.lyric-wrap-bottom') &&
-    themesCss.includes('#app[data-stage-backdrop="candlelight"]'),
-    'themes.css must define wrap-only two-tone lyric classes and universal stage atmospheres'
+    themesCss.includes('--lyric-sweep') &&
+    themesCss.includes('.lyric-line-text::after'),
+    'themes.css must define progressive active lyric underline sweep'
   );
   assert.ok(
     !htmlIds.has('stageBackdropImage') &&
+    !htmlIds.has('stageBackdropChips') &&
+    !htmlIds.has('selectStageScrim') &&
+    !htmlIds.has('toggleLyricsTwoTone') &&
     !htmlIds.has('toggleStageMotion') &&
-    htmlIds.has('stageThemeConfigPanel') &&
-    htmlIds.has('stageBackdropChips') &&
+    !htmlIds.has('toggleLyricsBullet') &&
+    !htmlIds.has('toggleLyricsTimestamps') &&
     htmlIds.has('selectLyricsFontStyle') &&
-    htmlIds.has('selectStageScrim') &&
-    htmlIds.has('toggleLyricsTwoTone'),
-    'index.html must exclude stageBackdropImage and include polished Settings theme controls'
+    htmlIds.has('toggleLyricsUnderline') &&
+    htmlIds.has('settingsAudioFxCard') &&
+    htmlIds.has('settingsAudioFxChips') &&
+    htmlIds.has('settingsAudioSpeed') &&
+    htmlIds.has('selectSettingsReverb') &&
+    htmlIds.has('selectEqPreset'),
+    'index.html must exclude removed theme/bullet/timestamp controls and include underline & Audio FX Mastering card'
   );
   assert.ok(
-    appJs.includes('_rebalanceWrappedLyrics(') &&
-    appJs.includes('applyStageBackdropSetting(') &&
+    appJs.includes('_updateActiveLyricSweep(') &&
+    appJs.includes('applyLyricsUnderlineSetting(') &&
     appJs.includes('applyLyricsFontStyleSetting(') &&
-    appJs.includes('applyStageScrimSetting(') &&
-    appJs.includes('applyLyricsTwoToneSetting('),
-    'app.js must implement balanced wrap-only splitting and all theme setting methods'
+    appJs.includes('initSettingsAudioFx(') &&
+    !appJs.includes('_rebalanceWrappedLyrics('),
+    'app.js must implement active underline sweep, Audio FX Settings, and remove wrap-only two-tone splitter'
   );
   console.log('   OK');
 

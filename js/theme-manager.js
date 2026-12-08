@@ -1,5 +1,5 @@
 /**
- * Theme Manager: Unified Lyrics Stage Themes, Procedural Atmospheres & Ethiopic Typography
+ * Theme Manager: Lyrics Stage Themes & Ethiopic Typography
  */
 export const THEMES = [
   {
@@ -31,24 +31,11 @@ export const THEMES = [
   }
 ];
 
-export const STAGE_BACKDROP_PRESETS = [
-  { id: 'default', label: 'Theme Default', swatch: 'linear-gradient(135deg, #e11d48, #3b82f6)' },
-  { id: 'candlelight', label: 'Warm Candle', swatch: 'radial-gradient(circle, #fbbf24 0%, #7c2d12 70%)' },
-  { id: 'midnight-cross', label: 'Midnight Cross', swatch: 'radial-gradient(circle, #fde68a 0%, #1e3a8a 75%)' },
-  { id: 'warm-gold', label: 'Golden Glow', swatch: 'radial-gradient(circle, #f59e0b 0%, #451a03 75%)' }
-];
-
 export const LYRICS_FONT_STYLES = [
   { id: 'poster-black', label: 'Poster Black' },
   { id: 'sacred-serif', label: 'Sacred Serif' },
   { id: 'manuscript', label: 'Manuscript' },
   { id: 'modern', label: 'Modern Sans' }
-];
-
-export const STAGE_SCRIM_LEVELS = [
-  { id: 'light', label: 'Light' },
-  { id: 'balanced', label: 'Balanced' },
-  { id: 'moody', label: 'Moody' }
 ];
 
 const LEGACY_THEME_MAP = {
@@ -93,9 +80,7 @@ export class ThemeManager {
       this.appElement.classList.remove(
         'theme-layout-split',
         'theme-layout-classic',
-        'theme-layout-spotlight',
-        'theme-layout-cinema',
-        'theme-layout-fullbleed'
+        'theme-layout-cinema'
       );
 
       this.appElement.classList.add(selected.id, `theme-layout-${selected.layout}`);

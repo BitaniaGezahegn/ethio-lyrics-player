@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v82';
+const CACHE_NAME = 'ethio-lyrics-cache-v84';
 
 const STATIC_ASSETS = [
   './',

@@ -1,6 +1,6 @@
 /* ==========================================================================
    Modular Theme Definitions - Performance Optimized for 60 FPS
-   3 Distinct Non-Image Stage Themes, Procedural Atmospheres & Wrap-Only Two-Tone
+   3 Distinct Non-Image Stage Themes, Progressive Active Underline & Typefaces
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -10,11 +10,6 @@
   0% { transform: scale(1) translate3d(0, 0, 0); }
   50% { transform: scale(1.12) translate3d(20px, -15px, 0); }
   100% { transform: scale(1) translate3d(0, 0, 0); }
-}
-
-@keyframes cinema-shimmer {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
 }
 
 @keyframes spotlight-flicker {
@@ -28,12 +23,13 @@
 }
 
 /* --------------------------------------------------------------------------
-   Ethiopic Typeface & Contrast Scrim Tokens (Configurable in Settings)
+   Ethiopic Typeface System (Configurable in Settings)
    -------------------------------------------------------------------------- */
 #app {
   --stage-font-ethiopic: 'Noto Sans Ethiopic', 'Abyssinica SIL', 'Inter', sans-serif;
   --stage-lyric-weight: 700;
-  --stage-scrim-dim: 1;
+  --lyric-sweep-gradient: linear-gradient(90deg, var(--art-primary, #e5b95a), #fde68a);
+  --lyric-sweep-glow: rgba(253, 224, 71, 0.55);
 }
 
 #app[data-font-style="poster-black"] {
@@ -56,86 +52,38 @@
   --stage-lyric-weight: 600;
 }
 
-#app[data-stage-scrim="light"] { --stage-scrim-dim: 0.55; }
-#app[data-stage-scrim="balanced"] { --stage-scrim-dim: 1; }
-#app[data-stage-scrim="moody"] { --stage-scrim-dim: 1.45; }
-
-#app[data-stage-scrim="light"] .backdrop-vignette {
-  background: radial-gradient(circle at center, transparent 48%, rgba(0, 0, 0, 0.52) 100%);
-}
-
-#app[data-stage-scrim="moody"] .backdrop-vignette {
-  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.18) 28%, rgba(0, 0, 0, 0.92) 100%);
-}
-
-/* --------------------------------------------------------------------------
-   Universal Procedural Stage Background Atmospheres (Works on ALL 3 Themes)
-   Zero photo clutter — pure GPU gradients & sanctuary light shafts
-   -------------------------------------------------------------------------- */
-#app[data-stage-backdrop="candlelight"] .backdrop-gradient {
-  background:
-    radial-gradient(ellipse at 50% 42%, rgba(255, 198, 108, 0.36) 0%, rgba(180, 92, 24, 0.16) 36%, transparent 68%),
-    radial-gradient(ellipse at 50% 48%, #4f2b14 0%, #241108 46%, #0b0503 100%) !important;
-  opacity: 1 !important;
-}
-
-#app[data-stage-backdrop="midnight-cross"] .backdrop-gradient {
-  background:
-    radial-gradient(ellipse at 50% 30%, rgba(245, 200, 115, 0.30) 0%, rgba(79, 122, 214, 0.24) 38%, transparent 72%),
-    radial-gradient(ellipse at 50% 34%, #182a54 0%, #0b142c 48%, #040711 100%) !important;
-  opacity: 1 !important;
-}
-
-#app[data-stage-backdrop="midnight-cross"] .backdrop-gradient::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 32%;
-  width: min(26vw, 240px);
-  height: min(40vh, 360px);
-  transform: translate(-50%, -50%);
-  background:
-    linear-gradient(to bottom, transparent 43%, rgba(252, 231, 178, 0.14) 48%, rgba(252, 231, 178, 0.14) 52%, transparent 57%),
-    linear-gradient(to right, transparent 47%, rgba(252, 231, 178, 0.14) 49%, rgba(252, 231, 178, 0.14) 51%, transparent 53%);
-  pointer-events: none;
-}
-
-#app[data-stage-backdrop="warm-gold"] .backdrop-gradient {
-  background:
-    radial-gradient(ellipse at 38% 34%, rgba(235, 185, 82, 0.38) 0%, transparent 58%),
-    radial-gradient(ellipse at 50% 38%, #482e12 0%, #271709 45%, #0c0704 100%) !important;
-  opacity: 1 !important;
-}
-
-/* Balanced Wrap-Only Two-Tone Lyrics (Top = Gold, Bottom = White ONLY when wrapped) */
-.lyric-line-text {
-  display: inline-block;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.lyric-line-text.is-wrapped {
-  line-height: 1.32;
-}
-
-.lyric-wrap-top,
-.lyric-wrap-bottom {
-  display: block;
-}
-
-#app.lyrics-two-tone-on .lyric-line.active .lyric-wrap-top {
-  color: #ffd23f;
-}
-
-#app.lyrics-two-tone-on .lyric-line.active .lyric-wrap-bottom {
-  color: #ffffff;
-}
-
 /* Apply chosen Ethiopic typeface to Lyrics Stage */
 #app .lyric-line,
 #app .artist-amharic,
 #app .song-title-amharic {
   font-family: var(--stage-font-ethiopic);
+}
+
+/* --------------------------------------------------------------------------
+   Progressive Active Lyric Underline Fill (GPU-composited scaleX)
+   -------------------------------------------------------------------------- */
+.lyric-line-text {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+}
+
+#app.lyrics-underline-on:not(.lyrics-mode-sheet) .lyric-line.active .lyric-line-text::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: var(--lyric-sweep-gradient);
+  box-shadow: 0 0 8px var(--lyric-sweep-glow), 0 0 2px rgba(255, 255, 255, 0.42);
+  opacity: 0.92;
+  transform-origin: left center;
+  transform: scaleX(var(--lyric-sweep, 0));
+  will-change: transform;
+  pointer-events: none;
 }
 
 /* ==========================================================================
@@ -260,6 +208,11 @@
 /* ==========================================================================
    THEME 2: 1999 Classic (Authentic Ethiopian Broadcast Stage)
    ========================================================================== */
+#app.theme-ethio-classic {
+  --lyric-sweep-gradient: linear-gradient(90deg, #e5b95a, #fef08a);
+  --lyric-sweep-glow: rgba(229, 185, 90, 0.65);
+}
+
 #app.theme-ethio-classic .backdrop-gradient {
   background: radial-gradient(
     ellipse at 48% 45%,
@@ -369,6 +322,11 @@
 /* ==========================================================================
    THEME 3: Cinema Horizon (21:9 Widescreen Theatrical Subtitle Stage)
    ========================================================================== */
+#app.theme-cinema-horizon {
+  --lyric-sweep-gradient: linear-gradient(90deg, #facc15, #fef3c7);
+  --lyric-sweep-glow: rgba(250, 204, 21, 0.65);
+}
+
 #app.theme-cinema-horizon .backdrop-gradient {
   background:
     radial-gradient(ellipse 46% 52% at 50% 8%, rgba(250, 204, 21, 0.24) 0%, rgba(250, 204, 21, 0.06) 44%, transparent 72%),
@@ -384,7 +342,7 @@
   width: min(72vw, 760px);
   height: 75%;
   transform: translateX(-50%);
-  background: radial-gradient(ellipse at 50% 0%, rgba(253, 224, 71, 0.14) 0%, transparent 68%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(253, 224, 71, 0.15) 0%, transparent 68%);
   pointer-events: none;
   animation: spotlight-flicker 5s infinite ease-in-out;
 }
@@ -440,22 +398,22 @@
 
 #app.theme-cinema-horizon .artist-amharic {
   font-size: 1.75rem;
-  color: #facc15;
+  color: #fde68a;
   letter-spacing: 0.04em;
-  text-shadow: 0 0 15px rgba(250, 204, 21, 0.36);
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.42);
 }
 
 #app.theme-cinema-horizon .artist-english {
   letter-spacing: 0.2em;
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.58);
+  color: rgba(254, 243, 199, 0.65);
 }
 
 #app.theme-cinema-horizon .song-title-amharic {
   font-size: 2.35rem;
   letter-spacing: 0.05em;
-  color: #ffffff;
-  text-shadow: 0 4px 25px rgba(250, 204, 21, 0.32);
+  color: #fffbeb;
+  text-shadow: 0 4px 25px rgba(250, 204, 21, 0.36);
 }
 
 #app.theme-cinema-horizon .lyric-line {
@@ -464,19 +422,20 @@
   transform-origin: center center;
   font-size: 2.08rem;
   letter-spacing: 0.03em;
-  color: rgba(255, 255, 255, 0.44);
+  color: rgba(226, 232, 240, 0.42);
   padding: 0.45rem 2rem;
-  opacity: 0.18;
+  opacity: 0.22;
   transform: scale3d(0.91, 0.91, 1) translate3d(0, 0, 0);
-  transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.26s ease;
+  transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.26s ease, color 0.24s ease;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
   contain: style;
 }
 
 #app.theme-cinema-horizon .lyric-line.prev,
 #app.theme-cinema-horizon .lyric-line.next,
 #app.theme-cinema-horizon .lyric-line.near {
-  color: rgba(255, 245, 210, 0.74);
-  opacity: 0.56;
+  color: rgba(254, 243, 199, 0.74);
+  opacity: 0.64;
   transform: scale3d(0.96, 0.96, 1) translate3d(0, 0, 0);
   pointer-events: auto;
   visibility: visible !important;
@@ -484,25 +443,14 @@
 
 #app.theme-cinema-horizon .lyric-line.active {
   font-weight: var(--stage-lyric-weight, 700);
-  color: #fff9db;
+  color: #fffbeb;
   opacity: 1 !important;
   transform: scale3d(1.10, 1.10, 1) translate3d(0, 0, 0);
-  background: linear-gradient(90deg, #ffffff 0%, #fef08a 40%, #ffffff 80%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: cinema-shimmer 4s ease-in-out infinite alternate;
-  text-shadow: 0 0 22px rgba(250, 204, 21, 0.38);
+  text-shadow:
+    0 2px 18px rgba(250, 204, 21, 0.48),
+    0 4px 16px rgba(0, 0, 0, 0.92);
   pointer-events: auto;
   visibility: visible !important;
-}
-
-#app.theme-cinema-horizon.lyrics-two-tone-on .lyric-line.active .lyric-wrap-top {
-  -webkit-text-fill-color: #ffd23f;
-}
-
-#app.theme-cinema-horizon.lyrics-two-tone-on .lyric-line.active .lyric-wrap-bottom {
-  -webkit-text-fill-color: #ffffff;
 }
 
 /* Pre-roll Star Cue on Cinema Horizon */
@@ -690,17 +638,9 @@
   visibility: visible !important;
   display: block !important;
   color: var(--color-gold, #e5b95a) !important;
-  -webkit-text-fill-color: initial !important;
   background: none !important;
   box-shadow: none !important;
   transform: none !important;
-}
-
-#app.lyrics-mode-sheet .lyric-wrap-top,
-#app.lyrics-mode-sheet .lyric-wrap-bottom {
-  display: inline !important;
-  color: inherit !important;
-  -webkit-text-fill-color: initial !important;
 }
 
 /* ==========================================================================
