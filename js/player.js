@@ -39,9 +39,10 @@ export class AudioPlayer {
     this._wantedPlayOnLoad = false;
     this._lastPositionStateMs = 0;
 
-    // CORS-safe 5-band Equalizer
+    // CORS-safe 5-band Equalizer & Mastering FX
     this.equalizer = new AudioEqualizer();
     this.equalizer.loadSavedPreset();
+    this.equalizer.loadSavedAudioFx();
 
     // Web Audio Synthesizer state
     this.audioCtx = null;
@@ -81,10 +82,25 @@ export class AudioPlayer {
 
   setEqPreset(presetId) {
     const resolved = this.equalizer.setPreset(presetId, true);
-    if (resolved !== 'flat' && this.isCorsSafeStream() && !this.isSynthetic) {
+    if (this.equalizer.hasActiveFx() && this.isCorsSafeStream() && !this.isSynthetic) {
       this.equalizer.ensureGraphForElement(this.audioElement, true);
     }
     return resolved;
+  }
+
+  setAudioFx(rawFx) {
+    const fx = this.equalizer.setAudioFx(rawFx, true);
+    const keepPitch = !fx.shiftPitch;
+    if (this.audioElement) {
+      this.audioElement.preservesPitch = keepPitch;
+      if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
+      if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
+      this.audioElement.playbackRate = this.getEffectivePlaybackRate();
+    }
+    if (this.equalizer.hasActiveFx() && this.isCorsSafeStream() && !this.isSynthetic) {
+      this.equalizer.ensureGraphForElement(this.audioElement, true);
+    }
+    return fx;
   }
 
   getEqEnergy() {
@@ -331,8 +347,13 @@ export class AudioPlayer {
       this.audioElement.src = streamUrl;
       this.audioElement.load();
       this.audioElement.volume = this.volume;
+      const fx = this.equalizer?.fx;
+      const keepPitch = fx ? !fx.shiftPitch : true;
+      this.audioElement.preservesPitch = keepPitch;
+      if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
+      if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
       this.audioElement.playbackRate = this.getEffectivePlaybackRate();
-      if (this.equalizer.preset !== 'flat' && this.isCorsSafeStream()) {
+      if (this.equalizer.hasActiveFx() && this.isCorsSafeStream()) {
         this.equalizer.ensureGraphForElement(this.audioElement, true);
       }
     } else if (track.isDemoSynth === true) {
@@ -513,7 +534,8 @@ export class AudioPlayer {
   }
 
   getEffectivePlaybackRate() {
-    return Math.max(0.25, Math.min(4.0, (this.playbackRate || 1.0) * (this.syncRateMultiplier || 1.0)));
+    const fxSpeed = this.equalizer?.fx?.speedRate || 1.0;
+    return Math.max(0.25, Math.min(4.0, (this.playbackRate || 1.0) * (this.syncRateMultiplier || 1.0) * fxSpeed));
   }
 
   setPlaybackRate(rate) {

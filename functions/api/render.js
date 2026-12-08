@@ -304,12 +304,10 @@ async function _handlePost(context) {
       bgMediaType: ['image', 'video'].includes(body.bgMedia.bgMediaType) ? body.bgMedia.bgMediaType : 'none'
     } : null,
     lyricsPrefs: body.lyricsPrefs && typeof body.lyricsPrefs === 'object' ? {
-      bulletEnabled: Boolean(body.lyricsPrefs.bulletEnabled),
       viewMode: body.lyricsPrefs.viewMode === 'sheet' ? 'sheet' : 'synced',
       fontSize: ['compact', 'standard', 'large', 'xlarge'].includes(body.lyricsPrefs.fontSize)
         ? body.lyricsPrefs.fontSize
-        : 'standard',
-      showTimestamps: Boolean(body.lyricsPrefs.showTimestamps)
+        : 'standard'
     } : null,
     createdAt: new Date().toISOString(),
     requestedBy: auth.user.email

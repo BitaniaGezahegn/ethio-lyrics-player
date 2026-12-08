@@ -885,8 +885,6 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
     fontScale,
     twoToneLyrics,
     lineSweep,
-    showTimestamps,
-    bulletEnabled,
     outroAlpha,
     accentPalette,
     fontSpec,
@@ -971,7 +969,7 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
   const lineH = Math.round(fontPx * 1.24);
   const ethFont = (fontSpec && fontSpec.family) || FONT_ETHIOPIC;
   const ethWeight = (fontSpec && fontSpec.weight) || '900';
-  const displayText = showTimestamps ? `[${formatTs(Math.max(0, item.time - (effectiveStartSec || 0)))}] ${item.text}` : item.text;
+  const displayText = item.text;
 
   ctx.save();
   ctx.font = `${ethWeight} ${fontPx}px ${ethFont}`;
@@ -1011,14 +1009,6 @@ function drawSpotlightTwoToneLyrics(ctx, options) {
 
     ctx.fillStyle = (twoToneLyrics && li === 0) ? '#ffd23f' : '#ffffff';
     renderMusicText(ctx, txt, 0, ly, maxWidth, false);
-  }
-
-  if (bulletEnabled && activeIdx >= 0 && lines.length > 0) {
-    const firstW = measureMusicTextWidth(ctx, lines[0]);
-    ctx.fillStyle = '#ffd23f';
-    ctx.beginPath();
-    ctx.arc(-firstW / 2 - 22, startY, 6 * a, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   if (lineSweep && activeIdx >= 0 && maxLineW > 12) {
@@ -1777,8 +1767,6 @@ export function createVideoScene({
 
   const resolvedPalette = palette || extractCoverPalette(createCanvas, bgMedia || coverImg);
   const prefs = track.lyricsPrefs || {};
-  const bulletEnabled = Boolean(prefs.bulletEnabled);
-  const showTimestamps = Boolean(prefs.showTimestamps);
   const sizeChoice = opts.lyricSize || prefs.fontSize || 'auto';
   const fontScale = getLyricsFontScale(sizeChoice, isVertical);
 
@@ -1835,7 +1823,7 @@ export function createVideoScene({
   let cursorY = 0;
   for (let i = 0; i < parsedLyrics.length; i++) {
     const item = parsedLyrics[i];
-    const displayText = showTimestamps ? `[${formatTs(Math.max(0, item.time - startSec))}] ${item.text}` : item.text;
+    const displayText = item.text;
     const wrapped = wrapTextLines(measureCtx, displayText, maxTextWidth);
     const blockH = wrapped.length * lineHeight;
     lyricBlocks.push({
@@ -1995,8 +1983,6 @@ export function createVideoScene({
             fontScale,
             twoToneLyrics,
             lineSweep,
-            showTimestamps,
-            bulletEnabled,
             outroAlpha,
             accentPalette: resolvedPalette,
             fontSpec,
@@ -2391,15 +2377,6 @@ export function createVideoScene({
           drawRoundedRect(lctx, startX, underY, Math.max(6, sweepW), 3, 1.5);
           lctx.fill();
           lctx.restore();
-        }
-
-        if (bulletEnabled && a > 0.05) {
-          const firstW = measureMusicTextWidth(lctx, block.lines[0]);
-          const dotX = isVertical ? -(firstW / 2) - 22 : -22;
-          lctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
-          lctx.beginPath();
-          lctx.arc(dotX, firstLineY, 6 * a, 0, Math.PI * 2);
-          lctx.fill();
         }
 
         lctx.restore();

@@ -65,7 +65,7 @@
 
 <body>
 
-  <div id="app" class="theme-artwork-ambient" data-active-tab="home">
+  <div id="app" class="theme-apple-kinetic theme-layout-split" data-active-tab="home" data-font-style="poster-black">
 
     <!-- Splash / Initial Loading Screen -->
     <div id="appSplashScreen" class="app-splash-screen" aria-hidden="true">
@@ -1166,6 +1166,7 @@
           <div class="lyrics-stage-col">
             <div id="lyricsInstrumentalCue" class="lyrics-instrumental-cue" style="display:none;"
               title="Skip to next verse">
+              <span class="cue-star-icon" aria-hidden="true">✦</span>
               <div class="cue-dots"><span></span><span></span><span></span></div>
               <span id="lyricsCueLabel" class="cue-label">Instrumental</span>
             </div>
@@ -1354,8 +1355,22 @@
               <div class="theme-compact-strip" id="themeOptionsList"></div>
               <div class="theme-compact-info" id="themeActiveDesc">
                 <span class="theme-info-dot">✦</span>
-                <span id="themeDescText">Living fluid ambient mesh dynamically extracted from song artwork with floating
-                  particles.</span>
+                <span id="themeDescText">3D tilted album sleeve, peeking vinyl disc, and dynamic artwork mesh.</span>
+              </div>
+
+              <div id="stageThemeConfigPanel" class="stage-theme-config-panel">
+                <div class="settings-pref-row" style="border-bottom:none; padding-bottom:0;">
+                  <div>
+                    <div style="font-weight:600; font-size:0.86rem; color:#fff;">Ethiopic Typeface</div>
+                    <div style="font-size:0.75rem; color:var(--color-text-dim);">Choose the Amharic lettering style across stage themes</div>
+                  </div>
+                  <select id="selectLyricsFontStyle" class="form-input form-select settings-compact-select">
+                    <option value="poster-black">Poster Black</option>
+                    <option value="sacred-serif">Sacred Serif</option>
+                    <option value="manuscript">Manuscript</option>
+                    <option value="modern">Modern Sans</option>
+                  </select>
+                </div>
               </div>
             </div>
             <div class="settings-card-body" id="settingsPerformanceCard"
@@ -1422,24 +1437,11 @@
 
               <div class="settings-pref-row">
                 <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Active Lyric Bullet Dot</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Show a glowing bullet indicator next to
-                    the active line</div>
+                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Active Lyric Underline</div>
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Progressively fill a glowing underline beneath the active lyric</div>
                 </div>
-                <label class="elm-switch" title="Toggle lyric bullet indicator">
-                  <input type="checkbox" id="toggleLyricsBullet" checked>
-                  <span class="elm-switch-slider"></span>
-                </label>
-              </div>
-
-              <div class="settings-pref-row">
-                <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Show Lyric Timestamps</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Display [mm:ss] timecodes beside each
-                    lyric line</div>
-                </div>
-                <label class="elm-switch" title="Toggle lyric timestamps">
-                  <input type="checkbox" id="toggleLyricsTimestamps">
+                <label class="elm-switch" title="Toggle active lyric progress underline">
+                  <input type="checkbox" id="toggleLyricsUnderline">
                   <span class="elm-switch-slider"></span>
                 </label>
               </div>
@@ -1468,21 +1470,6 @@
                 </label>
               </div>
 
-              <div class="settings-pref-row">
-                <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">Audio Equalizer Preset</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">CORS-safe 5-band tone shaping for local
-                    &amp; verified streams</div>
-                </div>
-                <select id="selectEqPreset" class="form-input settings-pref-select" title="Audio Equalizer Preset">
-                  <option value="flat">Flat (Original)</option>
-                  <option value="tizita">Warm Zema / Begena</option>
-                  <option value="vocal">Choir &amp; Lyrics</option>
-                  <option value="bass">Deep Warmth</option>
-                  <option value="treble">Crisp Acoustic</option>
-                </select>
-              </div>
-
               <div class="settings-pref-row" style="border-bottom:none; padding-bottom:0;">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem; color:#fff;">LRC Lyrics Studio</div>
@@ -1492,6 +1479,103 @@
                 <button id="btnOpenLrcEditorFromSettings" class="btn-pill" style="font-size:0.8rem;" type="button">
                   Open Editor
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3b. Audio FX & Mastering -->
+          <div class="settings-card" id="settingsAudioFxCard">
+            <div class="settings-card-header" style="justify-content:space-between; width:100%;">
+              <div style="display:flex; align-items:center; gap:0.65rem;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 10v3" />
+                  <path d="M6 6v11" />
+                  <path d="M10 3v18" />
+                  <path d="M14 8v7" />
+                  <path d="M18 5v13" />
+                  <path d="M22 10v3" />
+                </svg>
+                <h2>Audio FX &amp; Mastering</h2>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <span class="badge-status-active" id="settingsAudioFxBadge">Original Master</span>
+                <button id="btnSettingsResetAudioFx" class="btn-pill" type="button" style="font-size:0.72rem; padding:0.25rem 0.6rem;">Reset</button>
+              </div>
+            </div>
+            <div class="settings-card-body" style="display:flex; flex-direction:column; gap:0.85rem;">
+              <div id="settingsAudioFxChips" class="settings-fx-preset-grid" role="group" aria-label="Audio FX & Mastering Presets">
+                <button type="button" class="settings-fx-chip active" data-settings-fx="original">
+                  <span class="settings-fx-chip-title">Original Master</span>
+                  <span class="settings-fx-chip-sub">1.0x • Clean</span>
+                </button>
+                <button type="button" class="settings-fx-chip" data-settings-fx="slowed-reverb">
+                  <span class="settings-fx-chip-title">Slowed + Reverb</span>
+                  <span class="settings-fx-chip-sub">0.88x • Cathedral</span>
+                </button>
+                <button type="button" class="settings-fx-chip" data-settings-fx="sacred-reverb">
+                  <span class="settings-fx-chip-title">Sanctuary Reverb</span>
+                  <span class="settings-fx-chip-sub">1.0x • Warm Hall</span>
+                </button>
+                <button type="button" class="settings-fx-chip" data-settings-fx="choir-clarity">
+                  <span class="settings-fx-chip-title">Choir Clarity</span>
+                  <span class="settings-fx-chip-sub">Vocal Presence</span>
+                </button>
+                <button type="button" class="settings-fx-chip" data-settings-fx="8d-ethereal">
+                  <span class="settings-fx-chip-title">8D Spatial</span>
+                  <span class="settings-fx-chip-sub">0.96x • 360° Pan</span>
+                </button>
+                <button type="button" class="settings-fx-chip" data-settings-fx="sped-up">
+                  <span class="settings-fx-chip-title">Uplifting 1.12x</span>
+                  <span class="settings-fx-chip-sub">1.12x • Bright</span>
+                </button>
+              </div>
+
+              <div class="settings-fx-controls-grid">
+                <div class="settings-fx-control-box">
+                  <div class="settings-fx-control-head">
+                    <span>Speed &amp; Tempo</span>
+                    <strong id="settingsAudioSpeedVal">1.00x</strong>
+                  </div>
+                  <input id="settingsAudioSpeed" type="range" min="0.75" max="1.25" step="0.01" value="1.00" class="settings-fx-slider" aria-label="Audio FX Speed">
+                </div>
+
+                <div class="settings-fx-control-box">
+                  <div class="settings-fx-control-head">
+                    <span>Reverb Space</span>
+                  </div>
+                  <select id="selectSettingsReverb" class="form-input form-select settings-compact-select" style="width:100%;" aria-label="Reverb Space">
+                    <option value="none">None (Dry)</option>
+                    <option value="room">Room</option>
+                    <option value="cathedral">Cathedral</option>
+                    <option value="deep">Deep Sanctuary</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="settings-fx-toggles-row">
+                <label class="settings-fx-pill-toggle">
+                  <input type="checkbox" id="toggleSettingsPitchShift">
+                  <span>Tape Pitch Shift</span>
+                </label>
+                <label class="settings-fx-pill-toggle">
+                  <input type="checkbox" id="toggleSettings8d">
+                  <span>8D Spatial Pan</span>
+                </label>
+              </div>
+
+              <div class="settings-pref-row" style="border-bottom:none; padding-bottom:0; padding-top:0.25rem;">
+                <div>
+                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">5-Band Equalizer Tone</div>
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Fine-tune EQ curve independently of mastering presets</div>
+                </div>
+                <select id="selectEqPreset" class="form-input settings-pref-select" title="Audio Equalizer Preset">
+                  <option value="flat">Flat (Original)</option>
+                  <option value="tizita">Warm Zema / Begena</option>
+                  <option value="vocal">Choir &amp; Lyrics</option>
+                  <option value="bass">Deep Warmth</option>
+                  <option value="treble">Crisp Acoustic</option>
+                </select>
               </div>
             </div>
           </div>

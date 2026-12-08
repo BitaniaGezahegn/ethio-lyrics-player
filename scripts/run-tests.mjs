@@ -16,6 +16,12 @@ import { shouldCompressAudio, chooseTargetBitrateKbps } from '../js/utils/media-
 import { Mp3Encoder } from '../js/libs/lamejs.esm.js';
 import { parseRoute, buildPath, getRouteTitle } from '../js/router.js';
 import {
+  THEMES,
+  ThemeManager,
+  LYRICS_FONT_STYLES,
+  normalizeStageThemeId
+} from '../js/theme-manager.js';
+import {
   onRequestPost as uploadPostHandler,
   onRequestGet as uploadGetHandler,
   onRequestDelete as uploadDeleteHandler,
@@ -1080,6 +1086,84 @@ async function run() {
   assert.ok(html.includes('id="videoStudioOnlyClipLyrics" type="checkbox" checked'), 'Clip lyrics checkbox must be checked by default');
   assert.ok(html.includes('id="videoStudioHistoryDetails"') && !html.includes('id="videoStudioHistoryDetails" open'), 'Workflow history details must be collapsed by default');
   assert.ok(html.includes('id="videoStudioPreviewCanvas"'), 'Video Studio must include live preview canvas');
+  console.log('   OK');
+
+  console.log('19. Testing Unified Lyrics Stage Themes & Configurable Settings...');
+  assert.equal(THEMES.length, 3, 'Lyrics stage must expose 3 distinct non-image themes');
+  assert.ok(
+    !THEMES.some((t) => [
+      'theme-artwork-ambient',
+      'theme-karaoke-neon',
+      'theme-sacred-player',
+      'theme-minimal-devotion',
+      'theme-live-stage'
+    ].includes(t.id)),
+    'Removed legacy and photo-backdrop themes must not remain in THEMES'
+  );
+  assert.equal(normalizeStageThemeId('theme-artwork-ambient'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-karaoke-neon'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-sacred-player'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-minimal-devotion'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-live-stage'), 'theme-apple-kinetic');
+  assert.equal(normalizeStageThemeId('theme-ethio-classic'), 'theme-ethio-classic');
+  assert.equal(normalizeStageThemeId('theme-cinema-horizon'), 'theme-cinema-horizon');
+  assert.equal(LYRICS_FONT_STYLES.length, 4);
+
+  const mockClassSet = new Set();
+  const mockAppEl = {
+    classList: {
+      add: (...cls) => cls.forEach((c) => mockClassSet.add(c)),
+      remove: (...cls) => cls.forEach((c) => mockClassSet.delete(c)),
+      contains: (c) => mockClassSet.has(c)
+    }
+  };
+  const tm = new ThemeManager(mockAppEl);
+  assert.equal(tm.currentTheme, 'theme-apple-kinetic');
+  tm.applyTheme('theme-ethio-classic');
+  assert.ok(mockClassSet.has('theme-ethio-classic') && mockClassSet.has('theme-layout-classic'));
+  assert.ok(!mockClassSet.has('theme-apple-kinetic') && !mockClassSet.has('theme-layout-split'));
+  tm.applyTheme('theme-cinema-horizon');
+  assert.ok(mockClassSet.has('theme-cinema-horizon') && mockClassSet.has('theme-layout-cinema'));
+
+  const themesCss = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+  assert.ok(
+    !themesCss.includes('theme-artwork-ambient') &&
+    !themesCss.includes('theme-karaoke-neon') &&
+    !themesCss.includes('stage-backdrop-image') &&
+    !themesCss.includes('lyrics-bullet') &&
+    !themesCss.includes('lyric-wrap-top'),
+    'themes.css must completely remove legacy themes, cover backdrop image, bullet dot, and two-tone wrap classes'
+  );
+  assert.ok(
+    themesCss.includes('--lyric-sweep') &&
+    themesCss.includes('.lyric-line-text::after'),
+    'themes.css must define progressive active lyric underline sweep'
+  );
+  assert.ok(
+    !htmlIds.has('stageBackdropImage') &&
+    !htmlIds.has('stageBackdropChips') &&
+    !htmlIds.has('selectStageScrim') &&
+    !htmlIds.has('toggleLyricsTwoTone') &&
+    !htmlIds.has('toggleStageMotion') &&
+    !htmlIds.has('toggleLyricsBullet') &&
+    !htmlIds.has('toggleLyricsTimestamps') &&
+    htmlIds.has('selectLyricsFontStyle') &&
+    htmlIds.has('toggleLyricsUnderline') &&
+    htmlIds.has('settingsAudioFxCard') &&
+    htmlIds.has('settingsAudioFxChips') &&
+    htmlIds.has('settingsAudioSpeed') &&
+    htmlIds.has('selectSettingsReverb') &&
+    htmlIds.has('selectEqPreset'),
+    'index.html must exclude removed theme/bullet/timestamp controls and include underline & Audio FX Mastering card'
+  );
+  assert.ok(
+    appJs.includes('_updateActiveLyricSweep(') &&
+    appJs.includes('applyLyricsUnderlineSetting(') &&
+    appJs.includes('applyLyricsFontStyleSetting(') &&
+    appJs.includes('initSettingsAudioFx(') &&
+    !appJs.includes('_rebalanceWrappedLyrics('),
+    'app.js must implement active underline sweep, Audio FX Settings, and remove wrap-only two-tone splitter'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

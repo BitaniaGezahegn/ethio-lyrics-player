@@ -1,58 +1,68 @@
 /**
- * Theme Manager: Handles modular themes and dynamic artwork atmosphere
+ * Theme Manager: Lyrics Stage Themes & Ethiopic Typography
  */
 export const THEMES = [
   {
-    id: 'theme-artwork-ambient',
-    name: 'Dynamic Ambient',
-    description: 'Living fluid ambient mesh dynamically extracted from song artwork with floating particles.',
-    badge: 'Dynamic Art',
-    previewGradient: 'linear-gradient(135deg, #e11d48, #2563eb, #0f172a)'
+    id: 'theme-apple-kinetic',
+    name: 'Kinetic Canvas',
+    description: '3D tilted album sleeve, peeking vinyl disc, and dynamic artwork mesh.',
+    badge: '3D Sleeve',
+    layout: 'split',
+    thumbClass: 'screen-thumb-kinetic',
+    previewGradient: 'linear-gradient(135deg, #ec4899, #8b5cf6, #1e1b4b)'
   },
   {
     id: 'theme-ethio-classic',
     name: '1999 Classic',
-    description: 'Authentic 1999 Ethiopian TV broadcast style with deep crimson vignette and vinyl disc.',
-    badge: 'Classic 1999',
+    description: 'Heritage Ethiopian TV broadcast frame with spinning vinyl and crimson-gold glow.',
+    badge: 'Broadcast',
+    layout: 'classic',
+    thumbClass: 'screen-thumb-classic',
     previewGradient: 'linear-gradient(135deg, #991b1b, #450a0a, #e5b95a)'
-  },
-  {
-    id: 'theme-apple-kinetic',
-    name: 'Kinetic Canvas',
-    description: '3D physical album sleeve, fluid ambient gradient mesh, and Apple Music depth-of-field blur.',
-    badge: 'Kinetic Glass',
-    previewGradient: 'linear-gradient(135deg, #ec4899, #8b5cf6, #1e1b4b)'
   },
   {
     id: 'theme-cinema-horizon',
     name: 'Cinema Horizon',
-    description: '21:9 Widescreen theatrical concert stage with golden spotlight beams and letterbox framing.',
-    badge: 'Cinematic',
+    description: '21:9 widescreen theatrical letterbox stage with overhead gold beam & centered subtitles.',
+    badge: '21:9 Cinema',
+    layout: 'cinema',
+    thumbClass: 'screen-thumb-cinema',
     previewGradient: 'linear-gradient(135deg, #ca8a04, #1c1917, #000000)'
-  },
-  {
-    id: 'theme-karaoke-neon',
-    name: 'Cyber Neon',
-    description: 'Cyberpunk nightclub stage with electric cyan & magenta glow and counter-rotating rings.',
-    badge: 'Cyber Neon',
-    previewGradient: 'linear-gradient(135deg, #06b6d4, #d946ef, #020617)'
   }
 ];
+
+export const LYRICS_FONT_STYLES = [
+  { id: 'poster-black', label: 'Poster Black' },
+  { id: 'sacred-serif', label: 'Sacred Serif' },
+  { id: 'manuscript', label: 'Manuscript' },
+  { id: 'modern', label: 'Modern Sans' }
+];
+
+const LEGACY_THEME_MAP = {
+  'theme-artwork-ambient': 'theme-apple-kinetic',
+  'theme-karaoke-neon': 'theme-apple-kinetic',
+  'theme-tiktok-reels': 'theme-apple-kinetic',
+  'theme-spotify-modern': 'theme-apple-kinetic',
+  'theme-sacred-player': 'theme-apple-kinetic',
+  'theme-minimal-devotion': 'theme-apple-kinetic',
+  'theme-live-stage': 'theme-apple-kinetic'
+};
+
+export function normalizeStageThemeId(themeId) {
+  const mapped = LEGACY_THEME_MAP[themeId] || themeId;
+  return THEMES.some((t) => t.id === mapped) ? mapped : 'theme-apple-kinetic';
+}
 
 export class ThemeManager {
   constructor(appElement) {
     this.appElement = appElement;
-    this.currentTheme = localStorage.getItem('lyrics_app_theme') || 'theme-artwork-ambient';
-
-    // Backwards compatibility alias for removed/legacy themes
-    if (this.currentTheme === 'theme-tiktok-reels' || this.currentTheme === 'theme-spotify-modern') {
-      this.currentTheme = 'theme-artwork-ambient';
-    }
-
+    const saved = (typeof localStorage !== 'undefined' && localStorage.getItem('lyrics_app_theme')) || 'theme-apple-kinetic';
+    this.currentTheme = normalizeStageThemeId(saved);
     this.onThemeChangeCallbacks = [];
 
-    // Ensure the saved theme is applied immediately on construction
-    this.applyTheme(this.currentTheme);
+    if (this.appElement) {
+      this.applyTheme(this.currentTheme);
+    }
   }
 
   init() {
@@ -60,22 +70,30 @@ export class ThemeManager {
   }
 
   applyTheme(themeId) {
-    if (themeId === 'theme-tiktok-reels' || themeId === 'theme-spotify-modern') {
-      themeId = 'theme-artwork-ambient';
+    const resolvedId = normalizeStageThemeId(themeId);
+    const selected = THEMES.find((t) => t.id === resolvedId) || THEMES[0];
+    this.currentTheme = selected.id;
+
+    if (this.appElement) {
+      THEMES.forEach((t) => this.appElement.classList.remove(t.id));
+      Object.keys(LEGACY_THEME_MAP).forEach((legacy) => this.appElement.classList.remove(legacy));
+      this.appElement.classList.remove(
+        'theme-layout-split',
+        'theme-layout-classic',
+        'theme-layout-cinema'
+      );
+
+      this.appElement.classList.add(selected.id, `theme-layout-${selected.layout}`);
     }
 
-    // Remove existing theme classes
-    THEMES.forEach(t => this.appElement.classList.remove(t.id));
-    this.appElement.classList.remove('theme-tiktok-reels');
-    this.appElement.classList.remove('theme-spotify-modern');
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('lyrics_app_theme', selected.id);
+      }
+    } catch { }
 
-    // Find selected theme
-    const selected = THEMES.find(t => t.id === themeId) || THEMES[0];
-    this.currentTheme = selected.id;
-    this.appElement.classList.add(selected.id);
-    localStorage.setItem('lyrics_app_theme', selected.id);
-
-    this.onThemeChangeCallbacks.forEach(cb => cb(selected));
+    this.onThemeChangeCallbacks.forEach((cb) => cb(selected));
+    return selected;
   }
 
   onThemeChange(cb) {
@@ -86,4 +104,3 @@ export class ThemeManager {
     return THEMES;
   }
 }
-
