@@ -526,6 +526,17 @@ async function _handleGet(context) {
         }
       }
 
+      const specStart = matchedSpec ? Math.max(0, Number(matchedSpec.startSec) || 0) : 0;
+      const specEnd = matchedSpec ? Number(matchedSpec.endSec) : 0;
+      const specDur = matchedSpec
+        ? (isFinite(specEnd) && specEnd > specStart ? (specEnd - specStart) : Math.max(1, Number(matchedSpec.duration) || 0))
+        : 0;
+      const specSpeed = matchedSpec?.audioFx?.speedRate ? Math.max(0.75, Math.min(1.25, Number(matchedSpec.audioFx.speedRate) || 1)) : 1;
+      const specOutDur = specDur > 0 ? (specDur / specSpeed) : 0;
+      const specFps = matchedSpec ? (Number(matchedSpec.fps) === 60 ? 60 : 30) : null;
+      const specFormatCount = matchedSpec && matchedSpec.format === 'both' ? 2 : 1;
+      const specTotalFrames = (specOutDur > 0 && specFps) ? Math.ceil(specOutDur * specFps) * specFormatCount : null;
+
       return {
         id: run.id,
         runNumber: run.run_number,
@@ -534,11 +545,14 @@ async function _handleGet(context) {
         conclusion: run.conclusion,
         createdAt: run.created_at,
         runStartedAt: run.run_started_at || run.created_at,
+        updatedAt: run.updated_at || null,
         htmlUrl: run.html_url,
         currentStep,
         trackTitle: matchedSpec ? matchedSpec.title : '',
         format: matchedSpec ? matchedSpec.format : '',
-        fps: matchedSpec ? matchedSpec.fps : null,
+        fps: specFps,
+        clipDurationSec: specOutDur > 0 ? Math.round(specOutDur * 10) / 10 : null,
+        totalFrames: specTotalFrames,
         estimatedTotalSec: matchedSpec ? matchedSpec.estimatedRenderSec : null,
         artifacts
       };

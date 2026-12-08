@@ -1056,8 +1056,13 @@ async function run() {
   assert.ok(
     appJs.includes('toggleR2CleanerDrawer(') &&
     appJs.includes('renderR2CleanerList(') &&
-    appJs.includes('cleanSelectedR2Files('),
-    'app.js must implement interactive R2 Storage Cleaner methods'
+    appJs.includes('cleanSelectedR2Files(') &&
+    appJs.includes('_calibrateRenderThroughput('),
+    'app.js must implement interactive R2 Storage Cleaner and calibrated render estimation methods'
+  );
+  assert.ok(
+    css.includes('.render-job-header') && css.includes('.video-studio-est-range'),
+    'style.css must include responsive render-job-header and structured estimate banner styles'
   );
   assert.ok(
     fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8').includes("val.startsWith('render-bg/')"),

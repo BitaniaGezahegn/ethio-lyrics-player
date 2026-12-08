@@ -204,7 +204,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v76';
+    this.cacheVersion = 'v77';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -12624,22 +12624,91 @@ class LyricsApp {
     this._syncAudioFxSummaryAndLive();
   }
 
+  _getRenderCalibration() {
+    try {
+      const raw = localStorage.getItem('ethio_render_perf_calibration');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Number.isFinite(parsed.framesPerSec) && parsed.framesPerSec > 5 && parsed.samples > 0) {
+        return parsed;
+      }
+    } catch { }
+    return null;
+  }
+
+  _calibrateRenderThroughput(runs) {
+    if (!Array.isArray(runs) || runs.length === 0) return;
+    const samples = [];
+    for (const run of runs) {
+      if (run.status !== 'completed' || run.conclusion !== 'success') continue;
+      const totalFrames = Number(run.totalFrames);
+      const startMs = Date.parse(run.runStartedAt || run.createdAt || '');
+      const endMs = Date.parse(run.updatedAt || '');
+      if (!Number.isFinite(totalFrames) || totalFrames < 180 || !Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+      const wallSec = (endMs - startMs) / 1000;
+      if (wallSec < 18 || wallSec > 7200) continue;
+      // Subtract ~22s runner setup + R2 upload overhead to isolate render+encode rate
+      const setupSec = run.format === 'both' ? 30 : 22;
+      const workSec = Math.max(8, wallSec - setupSec);
+      const fpsThroughput = totalFrames / workSec;
+      if (fpsThroughput >= 6 && fpsThroughput <= 120) {
+        samples.push({ fpsThroughput, wallSec, totalFrames });
+      }
+    }
+    if (samples.length === 0) return;
+
+    const sorted = samples.map((s) => s.fpsThroughput).sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const medianFps = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    try {
+      localStorage.setItem('ethio_render_perf_calibration', JSON.stringify({
+        framesPerSec: Math.round(medianFps * 10) / 10,
+        samples: samples.length,
+        updatedAt: Date.now()
+      }));
+      this._updateVideoStudioEstimate();
+    } catch { }
+  }
+
   _estimateRenderSeconds(cfg) {
     const clipDur = Math.max(1, cfg.outputDurationSec || (cfg.endSec - cfg.startSec));
     const formatCount = cfg.format === 'both' ? 2 : 1;
     const totalFrames = Math.ceil(clipDur * cfg.fps) * formatCount;
-    // Calibrated for @napi-rs/canvas + libx264 fast on GitHub Actions 4-vCPU runner
+    const ro = cfg.renderOptions || {};
+
+    // Complexity multiplier based on active canvas & FFmpeg effects
     const hasCustomVideoBg = Boolean(this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video' && isFullBleedVideoTheme(cfg.theme));
-    const framesPerSec = hasCustomVideoBg
-      ? 34
-      : (cfg.theme === 'theme-apple-kinetic' ? 42 : 52);
-    const renderSec = Math.max(8, Math.round(totalFrames / framesPerSec));
-    const totalEstSec = 15 + renderSec;
+    let complexity = 1.0;
+    if (hasCustomVideoBg) complexity *= 1.42;
+    if (cfg.theme === 'theme-apple-kinetic') complexity *= 1.12;
+    if (ro.filmGrain !== false) complexity *= 1.08;
+    if (ro.particlesEnabled !== false) complexity *= 1.05;
+    if (ro.audioReactive !== false || ro.spectrumRing !== false) complexity *= 1.05;
+    if (ro.highContrastLyrics !== false) complexity *= 1.04;
+    if (cfg.audioFx && cfg.audioFx.preset && cfg.audioFx.preset !== 'original') complexity *= 1.06;
+
+    const cal = this._getRenderCalibration();
+    const baseThroughput = cal ? cal.framesPerSec : 54;
+    const effectiveFps = Math.max(14, baseThroughput / complexity);
+
+    // GitHub Actions runner setup (checkout + cache restore + font verify + R2 upload)
+    const setupSec = (formatCount === 2 ? 32 : 24) + (hasCustomVideoBg ? 8 : 0);
+    const renderSec = Math.max(8, Math.round(totalFrames / effectiveFps));
+    const totalEstSec = setupSec + renderSec;
+
+    // Tighter confidence band when calibrated from actual runner history
+    const lowFactor = cal ? 0.86 : 0.78;
+    const highFactor = cal ? 1.18 : 1.28;
     return {
       clipDur,
       totalFrames,
-      minSec: Math.max(15, Math.round(totalEstSec * 0.78)),
-      maxSec: Math.max(22, Math.round(totalEstSec * 1.3)),
+      setupSec,
+      renderSec,
+      calibrated: Boolean(cal),
+      calibrationSamples: cal ? cal.samples : 0,
+      effectiveFps: Math.round(effectiveFps * 10) / 10,
+      minSec: Math.max(20, Math.round(totalEstSec * lowFactor)),
+      maxSec: Math.max(28, Math.round(totalEstSec * highFactor)),
       estSec: totalEstSec
     };
   }
@@ -12664,8 +12733,18 @@ class LyricsApp {
       return;
     }
     const est = this._estimateRenderSeconds(cfg);
-    this.videoStudioEstimateText.textContent =
-      `Est. ${this._formatEstDuration(est.minSec)} – ${this._formatEstDuration(est.maxSec)} in cloud • ${est.totalFrames.toLocaleString()} frames (${this._formatTimelineSec(est.clipDur)} @ ${cfg.fps} FPS)`;
+    const badgeClass = est.calibrated ? 'video-studio-est-badge is-calibrated' : 'video-studio-est-badge';
+    const badgeLabel = est.calibrated
+      ? `Calibrated (${est.calibrationSamples} run${est.calibrationSamples === 1 ? '' : 's'})`
+      : 'Cloud Estimate';
+
+    this.videoStudioEstimateText.innerHTML = `
+      <div class="video-studio-est-top">
+        <span class="video-studio-est-range">Est. ${this._formatEstDuration(est.minSec)} – ${this._formatEstDuration(est.maxSec)}</span>
+        <span class="${badgeClass}">${escapeHtml(badgeLabel)}</span>
+      </div>
+      <div class="video-studio-est-sub">${est.totalFrames.toLocaleString()} frames (${this._formatTimelineSec(est.clipDur)} @ ${cfg.fps} FPS) • ~${est.setupSec}s setup + ~${this._formatEstDuration(est.renderSec)} render</div>
+    `;
   }
 
   async _ensureVideoStudioFontsLoaded(fontStyle) {
@@ -13400,9 +13479,11 @@ class LyricsApp {
       const subEl = card.querySelector('.render-job-eta-sub');
       const fillEl = card.querySelector('.render-progress-fill');
       if (subEl) {
-        subEl.textContent = remSec > 0
-          ? `${stepLabel} • Elapsed ${this._formatEstDuration(elapsedSec)} • Est. ~${this._formatEstDuration(remSec)} left`
-          : `${stepLabel} • Elapsed ${this._formatEstDuration(elapsedSec)} • Finalizing...`;
+        const isUploading = /upload/i.test(stepLabel);
+        const tailText = isUploading
+          ? 'Uploading MP4 to R2...'
+          : (remSec > 0 ? `Est. ~${this._formatEstDuration(remSec)} left` : 'Wrapping up...');
+        subEl.textContent = `${stepLabel} • ${this._formatEstDuration(elapsedSec)} elapsed • ${tailText}`;
       }
       if (fillEl) {
         fillEl.style.width = `${pct}%`;
@@ -13426,15 +13507,21 @@ class LyricsApp {
       const r2Files = Array.isArray(data.r2Files) ? data.r2Files : [];
       const ongoingRuns = runs.filter((r) => r.status !== 'completed');
       const historyRuns = runs.filter((r) => r.status === 'completed');
+      this._calibrateRenderThroughput(historyRuns);
 
       // 1. Ongoing Jobs with Live ETA & Progress
       if (this.videoStudioOngoingSection && this.videoStudioOngoingList) {
         this.videoStudioOngoingList.innerHTML = '';
         if (ongoingRuns.length > 0) {
           this.videoStudioOngoingSection.style.display = 'flex';
+          const fallbackCfg = this._getVideoStudioConfig();
+          const fallbackEst = fallbackCfg.track && fallbackCfg.rangeValid
+            ? this._estimateRenderSeconds(fallbackCfg).estSec
+            : 240;
+
           ongoingRuns.forEach((run) => {
             const startedMs = run.runStartedAt ? Date.parse(run.runStartedAt) : (run.createdAt ? Date.parse(run.createdAt) : Date.now());
-            const estTotalSec = Number(run.estimatedTotalSec) || 60;
+            const estTotalSec = Number(run.estimatedTotalSec) || fallbackEst;
             const stepLabel = run.currentStep || (run.status === 'queued' ? 'Queued on GitHub...' : 'Rendering in cloud...');
             const titleText = run.trackTitle
               ? `${run.trackTitle}${run.format ? ` (${run.format})` : ''}`
@@ -13444,16 +13531,14 @@ class LyricsApp {
               : '';
 
             const card = document.createElement('div');
-            card.className = 'render-job-card';
-            card.style.flexDirection = 'column';
-            card.style.alignItems = 'stretch';
+            card.className = 'render-job-card is-ongoing';
             card.setAttribute('data-run-started-ms', String(startedMs));
             card.setAttribute('data-est-sec', String(estTotalSec));
             card.setAttribute('data-step-label', stepLabel);
             card.innerHTML = `
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem;">
+              <div class="render-job-header">
                 <div class="render-job-meta">
-                  <div class="render-job-title">${escapeHtml(titleText)}</div>
+                  <div class="render-job-title" title="${escapeHtml(titleText)}">${escapeHtml(titleText)}</div>
                   <div class="render-job-sub render-job-eta-sub">${escapeHtml(stepLabel)}</div>
                 </div>
                 <div class="render-job-controls">
@@ -13482,11 +13567,20 @@ class LyricsApp {
         r2Files.forEach((file) => {
           const card = document.createElement('div');
           card.className = 'render-job-card';
+          const rawName = String(file.name || file.key || 'render.mp4');
+          const prettyMatch = rawName.match(/^(.+?)_(9x16|16x9)_render_\d+_[\w-]+\.mp4$/i);
+          const displayTitle = prettyMatch
+            ? `${prettyMatch[1].replace(/_/g, ' ')} (${prettyMatch[2].replace('x', ':')})`
+            : rawName;
           const mb = file.size ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : '';
+          const uploadedMs = file.uploaded ? Date.parse(file.uploaded) : 0;
+          const ageLabel = uploadedMs > 0 ? this._formatR2Age(Math.max(0, Date.now() - uploadedMs)) : '';
+          const metaParts = ['R2 Ready MP4', mb, ageLabel].filter(Boolean).join(' • ');
+
           card.innerHTML = `
             <div class="render-job-meta">
-              <div class="render-job-title">${escapeHtml(file.name || file.key)}</div>
-              <div class="render-job-sub">R2 Ready MP4 ${mb ? `• ${mb}` : ''}</div>
+              <div class="render-job-title" title="${escapeHtml(rawName)}">${escapeHtml(displayTitle)}</div>
+              <div class="render-job-sub" title="${escapeHtml(rawName)}">${escapeHtml(metaParts)}</div>
             </div>
             <div class="render-job-controls">
               <span class="render-status-pill completed">Ready</span>
