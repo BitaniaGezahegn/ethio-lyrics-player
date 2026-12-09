@@ -1666,11 +1666,11 @@
               <div
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
-                  <div style="font-weight:600; font-size:0.86rem;">Interactive Tour / የመተግበሪያ መመሪያ</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Replay the quick spotlight tour of ELM buttons &amp; pages</div>
+                  <div style="font-weight:600; font-size:0.86rem;">Welcome Guide / የመተግበሪያ መመሪያ</div>
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Revisit the bilingual intro tour &amp; sign-in options</div>
                 </div>
                 <button id="btnOpenWelcomeGuide" class="btn-pill" style="font-size:0.8rem;" type="button">
-                  Start Tour
+                  Open Guide
                 </button>
               </div>
 
@@ -2342,6 +2342,61 @@
                   <button type="button" class="btn-pill video-studio-chip" data-audio-fx="choir-clarity">Choir Clarity</button>
                   <button type="button" class="btn-pill video-studio-chip" data-audio-fx="8d-ethereal">8D Spatial</button>
                   <button type="button" class="btn-pill video-studio-chip" data-audio-fx="sped-up">Uplifting (1.12x)</button>
+                </div>
+
+                <!-- Vocal & Instrumental Stem Separator -->
+                <div id="videoStudioStemPanel" class="video-studio-subpanel">
+                  <div class="video-studio-bg-head">
+                    <span class="video-studio-section-label" style="margin:0;">Vocal &amp; Instrumental Separator</span>
+                    <span id="videoStudioStemBadge" style="font-size:0.71rem; color:var(--color-text-dim); font-weight:600;">Full Mix</span>
+                  </div>
+                  <div id="videoStudioStemModeChips" class="video-studio-chip-row">
+                    <button type="button" class="btn-pill video-studio-chip active" data-stem-mode="full">Full Mix</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-stem-mode="vocals">Vocals Only</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-stem-mode="instrumental">Instrumental Only</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-stem-mode="custom">Custom Mix</button>
+                  </div>
+                  <div class="video-studio-stem-controls-row">
+                    <div class="video-studio-field" style="flex:1; min-width:170px;">
+                      <label for="videoStudioStemEngine">Separation Engine</label>
+                      <select id="videoStudioStemEngine" class="form-input">
+                        <option value="dsp" selected>Fast DSP (Instant Preview)</option>
+                        <option value="ai">AI Demucs (Studio Quality)</option>
+                      </select>
+                    </div>
+                    <button id="btnVideoStudioSeparateAi" type="button" class="btn-pill video-studio-stem-ai-btn"
+                      title="Run AI HTDemucs neural vocal/instrumental separation on this clip (~172MB model cached on first run)">
+                      Separate with AI
+                    </button>
+                  </div>
+                  <div id="videoStudioStemProgressWrap" class="video-studio-stem-progress" style="display:none;">
+                    <div class="video-studio-stem-progress-track">
+                      <div id="videoStudioStemProgressBar" class="video-studio-stem-progress-fill" style="width:0%;"></div>
+                    </div>
+                    <span id="videoStudioStemStatus" style="font-size:0.71rem; color:var(--color-text-dim);">Ready</span>
+                  </div>
+                  <div id="videoStudioStemSliders" class="video-studio-grid" style="display:none;">
+                    <div class="video-studio-field">
+                      <label for="videoStudioVocalGain">Vocals Level (<span id="videoStudioVocalGainLabel">100%</span>)</label>
+                      <input id="videoStudioVocalGain" type="range" min="0" max="150" step="5" value="100" class="video-studio-preview-slider" style="margin:0.38rem 0;">
+                    </div>
+                    <div class="video-studio-field">
+                      <label for="videoStudioInstGain">Instrumental Level (<span id="videoStudioInstGainLabel">100%</span>)</label>
+                      <input id="videoStudioInstGain" type="range" min="0" max="150" step="5" value="100" class="video-studio-preview-slider" style="margin:0.38rem 0;">
+                    </div>
+                  </div>
+                  <div class="video-studio-stem-export-row">
+                    <select id="videoStudioStemExportFormat" class="form-input video-studio-stem-fmt-select" aria-label="Stem export format">
+                      <option value="mp3" selected>MP3 (192k)</option>
+                      <option value="wav">WAV (Lossless)</option>
+                    </select>
+                    <button id="btnVideoStudioDownloadVocals" type="button" class="btn-pill video-studio-stem-dl-btn">
+                      Download Vocals
+                    </button>
+                    <button id="btnVideoStudioDownloadInst" type="button" class="btn-pill video-studio-stem-dl-btn">
+                      Download Instrumental
+                    </button>
+                  </div>
                 </div>
               </div>
 

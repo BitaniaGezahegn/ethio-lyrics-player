@@ -27,6 +27,11 @@ import {
   normalizeAudioFxOptions,
   normalizeClipIntroFx
 } from '../js/utils/video-audio-fx.js';
+import {
+  buildFfmpegStemSeparatorFilter,
+  normalizeStemMixOptions,
+  resolveStemGains
+} from '../js/utils/audio-stem-separator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -329,7 +334,60 @@ function runFfmpegSync(args, contextLabel) {
   }
 }
 
-function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec, audioFx, normalizeAudio, smoothFades, preRollSec = 0, clipIntroFx = 'off' }) {
+function trySeparateStemsAiCloud({ audioPath, startSec, sourceClipSec, stemCfg, tmpDir }) {
+  const clipSrcWav = path.join(tmpDir, 'stem_src.wav');
+  const demucsOutDir = path.join(tmpDir, 'demucs_out');
+  const mixedStemWav = path.join(tmpDir, 'stem_ai_mixed.wav');
+
+  try {
+    execFileSync('python3', ['-m', 'demucs', '--help'], { stdio: 'pipe' });
+  } catch {
+    console.warn('Python demucs not available in runner; falling back to FFmpeg DSP stem separation.');
+    return '';
+  }
+
+  runFfmpegSync([
+    '-y',
+    '-ss', startSec.toFixed(3),
+    '-t', sourceClipSec.toFixed(3),
+    '-i', audioPath,
+    '-c:a', 'pcm_s16le',
+    '-ar', '44100',
+    '-ac', '2',
+    clipSrcWav
+  ], 'FFmpeg trim for AI Demucs failed');
+
+  console.log('Running Python Demucs (htdemucs --two-stems=vocals)...');
+  execFileSync(
+    'python3',
+    ['-m', 'demucs', '--two-stems=vocals', '-n', 'htdemucs', '-o', demucsOutDir, clipSrcWav],
+    { stdio: 'pipe' }
+  );
+
+  const stemDir = path.join(demucsOutDir, 'htdemucs', 'stem_src');
+  const vocalsWav = path.join(stemDir, 'vocals.wav');
+  const instWav = path.join(stemDir, 'no_vocals.wav');
+  if (!fs.existsSync(vocalsWav) || !fs.existsSync(instWav)) {
+    throw new Error('Demucs did not emit vocals.wav and no_vocals.wav');
+  }
+
+  runFfmpegSync([
+    '-y',
+    '-i', vocalsWav,
+    '-i', instWav,
+    '-filter_complex',
+    `[0:a]volume=${stemCfg.vocalGain.toFixed(3)}[v];[1:a]volume=${stemCfg.instGain.toFixed(3)}[i];[v][i]amix=inputs=2:normalize=0,alimiter=limit=0.96[outa]`,
+    '-map', '[outa]',
+    '-c:a', 'pcm_s16le',
+    '-ar', '48000',
+    '-ac', '2',
+    mixedStemWav
+  ], 'FFmpeg AI stem mix failed');
+
+  return mixedStemWav;
+}
+
+function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec, audioFx, stemMix = null, normalizeAudio, smoothFades, preRollSec = 0, clipIntroFx = 'off' }) {
   const filters = buildFfmpegAudioFilters(audioFx, {
     normalizeAudio,
     smoothFades,
@@ -339,29 +397,77 @@ function prepareProcessedAudio({ audioPath, destWavPath, startSec, sourceClipSec
   });
   const preOutSec = preRollSec > 0 ? (preRollSec / Math.max(0.5, Number(audioFx?.speedRate) || 1.0)) : 0;
   const sfxSpec = buildFfmpegIntroSfxSpec(clipIntroFx, preOutSec);
+  const stemCfg = resolveStemGains(stemMix);
 
-  const plainArgs = [
-    '-y',
-    '-ss', startSec.toFixed(3),
-    '-t', sourceClipSec.toFixed(3),
-    '-i', audioPath,
-    ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
-    '-c:a', 'pcm_s16le',
-    '-ar', '48000',
-    '-ac', '2',
-    destWavPath
-  ];
+  let effectiveInputPath = audioPath;
+  let effectiveStartSec = startSec;
+  let dspStemFilter = '';
 
-  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d}, intro=${clipIntroFx})...`);
+  if (stemCfg.isActive) {
+    if (stemCfg.engine === 'ai') {
+      try {
+        const aiWav = trySeparateStemsAiCloud({
+          audioPath,
+          startSec,
+          sourceClipSec,
+          stemCfg,
+          tmpDir: path.dirname(destWavPath)
+        });
+        if (aiWav) {
+          effectiveInputPath = aiWav;
+          effectiveStartSec = 0;
+        } else {
+          dspStemFilter = buildFfmpegStemSeparatorFilter(stemCfg, '[0:a]', '[stemed]');
+        }
+      } catch (aiErr) {
+        console.warn(`AI Demucs failed (${aiErr.message}), falling back to DSP stem separation.`);
+        dspStemFilter = buildFfmpegStemSeparatorFilter(stemCfg, '[0:a]', '[stemed]');
+      }
+    } else {
+      dspStemFilter = buildFfmpegStemSeparatorFilter(stemCfg, '[0:a]', '[stemed]');
+    }
+  }
+
+  const inputTrimArgs = effectiveStartSec > 0
+    ? ['-ss', effectiveStartSec.toFixed(3), '-t', sourceClipSec.toFixed(3)]
+    : (effectiveInputPath === audioPath ? ['-ss', '0', '-t', sourceClipSec.toFixed(3)] : []);
+
+  const plainArgs = dspStemFilter
+    ? [
+        '-y',
+        ...inputTrimArgs,
+        '-i', effectiveInputPath,
+        '-filter_complex',
+        `${dspStemFilter};[stemed]${filters.length > 0 ? filters.join(',') : 'anull'}[outa]`,
+        '-map', '[outa]',
+        '-c:a', 'pcm_s16le',
+        '-ar', '48000',
+        '-ac', '2',
+        destWavPath
+      ]
+    : [
+        '-y',
+        ...inputTrimArgs,
+        '-i', effectiveInputPath,
+        ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+        '-c:a', 'pcm_s16le',
+        '-ar', '48000',
+        '-ac', '2',
+        destWavPath
+      ];
+
+  console.log(`Pre-processing audio (${audioFx.preset}, ${audioFx.speedRate}x, pitch=${audioFx.shiftPitch ? 'shift' : 'keep'}, reverb=${audioFx.reverbLevel}, 8D=${audioFx.spatial8d}, stem=${stemCfg.stemMode}/${stemCfg.engine}, intro=${clipIntroFx})...`);
   if (sfxSpec) {
-    const songChain = `[0:a]aresample=48000,aformat=channel_layouts=stereo${filters.length > 0 ? `,${filters.join(',')}` : ''}[song]`;
+    const songPrefix = dspStemFilter
+      ? `${dspStemFilter};[stemed]aresample=48000,aformat=channel_layouts=stereo`
+      : `[0:a]aresample=48000,aformat=channel_layouts=stereo`;
+    const songChain = `${songPrefix}${filters.length > 0 ? `,${filters.join(',')}` : ''}[song]`;
     const sfxChain = `[1:a]aresample=48000,aformat=channel_layouts=stereo,${sfxSpec.sfxFilter}[sfx]`;
     const mixChain = `[song][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[outa]`;
     const sfxArgs = [
       '-y',
-      '-ss', startSec.toFixed(3),
-      '-t', sourceClipSec.toFixed(3),
-      '-i', audioPath,
+      ...inputTrimArgs,
+      '-i', effectiveInputPath,
       '-f', 'lavfi',
       '-i', sfxSpec.lavfiInput,
       '-filter_complex', `${songChain};${sfxChain};${mixChain}`,
@@ -702,6 +808,7 @@ async function main() {
 
   const opts = jobSpec.renderOptions && typeof jobSpec.renderOptions === 'object' ? jobSpec.renderOptions : {};
   const audioFx = normalizeAudioFxOptions(jobSpec.audioFx);
+  const stemMix = normalizeStemMixOptions(jobSpec.stemMix);
   const needEnergy = opts.audioReactive !== false || opts.spectrumRing !== false;
   const clipDurationSec = Math.max(0.5, endSec - startSec);
   const processedAudioPath = path.join(tmpDir, 'processed_audio.wav');
@@ -711,6 +818,7 @@ async function main() {
     startSec,
     sourceClipSec: clipDurationSec,
     audioFx,
+    stemMix,
     normalizeAudio: opts.normalizeAudio !== false,
     smoothFades: opts.smoothFades !== false,
     preRollSec,

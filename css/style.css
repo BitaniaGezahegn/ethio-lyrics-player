@@ -11214,6 +11214,75 @@ elm-logo {
   margin-bottom: 0.25rem;
 }
 
+.video-studio-stem-controls-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.video-studio-stem-ai-btn {
+  font-size: 0.74rem;
+  padding: 0.44rem 0.78rem;
+  border-color: rgba(229, 185, 90, 0.42);
+  color: #fde68a;
+  background: rgba(229, 185, 90, 0.1);
+  white-space: nowrap;
+}
+
+.video-studio-stem-ai-btn:hover:not(:disabled) {
+  background: rgba(229, 185, 90, 0.2);
+}
+
+.video-studio-stem-ai-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.video-studio-stem-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.video-studio-stem-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.video-studio-stem-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-gold, #e5b95a), #fde68a);
+  transition: width 0.2s ease;
+}
+
+.video-studio-stem-export-row {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+  margin-top: 0.1rem;
+}
+
+.video-studio-stem-fmt-select {
+  width: auto !important;
+  min-width: 112px;
+  font-size: 0.73rem !important;
+  padding: 0.34rem 0.6rem !important;
+}
+
+.video-studio-stem-dl-btn {
+  font-size: 0.73rem;
+  padding: 0.36rem 0.68rem;
+  flex: 1;
+  min-width: 120px;
+  justify-content: center;
+}
+
 .video-studio-lyric-picker {
   margin-top: 0.55rem;
   border-radius: 11px;

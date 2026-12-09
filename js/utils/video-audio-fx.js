@@ -3,6 +3,7 @@
  * Consumed by both browser Web Audio live audition (js/app.js) and
  * headless FFmpeg pre-processing (scripts/render-video.mjs).
  */
+import { normalizeStemMixOptions, resolveStemGains } from './audio-stem-separator.js';
 
 export const AUDIO_FX_PRESETS = {
   original: {
@@ -308,7 +309,16 @@ export class VideoAudioFxPreview {
     this.graphReady = false;
     this.corsBlocked = false;
     this.currentFx = normalizeAudioFxOptions({});
+    this.currentStemMix = normalizeStemMixOptions({});
     this._impulseCache = new Map();
+    this._bypassGain = null;
+    this._stemMixBus = null;
+    this._dspVocalGain = null;
+    this._dspInstGain = null;
+    this._aiVocalGain = null;
+    this._aiInstGain = null;
+    this._aiStems = null;
+    this._aiActiveNodes = null;
   }
 
   _ensureAudioElement() {
@@ -354,6 +364,72 @@ export class VideoAudioFxPreview {
 
       const ctx = this.audioCtx;
       this.sourceNode = ctx.createMediaElementSource(this.audioEl);
+
+      // Stem Separation Bus (Bypass vs Real-Time DSP Mid/Side Crossover vs AI Buffer Nodes)
+      this._bypassGain = ctx.createGain();
+      this._bypassGain.gain.value = 1;
+
+      this._stemMixBus = ctx.createGain();
+      this._stemMixBus.gain.value = 0;
+
+      this._dspVocalGain = ctx.createGain();
+      this._dspVocalGain.gain.value = 1;
+      this._dspInstGain = ctx.createGain();
+      this._dspInstGain.gain.value = 1;
+
+      this._aiVocalGain = ctx.createGain();
+      this._aiVocalGain.gain.value = 1;
+      this._aiInstGain = ctx.createGain();
+      this._aiInstGain.gain.value = 1;
+
+      const splitter = ctx.createChannelSplitter(2);
+      const midSum = ctx.createGain();
+      midSum.gain.value = 0.5;
+      splitter.connect(midSum, 0);
+      splitter.connect(midSum, 1);
+
+      // Low-end (< 220 Hz) always feeds Instrumental
+      const instLow = ctx.createBiquadFilter();
+      instLow.type = 'lowpass';
+      instLow.frequency.value = 220;
+      midSum.connect(instLow);
+      instLow.connect(this._dspInstGain);
+
+      // Center Vocal Band (220 Hz - 7.6 kHz)
+      const vocHp = ctx.createBiquadFilter();
+      vocHp.type = 'highpass';
+      vocHp.frequency.value = 220;
+      const vocLp = ctx.createBiquadFilter();
+      vocLp.type = 'lowpass';
+      vocLp.frequency.value = 7600;
+      midSum.connect(vocHp);
+      vocHp.connect(vocLp);
+      vocLp.connect(this._dspVocalGain);
+
+      // Side channel ((L - R) * 0.6) feeds Stereo Instrumental
+      const sideLPlus = ctx.createGain();
+      sideLPlus.gain.value = 0.6;
+      const sideRMinus = ctx.createGain();
+      sideRMinus.gain.value = -0.6;
+      const sideRPlus = ctx.createGain();
+      sideRPlus.gain.value = 0.6;
+      const sideLMinus = ctx.createGain();
+      sideLMinus.gain.value = -0.6;
+      const sideMerger = ctx.createChannelMerger(2);
+      splitter.connect(sideLPlus, 0);
+      splitter.connect(sideRMinus, 1);
+      sideLPlus.connect(sideMerger, 0, 0);
+      sideRMinus.connect(sideMerger, 0, 0);
+      splitter.connect(sideRPlus, 1);
+      splitter.connect(sideLMinus, 0);
+      sideRPlus.connect(sideMerger, 0, 1);
+      sideLMinus.connect(sideMerger, 0, 1);
+      const sideHp = ctx.createBiquadFilter();
+      sideHp.type = 'highpass';
+      sideHp.frequency.value = 220;
+      sideMerger.connect(sideHp);
+      sideHp.connect(this._dspInstGain);
+
       this.lowShelf = ctx.createBiquadFilter();
       this.lowShelf.type = 'lowshelf';
       this.lowShelf.frequency.value = 130;
@@ -385,7 +461,17 @@ export class VideoAudioFxPreview {
       this.compressor.threshold.value = -16;
       this.compressor.ratio.value = 2.4;
 
-      this.sourceNode.connect(this.lowShelf);
+      this.sourceNode.connect(this._bypassGain);
+      this.sourceNode.connect(splitter);
+      this._bypassGain.connect(this.lowShelf);
+      this._dspVocalGain.connect(this._stemMixBus);
+      this._dspInstGain.connect(this._stemMixBus);
+      this._stemMixBus.connect(this.lowShelf);
+
+      this._aiVocalGain.connect(this.lowShelf);
+      this._aiInstGain.connect(this.lowShelf);
+
+      this.lowShelf.connect(this.midPeak);
       this.lowShelf.connect(this.midPeak);
       this.midPeak.connect(this.highShelf);
 
@@ -405,15 +491,76 @@ export class VideoAudioFxPreview {
     }
   }
 
-  applyFx(rawFx) {
+  applyStemMix(rawStemMix) {
+    const resolved = resolveStemGains(rawStemMix);
+    this.currentStemMix = resolved;
+    if (!this.graphReady || !this.audioCtx) return;
+
+    if (this._aiVocalGain && this._aiInstGain) {
+      this._aiVocalGain.gain.value = resolved.vocalGain;
+      this._aiInstGain.gain.value = resolved.instGain;
+    }
+
+    if (this._bypassGain && this._stemMixBus && this._dspVocalGain && this._dspInstGain) {
+      if (!resolved.isActive) {
+        this._bypassGain.gain.value = 1.0;
+        this._stemMixBus.gain.value = 0;
+      } else {
+        this._bypassGain.gain.value = 0;
+        this._stemMixBus.gain.value = 1.0;
+        this._dspVocalGain.gain.value = resolved.vocalGain;
+        this._dspInstGain.gain.value = resolved.instGain;
+      }
+    }
+  }
+
+  setAiStemBuffers(stemData) {
+    if (!stemData || !stemData.vocals || !stemData.instrumental) {
+      this._aiStems = null;
+      return;
+    }
+    this._aiStems = stemData;
+  }
+
+  clearAiStemBuffers() {
+    this._stopAiNodes();
+    this._aiStems = null;
+  }
+
+  _stopAiNodes() {
+    if (!this._aiActiveNodes) return;
+    try { this._aiActiveNodes.vocSrc.stop(); } catch { }
+    try { this._aiActiveNodes.instSrc.stop(); } catch { }
+    try { this._aiActiveNodes.vocSrc.disconnect(); } catch { }
+    try { this._aiActiveNodes.instSrc.disconnect(); } catch { }
+    this._aiActiveNodes = null;
+  }
+
+  _hasMatchingAiStems(sourceSec) {
+    if (!this._aiStems || !this.audioCtx) return false;
+    if (this.currentStemMix?.engine !== 'ai' || !this.currentStemMix?.isActive) return false;
+    const s = Number(sourceSec) || 0;
+    return s >= (this._aiStems.startSec - 0.15) && s < (this._aiStems.endSec - 0.05);
+  }
+
+  applyFx(rawFx, rawStemMix = null) {
     const fx = normalizeAudioFxOptions(rawFx);
     this.currentFx = fx;
+    if (rawStemMix !== null) {
+      this.applyStemMix(rawStemMix);
+    }
     if (this.audioEl) {
       this.audioEl.playbackRate = fx.speedRate;
       const keepPitch = !fx.shiftPitch;
       this.audioEl.preservesPitch = keepPitch;
       if ('mozPreservesPitch' in this.audioEl) this.audioEl.mozPreservesPitch = keepPitch;
       if ('webkitPreservesPitch' in this.audioEl) this.audioEl.webkitPreservesPitch = keepPitch;
+    }
+    if (this._aiActiveNodes) {
+      try {
+        this._aiActiveNodes.vocSrc.playbackRate.value = fx.speedRate;
+        this._aiActiveNodes.instSrc.playbackRate.value = fx.speedRate;
+      } catch { }
     }
     if (!this.graphReady || !this.audioCtx) return;
 
@@ -458,6 +605,7 @@ export class VideoAudioFxPreview {
     this._ensureAudioElement();
     if (!this.audioEl) return;
     if (this.currentUrl === clean) return;
+    this.clearAiStemBuffers();
     this.currentUrl = clean;
     this.corsBlocked = false;
     this.audioEl.crossOrigin = 'anonymous';
@@ -465,14 +613,57 @@ export class VideoAudioFxPreview {
     this.audioEl.load();
   }
 
-  async playFromSourceTime(sourceSec, rawFx, introOpts = null) {
+  async playFromSourceTime(sourceSec, rawFx, introOpts = null, rawStemMix = null) {
     this._ensureAudioElement();
     if (!this.audioEl || !this.currentUrl) return;
     this._ensureGraph();
-    this.applyFx(rawFx);
+    this.applyFx(rawFx, rawStemMix);
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
       try { await this.audioCtx.resume(); } catch { }
     }
+    this._stopAiNodes();
+
+    if (this._hasMatchingAiStems(sourceSec) && this._aiVocalGain && this._aiInstGain) {
+      try { this.audioEl.pause(); } catch { }
+      try {
+        const ctx = this.audioCtx;
+        const { vocals, instrumental, sampleRate, startSec } = this._aiStems;
+        const sr = sampleRate || 48000;
+        const makeBuf = (stem) => {
+          const buf = ctx.createBuffer(2, stem.left.length, sr);
+          buf.copyToChannel(stem.left, 0);
+          buf.copyToChannel(stem.right, 1);
+          return buf;
+        };
+        const vocSrc = ctx.createBufferSource();
+        vocSrc.buffer = makeBuf(vocals);
+        vocSrc.playbackRate.value = this.currentFx.speedRate || 1.0;
+
+        const instSrc = ctx.createBufferSource();
+        instSrc.buffer = makeBuf(instrumental);
+        instSrc.playbackRate.value = this.currentFx.speedRate || 1.0;
+
+        vocSrc.connect(this._aiVocalGain);
+        instSrc.connect(this._aiInstGain);
+
+        const offsetSec = Math.max(0, (Number(sourceSec) || 0) - (Number(startSec) || 0));
+        const now = ctx.currentTime + 0.01;
+        vocSrc.start(now, offsetSec);
+        instSrc.start(now, offsetSec);
+        this._aiActiveNodes = { vocSrc, instSrc };
+
+        if (introOpts && introOpts.preRollSec >= 0.35 && introOpts.introMode && introOpts.introMode !== 'off') {
+          const delayMs = Math.max(0, ((introOpts.lyricStartSec || 0) - (Number(sourceSec) || 0)) * 1000);
+          if (delayMs > 120) {
+            this.playPreRollSfx(introOpts.introMode, delayMs / 1000);
+          }
+        }
+        return;
+      } catch {
+        this._stopAiNodes();
+      }
+    }
+
     try {
       this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
       await this.audioEl.play();
@@ -539,6 +730,10 @@ export class VideoAudioFxPreview {
   }
 
   seekToSourceTime(sourceSec) {
+    if (this._aiActiveNodes) {
+      this.playFromSourceTime(sourceSec, this.currentFx, null, this.currentStemMix);
+      return;
+    }
     if (!this.audioEl || !this.currentUrl) return;
     try {
       this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
@@ -546,6 +741,7 @@ export class VideoAudioFxPreview {
   }
 
   pause() {
+    this._stopAiNodes();
     if (this.audioEl) {
       try { this.audioEl.pause(); } catch { }
     }

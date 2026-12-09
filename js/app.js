@@ -25,7 +25,7 @@ import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { parseRoute, buildPath, getRouteTitle } from './router.js';
 import { createVideoScene, isFullBleedVideoTheme } from './video-canvas-renderer.js';
-import { probeLocalGpuRenderCapabilities, renderVideoLocallyGpu } from './local-gpu-renderer.js';
+import { decodeTrackSegmentAudio, probeLocalGpuRenderCapabilities, renderVideoLocallyGpu } from './local-gpu-renderer.js';
 import {
   AUDIO_FX_PRESETS,
   VideoAudioFxPreview,
@@ -34,6 +34,14 @@ import {
   normalizeClipIntroFx,
   resolveClipTiming
 } from './utils/video-audio-fx.js';
+import {
+  encodeStereoToMp3Blob,
+  encodeStereoToWavBlob,
+  normalizeStemMixOptions,
+  resolveStemGains,
+  separateStemsAiDemucs,
+  separateStemsDsp
+} from './utils/audio-stem-separator.js';
 import './components/elm-logo.js';
 
 let _qrCodeModulePromise = null;
@@ -220,7 +228,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.1.0';
-    this.cacheVersion = 'v100';
+    this.cacheVersion = 'v101';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -471,13 +479,8 @@ class LyricsApp {
     this._splashDismissed = true;
     setTimeout(() => {
       if (this.appSplashScreen) this.appSplashScreen.style.display = 'none';
-    }, 380);
-    setTimeout(() => {
-      if (!this._initialAuthResolved) {
-        this._initialAuthResolved = true;
-      }
       this.maybeShowOnboarding();
-    }, 500);
+    }, 380);
   }
 
   initOnboarding() {
@@ -1180,6 +1183,21 @@ class LyricsApp {
     this.videoStudioAudioWarmth = document.getElementById('videoStudioAudioWarmth');
     this.videoStudioAudioPitchShift = document.getElementById('videoStudioAudioPitchShift');
     this.videoStudioAudio8d = document.getElementById('videoStudioAudio8d');
+    this.videoStudioStemModeChips = document.getElementById('videoStudioStemModeChips');
+    this.videoStudioStemBadge = document.getElementById('videoStudioStemBadge');
+    this.videoStudioStemEngine = document.getElementById('videoStudioStemEngine');
+    this.btnVideoStudioSeparateAi = document.getElementById('btnVideoStudioSeparateAi');
+    this.videoStudioStemProgressWrap = document.getElementById('videoStudioStemProgressWrap');
+    this.videoStudioStemProgressBar = document.getElementById('videoStudioStemProgressBar');
+    this.videoStudioStemStatus = document.getElementById('videoStudioStemStatus');
+    this.videoStudioStemSliders = document.getElementById('videoStudioStemSliders');
+    this.videoStudioVocalGain = document.getElementById('videoStudioVocalGain');
+    this.videoStudioVocalGainLabel = document.getElementById('videoStudioVocalGainLabel');
+    this.videoStudioInstGain = document.getElementById('videoStudioInstGain');
+    this.videoStudioInstGainLabel = document.getElementById('videoStudioInstGainLabel');
+    this.videoStudioStemExportFormat = document.getElementById('videoStudioStemExportFormat');
+    this.btnVideoStudioDownloadVocals = document.getElementById('btnVideoStudioDownloadVocals');
+    this.btnVideoStudioDownloadInst = document.getElementById('btnVideoStudioDownloadInst');
     this.videoStudioShowLyrics = document.getElementById('videoStudioShowLyrics');
     this.videoStudioPreRollStar = document.getElementById('videoStudioPreRollStar');
     this.videoStudioTwoToneLyrics = document.getElementById('videoStudioTwoToneLyrics');
@@ -2321,6 +2339,40 @@ class LyricsApp {
         if (!chip) return;
         this._applyVideoStudioAudioFxPreset(chip.dataset.audioFx || 'original');
       });
+    }
+    if (this.videoStudioStemModeChips) {
+      this.videoStudioStemModeChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-stem-mode]');
+        if (!chip) return;
+        this._applyVideoStudioStemMode(chip.dataset.stemMode || 'full');
+      });
+    }
+    if (this.videoStudioStemEngine) {
+      this.videoStudioStemEngine.addEventListener('change', () => {
+        this._syncStemMixUI();
+        this._saveVideoStudioPrefs();
+        this._restartPreviewAuditionIfPlaying();
+      });
+    }
+    [this.videoStudioVocalGain, this.videoStudioInstGain].forEach((el) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        this._videoStudioStemMode = 'custom';
+        this._syncStemMixUI();
+        this._syncAudioFxSummaryAndLive();
+      });
+      el.addEventListener('change', () => {
+        this._saveVideoStudioPrefs();
+      });
+    });
+    if (this.btnVideoStudioSeparateAi) {
+      this.btnVideoStudioSeparateAi.addEventListener('click', () => this.runVideoStudioAiStemSeparation());
+    }
+    if (this.btnVideoStudioDownloadVocals) {
+      this.btnVideoStudioDownloadVocals.addEventListener('click', () => this.downloadVideoStudioStem('vocals'));
+    }
+    if (this.btnVideoStudioDownloadInst) {
+      this.btnVideoStudioDownloadInst.addEventListener('click', () => this.downloadVideoStudioStem('instrumental'));
     }
     if (this.videoStudioAudioSpeed) {
       this.videoStudioAudioSpeed.addEventListener('input', () => {
@@ -12721,6 +12773,11 @@ class LyricsApp {
     if (this.videoStudioEndCard) this.videoStudioEndCard.checked = true;
     if (this.videoStudioHookText) this.videoStudioHookText.value = '';
     this._applyVideoStudioAudioFxPreset('original');
+    this._videoStudioStemMode = 'full';
+    if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = 'dsp';
+    if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
+    if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
+    this._syncStemMixUI();
     this._syncVideoStudioRangeVisibility();
     this._syncVideoStudioScreenCards();
     this._syncVideoStudioBgChips();
@@ -12921,6 +12978,7 @@ class LyricsApp {
       if (spatial8d) parts.push('8D');
       this.videoStudioAudioFxSummary.textContent = parts.join(' • ');
     }
+    const stemMix = this._getVideoStudioStemMix();
     if (this._videoAudioFxPreview && this._videoStudioAuditionEnabled) {
       this._videoAudioFxPreview.applyFx({
         preset: foundMatch ? matchedPreset : 'original',
@@ -12929,7 +12987,7 @@ class LyricsApp {
         reverbLevel: reverb,
         warmthPreset: warmth,
         spatial8d
-      });
+      }, stemMix);
     }
     const bgVideoEl = (this._videoStudioCustomBg && this._videoStudioCustomBg.kind === 'video')
       ? this._videoStudioCustomBg.mediaEl
@@ -12955,6 +13013,7 @@ class LyricsApp {
         if (audioUrl) {
           if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
           this._videoAudioFxPreview.loadSource(audioUrl);
+          this._videoAudioFxPreview.setAiStemBuffers(this._getMatchingCachedAiStems(cfg));
           const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
           const baseStart = cfg.audioStartSec ?? cfg.startSec;
           const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
@@ -12966,7 +13025,8 @@ class LyricsApp {
             cfg.audioFx,
             cfg.rangeMode === 'clip'
               ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
-              : null
+              : null,
+            cfg.stemMix
           );
         }
       }
@@ -13121,6 +13181,283 @@ class LyricsApp {
     this._syncAudioLeadControls();
   }
 
+  _getVideoStudioStemMix() {
+    const mode = this._videoStudioStemMode || 'full';
+    const engine = this.videoStudioStemEngine ? this.videoStudioStemEngine.value : 'dsp';
+    const vocalGain = this.videoStudioVocalGain ? (Number(this.videoStudioVocalGain.value) || 0) / 100 : 1.0;
+    const instGain = this.videoStudioInstGain ? (Number(this.videoStudioInstGain.value) || 0) / 100 : 1.0;
+    return normalizeStemMixOptions({ stemMode: mode, engine, vocalGain, instGain });
+  }
+
+  _getVideoStudioStemCacheKey(cfg) {
+    const track = cfg?.track;
+    if (!track) return '';
+    const baseStart = cfg.audioStartSec ?? cfg.startSec ?? 0;
+    const endSec = cfg.endSec ?? 0;
+    const audioKey = track.id || track.audio || track.audioUrl || track.title || '';
+    return `${audioKey}|${Number(baseStart).toFixed(2)}|${Number(endSec).toFixed(2)}`;
+  }
+
+  _getMatchingCachedAiStems(cfg) {
+    if (!this._videoStudioAiStemCache || !cfg) return null;
+    const key = this._getVideoStudioStemCacheKey(cfg);
+    return (key && this._videoStudioAiStemCache.cacheKey === key) ? this._videoStudioAiStemCache : null;
+  }
+
+  _syncStemMixUI() {
+    const stemMix = this._getVideoStudioStemMix();
+    this._videoStudioStemMode = stemMix.stemMode;
+
+    if (this.videoStudioStemModeChips) {
+      this.videoStudioStemModeChips.querySelectorAll('[data-stem-mode]').forEach((chip) => {
+        chip.classList.toggle('active', chip.dataset.stemMode === stemMix.stemMode);
+      });
+    }
+
+    if (this.videoStudioStemSliders) {
+      this.videoStudioStemSliders.style.display = stemMix.stemMode === 'custom' ? 'grid' : 'none';
+    }
+    if (this.videoStudioVocalGain) {
+      this.videoStudioVocalGain.value = String(Math.round(stemMix.vocalGain * 100));
+    }
+    if (this.videoStudioVocalGainLabel) {
+      this.videoStudioVocalGainLabel.textContent = `${Math.round(stemMix.vocalGain * 100)}%`;
+    }
+    if (this.videoStudioInstGain) {
+      this.videoStudioInstGain.value = String(Math.round(stemMix.instGain * 100));
+    }
+    if (this.videoStudioInstGainLabel) {
+      this.videoStudioInstGainLabel.textContent = `${Math.round(stemMix.instGain * 100)}%`;
+    }
+
+    const cfg = this._getVideoStudioConfig ? this._getVideoStudioConfig() : null;
+    const hasAi = Boolean(cfg && this._getMatchingCachedAiStems(cfg));
+    if (this.videoStudioStemBadge) {
+      const modeMap = {
+        full: 'Full Mix',
+        vocals: 'Vocals Only',
+        instrumental: 'Instrumental Only',
+        custom: `Vocals ${Math.round(stemMix.vocalGain * 100)}% / Inst ${Math.round(stemMix.instGain * 100)}%`
+      };
+      const engineTag = stemMix.engine === 'ai'
+        ? (hasAi ? 'AI Ready' : 'AI Demucs')
+        : 'Fast DSP';
+      this.videoStudioStemBadge.textContent = stemMix.stemMode === 'full'
+        ? (hasAi ? 'Full Mix • AI Cached' : 'Full Mix')
+        : `${modeMap[stemMix.stemMode]} • ${engineTag}`;
+      this.videoStudioStemBadge.style.color = stemMix.stemMode !== 'full' || hasAi
+        ? 'var(--color-gold, #e5b95a)'
+        : 'var(--color-text-dim)';
+    }
+    if (this.btnVideoStudioSeparateAi && !this._isSeparatingAiStems) {
+      this.btnVideoStudioSeparateAi.textContent = hasAi ? 'Re-separate with AI' : 'Separate with AI';
+    }
+  }
+
+  _applyVideoStudioStemMode(mode) {
+    this._videoStudioStemMode = mode || 'full';
+    if (mode === 'vocals') {
+      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
+      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '0';
+    } else if (mode === 'instrumental') {
+      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '0';
+      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
+    } else if (mode === 'full') {
+      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
+      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
+    }
+    this._syncStemMixUI();
+    this._saveVideoStudioPrefs();
+    this._restartPreviewAuditionIfPlaying();
+  }
+
+  _restartPreviewAuditionIfPlaying() {
+    if (!this._previewPlayRaf || !this._videoStudioAuditionEnabled || !this._previewSceneCfg) return;
+    const cfg = this._getVideoStudioConfig();
+    this._previewSceneCfg = cfg;
+    const audioUrl = cfg.track ? (cfg.track.audio || cfg.track.audioUrl || '') : '';
+    if (!audioUrl || !this._videoAudioFxPreview) return;
+
+    const baseStart = cfg.audioStartSec ?? cfg.startSec;
+    const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
+    const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
+    const outSec = ratio * (cfg.outputDurationSec || sourceSpan);
+    const activeStretch = Math.max(0.5, sourceSpan / (cfg.audioFx?.speedRate || 1.0));
+    const srcSec = baseStart + Math.min(1, outSec / activeStretch) * sourceSpan;
+    const introOpts = cfg.rangeMode === 'clip'
+      ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
+      : null;
+
+    const aiCached = this._getMatchingCachedAiStems(cfg);
+    this._videoAudioFxPreview.setAiStemBuffers(aiCached);
+    this._videoAudioFxPreview.playFromSourceTime(srcSec, cfg.audioFx, introOpts, cfg.stemMix);
+  }
+
+  async _ensureClipStemsForExport(cfg, engineOverride = null) {
+    const track = cfg?.track;
+    if (!track) throw new Error('Select a Mezmur first.');
+    if (!cfg.rangeValid) throw new Error('End time must be greater than Start time.');
+
+    const baseStart = cfg.audioStartSec ?? cfg.startSec;
+    const endSec = cfg.endSec;
+    const targetEngine = engineOverride || cfg.stemMix?.engine || 'dsp';
+    const cacheKey = this._getVideoStudioStemCacheKey(cfg);
+
+    if (targetEngine === 'ai' && this._videoStudioAiStemCache?.cacheKey === cacheKey) {
+      return this._videoStudioAiStemCache;
+    }
+
+    const setProgress = (pct, msg) => {
+      if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'flex';
+      if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+      if (this.videoStudioStemStatus && msg) this.videoStudioStemStatus.textContent = msg;
+    };
+
+    const segment = await decodeTrackSegmentAudio({
+      audioBlob: track.audioBlob || null,
+      audioUrl: track.audio || track.audioUrl || '',
+      startSec: baseStart,
+      endSec,
+      onStatus: (m) => setProgress(8, m)
+    });
+
+    if (targetEngine === 'ai') {
+      const result = await separateStemsAiDemucs({
+        left: segment.left,
+        right: segment.right,
+        sampleRate: segment.sampleRate,
+        onProgress: ({ phase, pct }) => {
+          const scaled = phase === 'model' ? Math.round(pct * 0.4) : Math.round(40 + pct * 0.6);
+          setProgress(scaled);
+        },
+        onStatus: (m) => setProgress(null, m)
+      });
+      const cached = {
+        cacheKey,
+        startSec: baseStart,
+        endSec,
+        vocals: result.vocals,
+        instrumental: result.instrumental,
+        sampleRate: result.sampleRate,
+        engine: 'ai'
+      };
+      this._videoStudioAiStemCache = cached;
+      if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
+      this._videoAudioFxPreview.setAiStemBuffers(cached);
+      return cached;
+    }
+
+    setProgress(55, 'Separating Vocals & Instrumental (DSP)...');
+    const dsp = separateStemsDsp(segment.left, segment.right, segment.sampleRate);
+    setProgress(100, dsp.isMonoFallback ? 'Separated (Mono Spectral DSP)' : 'Separated (Stereo Mid/Side DSP)');
+    return {
+      cacheKey,
+      startSec: baseStart,
+      endSec,
+      vocals: dsp.vocals,
+      instrumental: dsp.instrumental,
+      sampleRate: dsp.sampleRate,
+      engine: 'dsp'
+    };
+  }
+
+  async runVideoStudioAiStemSeparation() {
+    if (this._isSeparatingAiStems) return;
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    if (!cfg.rangeValid) {
+      this.showToast('End time must be greater than Start time.');
+      return;
+    }
+
+    this._isSeparatingAiStems = true;
+    if (this.btnVideoStudioSeparateAi) {
+      this.btnVideoStudioSeparateAi.disabled = true;
+      this.btnVideoStudioSeparateAi.textContent = 'Separating AI...';
+    }
+    if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'flex';
+
+    try {
+      await this._ensureClipStemsForExport(cfg, 'ai');
+      if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = 'ai';
+      if (this._videoStudioStemMode === 'full') {
+        this._videoStudioStemMode = 'instrumental';
+      }
+      this._syncStemMixUI();
+      CustomDropdown.syncAll();
+      this._saveVideoStudioPrefs();
+      this._restartPreviewAuditionIfPlaying();
+      if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = '100%';
+      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = 'AI Vocals & Instrumental ready for preview, export, and download!';
+      this.showToast('AI Vocals & Instrumental separated! Ready for preview & export.', 3200);
+    } catch (err) {
+      const msg = err?.message || 'AI separation failed.';
+      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = msg;
+      this.showToast(msg, 3500);
+    } finally {
+      this._isSeparatingAiStems = false;
+      if (this.btnVideoStudioSeparateAi) {
+        this.btnVideoStudioSeparateAi.disabled = false;
+      }
+      this._syncStemMixUI();
+    }
+  }
+
+  async downloadVideoStudioStem(which = 'instrumental') {
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    const fmt = this.videoStudioStemExportFormat ? this.videoStudioStemExportFormat.value : 'mp3';
+    const isVocals = which === 'vocals';
+    const btn = isVocals ? this.btnVideoStudioDownloadVocals : this.btnVideoStudioDownloadInst;
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Preparing...';
+    }
+
+    try {
+      const stems = await this._ensureClipStemsForExport(cfg);
+      const targetStem = isVocals ? stems.vocals : stems.instrumental;
+      const sr = stems.sampleRate || 48000;
+
+      if (this.videoStudioStemStatus) {
+        this.videoStudioStemStatus.textContent = fmt === 'wav' ? 'Encoding WAV...' : 'Encoding MP3...';
+      }
+      const blob = fmt === 'wav'
+        ? encodeStereoToWavBlob(targetStem.left, targetStem.right, sr)
+        : await encodeStereoToMp3Blob(targetStem.left, targetStem.right, sr, 192, (pct) => {
+            if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = `${pct}%`;
+          });
+
+      const baseSlug = String(cfg.track.title || cfg.track.id || 'mezmur')
+        .toLowerCase()
+        .replace(/[^a-z0-9\u1200-\u137F]+/gi, '_')
+        .replace(/^_+|_+$/g, '') || 'mezmur';
+      const stemTag = isVocals ? 'vocals' : 'instrumental';
+      const fileName = `${baseSlug}_${stemTag}_${stems.engine}.${fmt === 'wav' ? 'wav' : 'mp3'}`;
+      this._triggerBlobDownload(blob, fileName);
+      if (this.videoStudioStemStatus) {
+        this.videoStudioStemStatus.textContent = `Downloaded ${fileName} (${formatBytesCompact(blob.size)})`;
+      }
+      this.showToast(`Downloaded ${isVocals ? 'Vocals' : 'Instrumental'} (${fmt.toUpperCase()})!`);
+    } catch (err) {
+      const msg = err?.message || 'Failed exporting separated stem.';
+      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = msg;
+      this.showToast(msg, 3400);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  }
+
   _getVideoStudioConfig() {
     const track = this.currentTrack;
     const totalDur = Math.max(1, Math.round((track ? this.getTrackDuration(track) : 0) || 180));
@@ -13208,6 +13545,7 @@ class LyricsApp {
       fps,
       onlyClipLyrics,
       audioFx,
+      stemMix: this._getVideoStudioStemMix(),
       renderOptions
     };
   }
@@ -13248,6 +13586,13 @@ class LyricsApp {
         if (this.videoStudioAudioReverb) this.videoStudioAudioReverb.value = fx.reverbLevel;
         if (this.videoStudioAudioWarmth) this.videoStudioAudioWarmth.value = fx.warmthPreset;
         if (this.videoStudioAudio8d) this.videoStudioAudio8d.checked = fx.spatial8d;
+      }
+      if (p.stemMix && typeof p.stemMix === 'object') {
+        const sm = normalizeStemMixOptions(p.stemMix);
+        this._videoStudioStemMode = sm.stemMode;
+        if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = sm.engine;
+        if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = String(Math.round(sm.vocalGain * 100));
+        if (this.videoStudioInstGain) this.videoStudioInstGain.value = String(Math.round(sm.instGain * 100));
       }
       if (this.videoStudioNormalizeAudio && typeof p.normalizeAudio === 'boolean') this.videoStudioNormalizeAudio.checked = p.normalizeAudio;
       if (this.videoStudioSmoothFades && typeof p.smoothFades === 'boolean') this.videoStudioSmoothFades.checked = p.smoothFades;
@@ -13352,6 +13697,7 @@ class LyricsApp {
         clipIntroFx: this.videoStudioClipIntroFx ? this.videoStudioClipIntroFx.value : 'breath-swell',
         audioLeadSec: this._videoStudioAudioLeadSec,
         audioFx: cfg.audioFx,
+        stemMix: cfg.stemMix,
         ...cfg.renderOptions
       }));
     } catch { }
@@ -13810,7 +14156,8 @@ class LyricsApp {
         if (this.player && this.player.isPlaying) this.togglePlay();
         if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
         this._videoAudioFxPreview.loadSource(audioUrl);
-        this._videoAudioFxPreview.playFromSourceTime(sourceTimeSec, cfg.audioFx, introOpts);
+        this._videoAudioFxPreview.setAiStemBuffers(this._getMatchingCachedAiStems(cfg));
+        this._videoAudioFxPreview.playFromSourceTime(sourceTimeSec, cfg.audioFx, introOpts, cfg.stemMix);
       }
     }
 
@@ -13871,6 +14218,9 @@ class LyricsApp {
     const trackKey = track ? (track.id || track.title || '') : '';
     if (this._lastVideoStudioTrackId !== trackKey) {
       this._lastVideoStudioTrackId = trackKey;
+      this._videoStudioAiStemCache = null;
+      if (this._videoAudioFxPreview) this._videoAudioFxPreview.clearAiStemBuffers();
+      if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'none';
       this._stopVideoStudioPreview();
       if (this.videoStudioPreviewScrubber) this.videoStudioPreviewScrubber.value = '0';
     }
@@ -13883,6 +14233,7 @@ class LyricsApp {
       this._syncVideoStudioScreenCards();
       this._syncVideoStudioBgChips();
       this._syncAudioFxSummaryAndLive();
+      this._syncStemMixUI();
       this._syncVideoStudioContextStates();
       CustomDropdown.syncAll();
       this._updateVideoStudioEstimate();
@@ -13910,6 +14261,7 @@ class LyricsApp {
     this._syncVideoStudioScreenCards();
     this._syncVideoStudioBgChips();
     this._syncAudioFxSummaryAndLive();
+    this._syncStemMixUI();
     this._syncVideoStudioContextStates();
     CustomDropdown.syncAll();
     this._updateVideoStudioEstimate();
@@ -14439,6 +14791,7 @@ class LyricsApp {
           coverUrl: this.resolveTrackCover(track),
           bgMedia: bgMediaEl,
           config: { ...cfg, format: fmt },
+          cachedStems: this._getMatchingCachedAiStems(cfg),
           resolution,
           previewCanvas: this.videoStudioPreviewCanvas,
           abortSignal: abortCtrl.signal,
@@ -14564,6 +14917,7 @@ class LyricsApp {
         onlyClipLyrics: cfg.onlyClipLyrics,
         bgMedia,
         audioFx: cfg.audioFx,
+        stemMix: cfg.stemMix,
         renderOptions: cfg.renderOptions,
         estimatedRenderSec: est.estSec,
         lyricsPrefs: {

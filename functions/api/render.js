@@ -297,6 +297,20 @@ async function _handlePost(context) {
         : 'flat',
       spatial8d: Boolean(body.audioFx.spatial8d)
     } : null,
+    stemMix: body.stemMix && typeof body.stemMix === 'object' ? {
+      stemMode: ['full', 'vocals', 'instrumental', 'custom'].includes(body.stemMix.stemMode)
+        ? body.stemMix.stemMode
+        : 'full',
+      engine: ['dsp', 'ai'].includes(body.stemMix.engine)
+        ? body.stemMix.engine
+        : 'dsp',
+      vocalGain: isFinite(Number(body.stemMix.vocalGain))
+        ? Math.max(0, Math.min(1.5, Number(body.stemMix.vocalGain)))
+        : 1.0,
+      instGain: isFinite(Number(body.stemMix.instGain))
+        ? Math.max(0, Math.min(1.5, Number(body.stemMix.instGain)))
+        : 1.0
+    } : null,
     bgMedia: body.bgMedia && typeof body.bgMedia === 'object' ? {
       bgMediaUrl: /^https?:\/\//i.test(String(body.bgMedia.bgMediaUrl || '').trim())
         ? String(body.bgMedia.bgMediaUrl).trim()

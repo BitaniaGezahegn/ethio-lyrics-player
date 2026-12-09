@@ -122,6 +122,18 @@ jobs:
           ffmpeg -version | head -n 2
           ffprobe -version | head -n 2
 
+      - name: Install AI Demucs (Only if job requests AI stem separation)
+        env:
+          JOB_URL: ${{ github.event.inputs.job_url }}
+        run: |
+          if [ -z "$JOB_URL" ]; then exit 0; fi
+          NEED_DEMUCS=$(node -e "fetch(process.env.JOB_URL).then(r=>r.json()).then(j=>{const s=j?.stemMix; console.log(s && s.engine==='ai' && s.stemMode!=='full' ? 'yes' : 'no');}).catch(()=>console.log('no'))")
+          if [ "$NEED_DEMUCS" = "yes" ]; then
+            echo "Job requests AI stem separation; installing demucs (CPU)..."
+            pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+            pip install --quiet demucs
+          fi
+
       - name: Render Mezmur Video(s)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}

@@ -1331,6 +1331,89 @@ async function run() {
   );
   console.log('   OK');
 
+  console.log('21. Testing Video Studio Hybrid Vocal & Instrumental Stem Separation...');
+  const stemMod = await import('../js/utils/audio-stem-separator.js');
+  const fullCfg = stemMod.resolveStemGains({ stemMode: 'full', engine: 'dsp' });
+  assert.equal(fullCfg.isActive, false, 'full mix should not activate stem splitter');
+  assert.equal(fullCfg.vocalGain, 1);
+  assert.equal(fullCfg.instGain, 1);
+
+  const vocCfg = stemMod.resolveStemGains({ stemMode: 'vocals', engine: 'ai' });
+  assert.equal(vocCfg.isActive, true);
+  assert.equal(vocCfg.vocalGain, 1);
+  assert.equal(vocCfg.instGain, 0);
+  assert.equal(vocCfg.engine, 'ai');
+
+  const instCfg = stemMod.resolveStemGains({ stemMode: 'instrumental', engine: 'dsp' });
+  assert.equal(instCfg.isActive, true);
+  assert.equal(instCfg.vocalGain, 0);
+  assert.equal(instCfg.instGain, 1);
+
+  // Synthetic stereo track: 80Hz center bass + 1200Hz center vocal + 520Hz stereo side synth
+  const sr = 48000;
+  const nSamples = 4800; // 0.1s
+  const synL = new Float32Array(nSamples);
+  const synR = new Float32Array(nSamples);
+  for (let i = 0; i < nSamples; i++) {
+    const t = i / sr;
+    const bass = 0.35 * Math.sin(2 * Math.PI * 80 * t);
+    const vocal = 0.45 * Math.sin(2 * Math.PI * 1200 * t);
+    const sideSynth = 0.35 * Math.sin(2 * Math.PI * 520 * t);
+    synL[i] = bass + vocal + sideSynth;
+    synR[i] = bass + vocal - sideSynth;
+  }
+  const dspStereo = stemMod.separateStemsDsp(synL, synR, sr);
+  assert.equal(dspStereo.isMonoFallback, false, 'Stereo test signal must use Mid/Side separation');
+  const rms = (arr) => Math.sqrt(arr.reduce((acc, v) => acc + v * v, 0) / arr.length);
+  assert.ok(rms(dspStereo.vocals.left) > 0.1, 'DSP vocals stem must have signal');
+  assert.ok(rms(dspStereo.instrumental.left) > 0.1, 'DSP instrumental stem must preserve bass/stereo signal');
+
+  // Mono fallback test (L === R must not go silent)
+  const monoSig = new Float32Array(nSamples);
+  for (let i = 0; i < nSamples; i++) {
+    const t = i / sr;
+    monoSig[i] = 0.35 * Math.sin(2 * Math.PI * 90 * t) + 0.45 * Math.sin(2 * Math.PI * 1300 * t);
+  }
+  const dspMono = stemMod.separateStemsDsp(monoSig, monoSig, sr);
+  assert.equal(dspMono.isMonoFallback, true, 'Mono signal must trigger spectral fallback');
+  assert.ok(rms(dspMono.instrumental.left) > 0.08, 'Mono instrumental fallback must not go silent');
+  assert.ok(rms(dspMono.vocals.left) > 0.08, 'Mono vocal fallback must not go silent');
+
+  const mixed = stemMod.mixSeparatedStems(dspStereo.vocals, dspStereo.instrumental, instCfg);
+  assert.equal(mixed.left.length, nSamples);
+  assert.ok(rms(mixed.left) > 0.1);
+
+  assert.equal(stemMod.buildFfmpegStemSeparatorFilter(fullCfg), '');
+  const ffFilter = stemMod.buildFfmpegStemSeparatorFilter(instCfg);
+  assert.ok(ffFilter.includes('lowpass=f=220') && ffFilter.includes('amix=inputs=2'));
+
+  const resampled44 = stemMod.resampleStereoFloat32(synL, synR, 48000, 44100);
+  assert.equal(resampled44.left.length, Math.round(nSamples * (44100 / 48000)));
+  const wavBlob = stemMod.encodeStereoToWavBlob(synL, synR, sr);
+  const wavBytes = new Uint8Array(await wavBlob.arrayBuffer());
+  assert.equal(String.fromCharCode(...wavBytes.slice(0, 4)), 'RIFF');
+  assert.equal(String.fromCharCode(...wavBytes.slice(8, 12)), 'WAVE');
+
+  assert.ok(
+    htmlIds.has('videoStudioStemPanel') &&
+    htmlIds.has('videoStudioStemModeChips') &&
+    htmlIds.has('videoStudioStemEngine') &&
+    htmlIds.has('btnVideoStudioSeparateAi') &&
+    htmlIds.has('videoStudioVocalGain') &&
+    htmlIds.has('videoStudioInstGain') &&
+    htmlIds.has('videoStudioStemExportFormat') &&
+    htmlIds.has('btnVideoStudioDownloadVocals') &&
+    htmlIds.has('btnVideoStudioDownloadInst'),
+    'index.html must include Video Studio Vocal & Instrumental Separator controls'
+  );
+  assert.ok(
+    swSrc.includes('./js/utils/audio-stem-separator.js'),
+    'sw.js must precache js/utils/audio-stem-separator.js'
+  );
+  const renderApiSrc = fs.readFileSync(path.join(ROOT, 'functions/api/render.js'), 'utf8');
+  assert.ok(renderApiSrc.includes('stemMix'), 'functions/api/render.js must forward stemMix options');
+  console.log('   OK');
+
   console.log('\nALL TESTS PASSED!');
 }
 

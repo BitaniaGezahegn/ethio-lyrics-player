@@ -11,6 +11,12 @@ import {
   normalizeClipIntroFx,
   resolveClipTiming
 } from './utils/video-audio-fx.js';
+import {
+  mixSeparatedStems,
+  resolveStemGains,
+  separateStemsAiDemucs,
+  separateStemsDsp
+} from './utils/audio-stem-separator.js';
 
 const AVC_CODEC_CANDIDATES = [
   'avc1.640032', // High Profile L5.0 (supports 1080p60+)
@@ -317,19 +323,13 @@ function addPreRollIntroSfxToOffline(ctx, destNode, clipIntroFx, preRollSec) {
 }
 
 /**
- * Fetches/reads track audio and masters the exact clip with WebAudio OfflineAudioContext.
+ * Fetches/reads track audio and decodes the exact [startSec..endSec] stereo PCM segment.
  */
-async function prepareMasteredClipAudio({
+export async function decodeTrackSegmentAudio({
   audioBlob = null,
   audioUrl = '',
   startSec = 0,
   endSec = 0,
-  audioFx = null,
-  clipIntroFx = 'off',
-  preRollSec = 0,
-  normalizeAudio = true,
-  smoothFades = true,
-  targetSampleRate = 48000,
   onStatus = null
 }) {
   if (onStatus) onStatus('Decoding track audio...');
@@ -354,14 +354,66 @@ async function prepareMasteredClipAudio({
     try { await tempCtx.close(); } catch { }
   }
 
-  const fx = normalizeAudioFxOptions(audioFx);
   const srcSr = decoded.sampleRate || 48000;
   const sIdx = Math.max(0, Math.min(decoded.length - 1, Math.floor(startSec * srcSr)));
   const eIdx = Math.max(sIdx + 1, Math.min(decoded.length, Math.floor(endSec * srcSr)));
-  const segLen = eIdx - sIdx;
 
-  let segL = decoded.getChannelData(0).slice(sIdx, eIdx);
-  let segR = (decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : decoded.getChannelData(0)).slice(sIdx, eIdx);
+  const left = decoded.getChannelData(0).slice(sIdx, eIdx);
+  const right = (decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : decoded.getChannelData(0)).slice(sIdx, eIdx);
+  return { left, right, sampleRate: srcSr };
+}
+
+/**
+ * Fetches/reads track audio and masters the exact clip with WebAudio OfflineAudioContext.
+ */
+async function prepareMasteredClipAudio({
+  audioBlob = null,
+  audioUrl = '',
+  startSec = 0,
+  endSec = 0,
+  audioFx = null,
+  stemMix = null,
+  cachedStems = null,
+  abortSignal = null,
+  clipIntroFx = 'off',
+  preRollSec = 0,
+  normalizeAudio = true,
+  smoothFades = true,
+  targetSampleRate = 48000,
+  onStatus = null
+}) {
+  const segment = await decodeTrackSegmentAudio({ audioBlob, audioUrl, startSec, endSec, onStatus });
+  const fx = normalizeAudioFxOptions(audioFx);
+  const srcSr = segment.sampleRate || 48000;
+  let segL = segment.left;
+  let segR = segment.right;
+
+  const stemCfg = resolveStemGains(stemMix);
+  if (stemCfg.isActive) {
+    let stems = null;
+    if (
+      cachedStems &&
+      cachedStems.vocals?.left?.length === segL.length &&
+      cachedStems.instrumental?.left?.length === segL.length &&
+      (stemCfg.engine === 'dsp' || cachedStems.engine === 'ai')
+    ) {
+      stems = cachedStems;
+    } else if (stemCfg.engine === 'ai') {
+      stems = await separateStemsAiDemucs({
+        left: segL,
+        right: segR,
+        sampleRate: srcSr,
+        onStatus,
+        abortSignal
+      });
+    } else {
+      if (onStatus) onStatus('Separating Vocals & Instrumental (DSP)...');
+      stems = separateStemsDsp(segL, segR, srcSr);
+    }
+    const mixed = mixSeparatedStems(stems.vocals, stems.instrumental, stemCfg);
+    segL = mixed.left;
+    segR = mixed.right;
+  }
 
   if (!fx.shiftPitch && Math.abs(fx.speedRate - 1.0) > 0.005) {
     if (onStatus) onStatus('Time-stretching audio cleanly...');
@@ -607,6 +659,7 @@ export async function renderVideoLocallyGpu({
   elmIconUrl = 'brand/elm-icon.svg',
   bgMedia = null,
   config,
+  cachedStems = null,
   resolution = '1080p',
   previewCanvas = null,
   abortSignal = null,
@@ -652,6 +705,9 @@ export async function renderVideoLocallyGpu({
       startSec: baseStartSec,
       endSec,
       audioFx: config.audioFx,
+      stemMix: config.stemMix || null,
+      cachedStems,
+      abortSignal,
       clipIntroFx: config.rangeMode === 'clip' ? config.clipIntroFx : 'off',
       preRollSec: config.preRollSec,
       normalizeAudio: config.renderOptions?.normalizeAudio !== false,

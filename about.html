@@ -297,9 +297,8 @@
               <div class="solution-label">How ELM Solves It</div>
               <p class="solution-text">
                 Any listener can open <strong>Suggest Changes / Add Lyrics</strong> or the built-in <strong>LRC Tap-Sync
-                Studio</strong> to submit fixes for 1-click Admin merge, or export <code>1080&times;1350</code> Lyric
-                Quote PNGs. Official <code>9:16</code> / <code>16:9</code> MP4 lyric videos are produced by the Admin
-                using the <strong>Admin Video Studio</strong>.
+                Studio</strong> to submit fixes for 1-click Admin merge, export <code>1080&times;1350</code> Lyric Quote
+                PNGs, or render full <code>9:16</code> / <code>16:9</code> MP4 lyric videos in Video Studio.
               </p>
             </div>
           </article>
@@ -483,19 +482,18 @@
             </article>
 
             <article class="glass-card feature-card">
-              <h3>Video Studio (Admin Only &bull; GPU &amp; Cloud FFmpeg)</h3>
+              <h3>Video Studio (On-Device GPU &amp; Cloud FFmpeg)</h3>
               <p>
-                An <strong>Admin-only</strong> production tool for rendering broadcast-ready <code>9:16</code>
-                (TikTok/Reels/Shorts) or <code>16:9</code> (YouTube) lyric videos directly from any track and lyric
-                slice. Supports 5 video templates, 4 Ethiopic fonts, audio-reactive halos, bilingual intro/outro cards,
-                custom video backdrops up to 500 MB, Viral Audio FX (Slowed + Reverb, 8D Spatial), and fast
-                hardware-accelerated <strong>On-Device WebCodecs MP4</strong> export or
+                Render broadcast-ready <code>9:16</code> (TikTok/Reels/Shorts) or <code>16:9</code> (YouTube) lyric
+                videos directly from any track and lyric slice. Supports 5 video templates, 4 Ethiopic fonts, audio-reactive
+                halos, bilingual intro/outro cards, custom video backdrops up to 500 MB, Viral Audio FX (Slowed + Reverb,
+                8D Spatial), and fast hardware-accelerated <strong>On-Device WebCodecs MP4</strong> export or
                 <strong>Cloud GitHub Actions FFmpeg</strong> rendering.
               </p>
               <div class="chip-row">
-                <span class="spec-chip gold">Admin Only</span>
-                <span class="spec-chip">WebCodecs GPU MP4</span>
+                <span class="spec-chip gold">WebCodecs GPU MP4</span>
                 <span class="spec-chip">9:16 &amp; 16:9 Presets</span>
+                <span class="spec-chip">500 MB Backdrops</span>
               </div>
             </article>
           </div>
@@ -696,16 +694,15 @@
                 <li class="step-item">
                   <span class="step-num">2</span>
                   <div>
-                    <h4>Pick a Clip Range in Video Studio (Admin Only)</h4>
-                    <p>When signed in as Admin, open Video Studio, use the 2-tap Lyric Range Picker to choose start and
-                      end lyric lines, select <code>9:16</code> (TikTok/Shorts) or <code>16:9</code> (YouTube), and
-                      preview your canvas live.</p>
+                    <h4>Pick a Clip Range in Video Studio</h4>
+                    <p>Use the 2-tap Lyric Range Picker to choose start and end lyric lines, select <code>9:16</code>
+                      (TikTok/Shorts) or <code>16:9</code> (YouTube), and preview your canvas live.</p>
                   </div>
                 </li>
                 <li class="step-item">
                   <span class="step-num">3</span>
                   <div>
-                    <h4>Export via On-Device GPU or Cloud Render (Admin Only)</h4>
+                    <h4>Export via On-Device GPU or Cloud Render</h4>
                     <p>Click <strong>Render Locally (GPU)</strong> for instant browser WebCodecs MP4 encoding—or use
                       Cloud Render for server-side FFmpeg processing with custom backdrops up to 500 MB.</p>
                   </div>
@@ -1045,8 +1042,8 @@ npm test             # Runs syntax, DOM/CSS, router, sync &amp; API tests</pre>
               Lyrics import/export standard <code>.lrc</code> (with <code>[mm:ss.xx]</code> timestamps) and plain
               <code>.txt</code> files. Audio supports standard web formats such as <code>.mp3</code>,
               <code>.m4a</code>, <code>.wav</code>, <code>.aac</code>, and <code>.ogg</code>. Exports support
-              <code>1080&times;1350</code> PNG Lyric Quote Cards for all listeners, and <code>9:16</code> /
-              <code>16:9</code> MP4 lyric videos in the Admin-only Video Studio.
+              <code>1080&times;1350</code> PNG Lyric Quote Cards and <code>9:16</code> / <code>16:9</code> MP4 lyric
+              videos.
             </div>
           </div>
         </div>
@@ -1093,3 +1090,4 @@ npm test             # Runs syntax, DOM/CSS, router, sync &amp; API tests</pre>
 </body>
 
 </html>
+
