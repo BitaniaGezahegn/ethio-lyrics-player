@@ -815,7 +815,7 @@ async function main() {
   const outputDurationSec = prepareProcessedAudio({
     audioPath,
     destWavPath: processedAudioPath,
-    startSec,
+    startSec: jobSpec.audioSourceTrimmed ? 0 : startSec,
     sourceClipSec: clipDurationSec,
     audioFx,
     stemMix,

@@ -234,6 +234,7 @@ async function _handlePost(context) {
     album: String(body.album || ''),
     year: String(body.year || ''),
     audioUrl,
+    audioSourceTrimmed: Boolean(body.audioSourceTrimmed),
     coverUrl: String(body.coverUrl || ''),
     lrc: String(body.lrc || ''),
     duration,

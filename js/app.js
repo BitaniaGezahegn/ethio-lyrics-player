@@ -25,7 +25,7 @@ import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { parseRoute, buildPath, getRouteTitle } from './router.js';
 import { createVideoScene, isFullBleedVideoTheme } from './video-canvas-renderer.js';
-import { decodeTrackSegmentAudio, probeLocalGpuRenderCapabilities, renderVideoLocallyGpu } from './local-gpu-renderer.js';
+import { probeLocalGpuRenderCapabilities, renderVideoLocallyGpu } from './local-gpu-renderer.js';
 import {
   AUDIO_FX_PRESETS,
   VideoAudioFxPreview,
@@ -35,12 +35,7 @@ import {
   resolveClipTiming
 } from './utils/video-audio-fx.js';
 import {
-  encodeStereoToMp3Blob,
-  encodeStereoToWavBlob,
-  normalizeStemMixOptions,
-  resolveStemGains,
-  separateStemsAiDemucs,
-  separateStemsDsp
+  normalizeStemMixOptions
 } from './utils/audio-stem-separator.js';
 import './components/elm-logo.js';
 
@@ -1185,19 +1180,15 @@ class LyricsApp {
     this.videoStudioAudio8d = document.getElementById('videoStudioAudio8d');
     this.videoStudioStemModeChips = document.getElementById('videoStudioStemModeChips');
     this.videoStudioStemBadge = document.getElementById('videoStudioStemBadge');
-    this.videoStudioStemEngine = document.getElementById('videoStudioStemEngine');
-    this.btnVideoStudioSeparateAi = document.getElementById('btnVideoStudioSeparateAi');
     this.videoStudioStemProgressWrap = document.getElementById('videoStudioStemProgressWrap');
     this.videoStudioStemProgressBar = document.getElementById('videoStudioStemProgressBar');
+    this.videoStudioStemProgressPct = document.getElementById('videoStudioStemProgressPct');
     this.videoStudioStemStatus = document.getElementById('videoStudioStemStatus');
-    this.videoStudioStemSliders = document.getElementById('videoStudioStemSliders');
-    this.videoStudioVocalGain = document.getElementById('videoStudioVocalGain');
-    this.videoStudioVocalGainLabel = document.getElementById('videoStudioVocalGainLabel');
-    this.videoStudioInstGain = document.getElementById('videoStudioInstGain');
-    this.videoStudioInstGainLabel = document.getElementById('videoStudioInstGainLabel');
-    this.videoStudioStemExportFormat = document.getElementById('videoStudioStemExportFormat');
-    this.btnVideoStudioDownloadVocals = document.getElementById('btnVideoStudioDownloadVocals');
-    this.btnVideoStudioDownloadInst = document.getElementById('btnVideoStudioDownloadInst');
+    this.videoStudioStemErrorWrap = document.getElementById('videoStudioStemErrorWrap');
+    this.videoStudioStemErrorText = document.getElementById('videoStudioStemErrorText');
+    this.btnVideoStudioStemRetry = document.getElementById('btnVideoStudioStemRetry');
+    this._videoStudioStemCache = new Map();
+    this._videoStudioStemMode = 'full';
     this.videoStudioShowLyrics = document.getElementById('videoStudioShowLyrics');
     this.videoStudioPreRollStar = document.getElementById('videoStudioPreRollStar');
     this.videoStudioTwoToneLyrics = document.getElementById('videoStudioTwoToneLyrics');
@@ -2347,32 +2338,11 @@ class LyricsApp {
         this._applyVideoStudioStemMode(chip.dataset.stemMode || 'full');
       });
     }
-    if (this.videoStudioStemEngine) {
-      this.videoStudioStemEngine.addEventListener('change', () => {
-        this._syncStemMixUI();
-        this._saveVideoStudioPrefs();
-        this._restartPreviewAuditionIfPlaying();
+    if (this.btnVideoStudioStemRetry) {
+      this.btnVideoStudioStemRetry.addEventListener('click', () => {
+        const retryMode = this._lastFailedStemMode || 'vocals';
+        this._applyVideoStudioStemMode(retryMode);
       });
-    }
-    [this.videoStudioVocalGain, this.videoStudioInstGain].forEach((el) => {
-      if (!el) return;
-      el.addEventListener('input', () => {
-        this._videoStudioStemMode = 'custom';
-        this._syncStemMixUI();
-        this._syncAudioFxSummaryAndLive();
-      });
-      el.addEventListener('change', () => {
-        this._saveVideoStudioPrefs();
-      });
-    });
-    if (this.btnVideoStudioSeparateAi) {
-      this.btnVideoStudioSeparateAi.addEventListener('click', () => this.runVideoStudioAiStemSeparation());
-    }
-    if (this.btnVideoStudioDownloadVocals) {
-      this.btnVideoStudioDownloadVocals.addEventListener('click', () => this.downloadVideoStudioStem('vocals'));
-    }
-    if (this.btnVideoStudioDownloadInst) {
-      this.btnVideoStudioDownloadInst.addEventListener('click', () => this.downloadVideoStudioStem('instrumental'));
     }
     if (this.videoStudioAudioSpeed) {
       this.videoStudioAudioSpeed.addEventListener('input', () => {
@@ -12774,10 +12744,9 @@ class LyricsApp {
     if (this.videoStudioHookText) this.videoStudioHookText.value = '';
     this._applyVideoStudioAudioFxPreset('original');
     this._videoStudioStemMode = 'full';
-    if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = 'dsp';
-    if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
-    if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
+    this._hideStemError();
     this._syncStemMixUI();
+    this._switchVideoStudioAudioSourcePreservingPlayback();
     this._syncVideoStudioRangeVisibility();
     this._syncVideoStudioScreenCards();
     this._syncVideoStudioBgChips();
@@ -13009,11 +12978,10 @@ class LyricsApp {
       }
       if (this._previewPlayRaf && this._previewSceneCfg) {
         const cfg = this._previewSceneCfg;
-        const audioUrl = cfg.track ? (cfg.track.audio || cfg.track.audioUrl || '') : '';
+        const audioUrl = this._getActiveVideoStudioAudioUrl(cfg);
         if (audioUrl) {
           if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
           this._videoAudioFxPreview.loadSource(audioUrl);
-          this._videoAudioFxPreview.setAiStemBuffers(this._getMatchingCachedAiStems(cfg));
           const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
           const baseStart = cfg.audioStartSec ?? cfg.startSec;
           const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
@@ -13021,12 +12989,12 @@ class LyricsApp {
           const activeStretch = Math.max(0.5, sourceSpan / (cfg.audioFx?.speedRate || 1.0));
           const srcSec = baseStart + Math.min(1, outSec / activeStretch) * sourceSpan;
           this._videoAudioFxPreview.playFromSourceTime(
-            srcSec,
+            this._toStemAudioTimeSec(cfg, srcSec),
             cfg.audioFx,
             cfg.rangeMode === 'clip'
               ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
               : null,
-            cfg.stemMix
+            null
           );
         }
       }
@@ -13179,103 +13147,431 @@ class LyricsApp {
     if (!this._clipPickMode) this._setClipPickMode('start');
     this._renderVideoStudioLyricPicker();
     this._syncAudioLeadControls();
+    if (this._syncStemMixUI) {
+      const cfg = this._getVideoStudioConfig ? this._getVideoStudioConfig() : null;
+      const state = cfg?.track ? this._getVideoStudioStemState(cfg.track, cfg) : null;
+      if (this._videoStudioStemMode !== 'full' && (!state || !state.vocalUrl || !state.instrumentalUrl)) {
+        this._videoStudioStemMode = 'full';
+        this._switchVideoStudioAudioSourcePreservingPlayback();
+      }
+      this._syncStemMixUI();
+    }
+  }
+
+  _getVideoStudioStemRange(cfg) {
+    const isClip = cfg?.rangeMode === 'clip' && cfg?.rangeValid;
+    if (isClip) {
+      const startSec = Math.max(0, Number(cfg.audioStartSec ?? cfg.startSec) || 0);
+      const endSec = Math.max(startSec + 0.5, Number(cfg.endSec) || 0);
+      return {
+        isClip: true,
+        startSec,
+        endSec,
+        rangeKey: `clip_${Math.round(startSec * 100)}_${Math.round(endSec * 100)}`
+      };
+    }
+    return {
+      isClip: false,
+      startSec: null,
+      endSec: null,
+      rangeKey: 'full'
+    };
   }
 
   _getVideoStudioStemMix() {
-    const mode = this._videoStudioStemMode || 'full';
-    const engine = this.videoStudioStemEngine ? this.videoStudioStemEngine.value : 'dsp';
-    const vocalGain = this.videoStudioVocalGain ? (Number(this.videoStudioVocalGain.value) || 0) / 100 : 1.0;
-    const instGain = this.videoStudioInstGain ? (Number(this.videoStudioInstGain.value) || 0) / 100 : 1.0;
-    return normalizeStemMixOptions({ stemMode: mode, engine, vocalGain, instGain });
+    const mode = ['full', 'vocals', 'instrumental'].includes(this._videoStudioStemMode)
+      ? this._videoStudioStemMode
+      : 'full';
+    return normalizeStemMixOptions({ stemMode: mode, engine: 'ai' });
   }
 
-  _getVideoStudioStemCacheKey(cfg) {
-    const track = cfg?.track;
+  _getVideoStudioStemTrackId(track) {
     if (!track) return '';
-    const baseStart = cfg.audioStartSec ?? cfg.startSec ?? 0;
-    const endSec = cfg.endSec ?? 0;
-    const audioKey = track.id || track.audio || track.audioUrl || track.title || '';
-    return `${audioKey}|${Number(baseStart).toFixed(2)}|${Number(endSec).toFixed(2)}`;
+    const raw = String(track.id || track.title || '').trim();
+    return raw.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^[._]+|[._]+$/g, '');
   }
 
-  _getMatchingCachedAiStems(cfg) {
-    if (!this._videoStudioAiStemCache || !cfg) return null;
-    const key = this._getVideoStudioStemCacheKey(cfg);
-    return (key && this._videoStudioAiStemCache.cacheKey === key) ? this._videoStudioAiStemCache : null;
+  _getVideoStudioStemState(track, cfgOverride = null) {
+    const trackId = this._getVideoStudioStemTrackId(track);
+    if (!trackId) return null;
+    if (!this._videoStudioStemCache) this._videoStudioStemCache = new Map();
+    const cfg = cfgOverride || (this._getVideoStudioConfig ? this._getVideoStudioConfig() : null);
+    const range = this._getVideoStudioStemRange(cfg);
+    const cacheKey = `${trackId}|${range.rangeKey}`;
+    const originalUrl = track?.audio || track?.audioUrl || '';
+    const existing = this._videoStudioStemCache.get(cacheKey);
+    if (existing && existing.originalUrl === originalUrl) {
+      return existing;
+    }
+    const fresh = {
+      trackId,
+      cacheKey,
+      originalUrl,
+      vocalUrl: '',
+      instrumentalUrl: '',
+      isTrimmedClip: range.isClip,
+      clipStartSec: range.isClip ? range.startSec : 0,
+      clipEndSec: range.isClip ? range.endSec : null
+    };
+    this._videoStudioStemCache.set(cacheKey, fresh);
+    return fresh;
+  }
+
+  _isUsingTrimmedStemAudio(cfgOverride = null) {
+    const cfg = cfgOverride || (this._getVideoStudioConfig ? this._getVideoStudioConfig() : null);
+    const track = cfg?.track || this.currentTrack;
+    if (!track) return false;
+    const mode = cfg?.stemMix?.stemMode || this._videoStudioStemMode || 'full';
+    if (mode !== 'vocals' && mode !== 'instrumental') return false;
+    const state = this._getVideoStudioStemState(track, cfg);
+    return Boolean(state?.isTrimmedClip && state?.vocalUrl && state?.instrumentalUrl);
+  }
+
+  _toStemAudioTimeSec(cfg, sourceTimeSec) {
+    const sec = Math.max(0, Number(sourceTimeSec) || 0);
+    if (!this._isUsingTrimmedStemAudio(cfg)) return sec;
+    const state = this._getVideoStudioStemState(cfg?.track || this.currentTrack, cfg);
+    return Math.max(0, sec - (state?.clipStartSec || 0));
+  }
+
+  _getActiveVideoStudioAudioUrl(cfg) {
+    const track = cfg?.track || this.currentTrack;
+    if (!track) return '';
+    const originalUrl = track.audio || track.audioUrl || '';
+    const mode = cfg?.stemMix?.stemMode || this._videoStudioStemMode || 'full';
+    const state = this._getVideoStudioStemState(track, cfg);
+    if (mode === 'vocals' && state?.vocalUrl) return state.vocalUrl;
+    if (mode === 'instrumental' && state?.instrumentalUrl) return state.instrumentalUrl;
+    return originalUrl;
+  }
+
+  _setVideoStudioRenderButtonsDisabled(disabled) {
+    const isBusy = Boolean(disabled);
+    if (this.btnStartCloudRender) this.btnStartCloudRender.disabled = isBusy;
+    if (this.btnStartLocalRender) this.btnStartLocalRender.disabled = isBusy;
+    if (this.videoStudioStemModeChips) {
+      this.videoStudioStemModeChips.querySelectorAll('[data-stem-mode]').forEach((btn) => {
+        btn.disabled = isBusy;
+      });
+    }
+  }
+
+  _setStemProgressUI(pct, message = '') {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    this._stemProgressCurrent = clamped;
+    if (this.videoStudioStemProgressWrap) {
+      this.videoStudioStemProgressWrap.style.display = 'flex';
+    }
+    if (this.videoStudioStemProgressBar) {
+      this.videoStudioStemProgressBar.style.width = `${clamped}%`;
+    }
+    if (this.videoStudioStemProgressPct) {
+      this.videoStudioStemProgressPct.textContent = `${clamped}%`;
+    }
+    if (this.videoStudioStemStatus && message) {
+      this.videoStudioStemStatus.textContent = message;
+    }
+  }
+
+  _stopStemProgressInterpolation() {
+    if (this._stemProgressTimer) {
+      clearInterval(this._stemProgressTimer);
+      this._stemProgressTimer = null;
+    }
+  }
+
+  _startStemProgressInterpolation() {
+    this._stopStemProgressInterpolation();
+    this._stemProgressCurrent = 2;
+    this._stemProgressTarget = 8;
+    this._stemStage = 'downloading';
+    this._stemProgressTimer = setInterval(() => {
+      if (!this._isSeparatingModalStems) {
+        this._stopStemProgressInterpolation();
+        return;
+      }
+      const cur = Number(this._stemProgressCurrent) || 0;
+      const target = Number(this._stemProgressTarget) || 0;
+      if (cur < target) {
+        const step = Math.max(0.5, (target - cur) * 0.35);
+        this._setStemProgressUI(Math.min(target, cur + step));
+      } else if (this._stemStage === 'separating' && cur < 84) {
+        // Gentle client-side glide between GPU inference ticks
+        this._setStemProgressUI(Math.min(84, cur + 0.4));
+      }
+    }, 250);
+  }
+
+  _hideStemError() {
+    if (this.videoStudioStemErrorWrap) {
+      this.videoStudioStemErrorWrap.style.display = 'none';
+    }
+  }
+
+  _showStemError(message, retryMode = 'vocals') {
+    this._lastFailedStemMode = retryMode;
+    if (this.videoStudioStemErrorText) {
+      this.videoStudioStemErrorText.textContent = message || 'Stem separation failed.';
+    }
+    if (this.videoStudioStemErrorWrap) {
+      this.videoStudioStemErrorWrap.style.display = 'flex';
+    }
   }
 
   _syncStemMixUI() {
-    const stemMix = this._getVideoStudioStemMix();
-    this._videoStudioStemMode = stemMix.stemMode;
+    const mode = ['full', 'vocals', 'instrumental'].includes(this._videoStudioStemMode)
+      ? this._videoStudioStemMode
+      : 'full';
+    this._videoStudioStemMode = mode;
 
     if (this.videoStudioStemModeChips) {
       this.videoStudioStemModeChips.querySelectorAll('[data-stem-mode]').forEach((chip) => {
-        chip.classList.toggle('active', chip.dataset.stemMode === stemMix.stemMode);
+        chip.classList.toggle('active', chip.dataset.stemMode === mode);
       });
     }
 
-    if (this.videoStudioStemSliders) {
-      this.videoStudioStemSliders.style.display = stemMix.stemMode === 'custom' ? 'grid' : 'none';
-    }
-    if (this.videoStudioVocalGain) {
-      this.videoStudioVocalGain.value = String(Math.round(stemMix.vocalGain * 100));
-    }
-    if (this.videoStudioVocalGainLabel) {
-      this.videoStudioVocalGainLabel.textContent = `${Math.round(stemMix.vocalGain * 100)}%`;
-    }
-    if (this.videoStudioInstGain) {
-      this.videoStudioInstGain.value = String(Math.round(stemMix.instGain * 100));
-    }
-    if (this.videoStudioInstGainLabel) {
-      this.videoStudioInstGainLabel.textContent = `${Math.round(stemMix.instGain * 100)}%`;
-    }
+    const track = this.currentTrack;
+    const state = track ? this._getVideoStudioStemState(track) : null;
+    const hasStems = Boolean(state && state.vocalUrl && state.instrumentalUrl);
 
-    const cfg = this._getVideoStudioConfig ? this._getVideoStudioConfig() : null;
-    const hasAi = Boolean(cfg && this._getMatchingCachedAiStems(cfg));
     if (this.videoStudioStemBadge) {
-      const modeMap = {
-        full: 'Full Mix',
-        vocals: 'Vocals Only',
-        instrumental: 'Instrumental Only',
-        custom: `Vocals ${Math.round(stemMix.vocalGain * 100)}% / Inst ${Math.round(stemMix.instGain * 100)}%`
-      };
-      const engineTag = stemMix.engine === 'ai'
-        ? (hasAi ? 'AI Ready' : 'AI Demucs')
-        : 'Fast DSP';
-      this.videoStudioStemBadge.textContent = stemMix.stemMode === 'full'
-        ? (hasAi ? 'Full Mix • AI Cached' : 'Full Mix')
-        : `${modeMap[stemMix.stemMode]} • ${engineTag}`;
-      this.videoStudioStemBadge.style.color = stemMix.stemMode !== 'full' || hasAi
-        ? 'var(--color-gold, #e5b95a)'
-        : 'var(--color-text-dim)';
-    }
-    if (this.btnVideoStudioSeparateAi && !this._isSeparatingAiStems) {
-      this.btnVideoStudioSeparateAi.textContent = hasAi ? 'Re-separate with AI' : 'Separate with AI';
+      if (this._isSeparatingModalStems) {
+        this.videoStudioStemBadge.textContent = 'Separating on Cloud GPU...';
+        this.videoStudioStemBadge.style.color = 'var(--color-gold, #e5b95a)';
+      } else {
+        const modeLabel = mode === 'vocals'
+          ? 'Vocals Only'
+          : (mode === 'instrumental' ? 'Instrumental Only' : 'Original Mix');
+        this.videoStudioStemBadge.textContent = hasStems
+          ? `${modeLabel} • Cloud AI Ready`
+          : modeLabel;
+        this.videoStudioStemBadge.style.color = (mode !== 'full' || hasStems)
+          ? 'var(--color-gold, #e5b95a)'
+          : 'var(--color-text-dim)';
+      }
     }
   }
 
-  _applyVideoStudioStemMode(mode) {
-    this._videoStudioStemMode = mode || 'full';
-    if (mode === 'vocals') {
-      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
-      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '0';
-    } else if (mode === 'instrumental') {
-      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '0';
-      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
-    } else if (mode === 'full') {
-      if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = '100';
-      if (this.videoStudioInstGain) this.videoStudioInstGain.value = '100';
+  async _applyVideoStudioStemMode(mode) {
+    const nextMode = ['full', 'vocals', 'instrumental'].includes(mode) ? mode : 'full';
+    if (this._isSeparatingModalStems) return;
+
+    this._hideStemError();
+
+    if (nextMode === 'full') {
+      this._videoStudioStemMode = 'full';
+      this._syncStemMixUI();
+      this._saveVideoStudioPrefs();
+      this._switchVideoStudioAudioSourcePreservingPlayback();
+      return;
     }
+
+    const track = this.currentTrack;
+    if (!track) {
+      this.showToast('Play or select a Mezmur first.');
+      return;
+    }
+    const originalUrl = track.audio || track.audioUrl || '';
+    if (!originalUrl || !/^https?:\/\//i.test(originalUrl)) {
+      this.showToast('Cloud R2 audio URL is required for stem separation.');
+      return;
+    }
+
+    const cfg = this._getVideoStudioConfig();
+    if (!cfg.rangeValid) {
+      this.showToast('End time must be greater than Start time.');
+      return;
+    }
+    const state = this._getVideoStudioStemState(track, cfg);
+    if (state && state.vocalUrl && state.instrumentalUrl) {
+      this._videoStudioStemMode = nextMode;
+      this._syncStemMixUI();
+      this._saveVideoStudioPrefs();
+      this._switchVideoStudioAudioSourcePreservingPlayback();
+      return;
+    }
+
+    await this._fetchOrSeparateModalStems(track, originalUrl, nextMode, cfg);
+  }
+
+  async _fetchOrSeparateModalStems(track, originalUrl, targetMode, cfgOverride = null) {
+    const previousMode = this._videoStudioStemMode || 'full';
+    const trackId = this._getVideoStudioStemTrackId(track);
+    if (!trackId) {
+      this.showToast('Track ID is missing.');
+      return;
+    }
+    const cfg = cfgOverride || this._getVideoStudioConfig();
+    const range = this._getVideoStudioStemRange(cfg);
+
+    this._isSeparatingModalStems = true;
+    this._setVideoStudioRenderButtonsDisabled(true);
     this._syncStemMixUI();
-    this._saveVideoStudioPrefs();
-    this._restartPreviewAuditionIfPlaying();
+    this._setStemProgressUI(4, range.isClip
+      ? `Checking cache for clip (${this._formatTimelineSec(range.startSec)}–${this._formatTimelineSec(range.endSec)})...`
+      : 'Checking cloud stem cache...');
+    this._startStemProgressInterpolation();
+
+    try {
+      const reqBody = { trackId, audioUrl: originalUrl };
+      if (range.isClip) {
+        reqBody.startSec = range.startSec;
+        reqBody.endSec = range.endSec;
+      }
+      const response = await fetch('/api/stems/separate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream, application/json'
+        },
+        body: JSON.stringify(reqBody)
+      });
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!response.ok) {
+        let errMsg = `Stem separation failed (${response.status}).`;
+        try {
+          if (contentType.includes('application/json')) {
+            const errJson = await response.json();
+            if (errJson?.error) errMsg = errJson.error;
+          } else {
+            const txt = await response.text();
+            if (txt) errMsg = txt;
+          }
+        } catch { }
+        throw new Error(errMsg);
+      }
+
+      if (contentType.includes('application/json')) {
+        const data = await response.json();
+        if (!data?.vocalUrl || !data?.instrumentalUrl) {
+          throw new Error(data?.error || 'Stem cache response missing stem URLs.');
+        }
+        const state = this._getVideoStudioStemState(track, cfg);
+        state.vocalUrl = data.vocalUrl;
+        state.instrumentalUrl = data.instrumentalUrl;
+        this._stemStage = 'ready';
+        this._stemProgressTarget = 100;
+        this._setStemProgressUI(100, 'Stems loaded from R2 cache');
+        this._videoStudioStemMode = targetMode;
+        this._syncStemMixUI();
+        this._saveVideoStudioPrefs();
+        this._switchVideoStudioAudioSourcePreservingPlayback();
+        this.showToast('Vocals & Instrumental loaded instantly from cache!', 2600);
+        return;
+      }
+
+      if (!response.body) {
+        throw new Error('Streaming response body is unavailable.');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let readyPayload = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split(/\r?\n/);
+        sseBuffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+
+          let evt;
+          try {
+            evt = JSON.parse(jsonStr);
+          } catch {
+            continue;
+          }
+
+          if (evt.stage === 'error') {
+            throw new Error(evt.message || 'Remote GPU separation failed.');
+          }
+          if (evt.stage) {
+            this._stemStage = evt.stage;
+          }
+          if (typeof evt.progress === 'number' && isFinite(evt.progress)) {
+            this._stemProgressTarget = Math.max(this._stemProgressTarget || 0, Math.min(100, evt.progress));
+            if (evt.progress > (this._stemProgressCurrent || 0)) {
+              this._setStemProgressUI(evt.progress, evt.message || '');
+            } else if (evt.message && this.videoStudioStemStatus) {
+              this.videoStudioStemStatus.textContent = evt.message;
+            }
+          } else if (evt.message && this.videoStudioStemStatus) {
+            this.videoStudioStemStatus.textContent = evt.message;
+          }
+
+          if (evt.stage === 'ready') {
+            readyPayload = evt;
+          }
+        }
+      }
+
+      if (!readyPayload?.vocalUrl || !readyPayload?.instrumentalUrl) {
+        throw new Error('Stem separation stream ended without stem URLs.');
+      }
+
+      const state = this._getVideoStudioStemState(track, cfg);
+      state.vocalUrl = readyPayload.vocalUrl;
+      state.instrumentalUrl = readyPayload.instrumentalUrl;
+      this._setStemProgressUI(100, readyPayload.message || 'Stems ready');
+      this._videoStudioStemMode = targetMode;
+      this._syncStemMixUI();
+      this._saveVideoStudioPrefs();
+      this._switchVideoStudioAudioSourcePreservingPlayback();
+      this.showToast('Vocals & Instrumental stems ready!', 3000);
+    } catch (err) {
+      this._videoStudioStemMode = previousMode;
+      if (this.videoStudioStemProgressWrap) {
+        this.videoStudioStemProgressWrap.style.display = 'none';
+      }
+      const msg = err?.message || 'Cloud stem separation failed.';
+      this._showStemError(msg, targetMode);
+      this.showToast(msg, 3600);
+    } finally {
+      this._isSeparatingModalStems = false;
+      this._stopStemProgressInterpolation();
+      this._setVideoStudioRenderButtonsDisabled(false);
+      this._syncStemMixUI();
+    }
+  }
+
+  _switchVideoStudioAudioSourcePreservingPlayback() {
+    const cfg = this._getVideoStudioConfig();
+    const activeUrl = this._getActiveVideoStudioAudioUrl(cfg);
+    if (!activeUrl) return;
+
+    const baseStart = cfg.audioStartSec ?? cfg.startSec;
+    const sourceSpan = Math.max(0.5, cfg.endSec - baseStart);
+    const ratio = this.videoStudioPreviewScrubber ? (Number(this.videoStudioPreviewScrubber.value) || 0) / 1000 : 0;
+    const outSec = ratio * (cfg.outputDurationSec || sourceSpan);
+    const activeStretch = Math.max(0.5, sourceSpan / (cfg.audioFx?.speedRate || 1.0));
+    const computedSourceSec = baseStart + Math.min(1, outSec / activeStretch) * sourceSpan;
+    const sourceTimeSec = (this._previewPlayRaf && typeof this._previewCurrentSourceTimeSec === 'number')
+      ? this._previewCurrentSourceTimeSec
+      : computedSourceSec;
+
+    if (!this._videoAudioFxPreview) {
+      this._videoAudioFxPreview = new VideoAudioFxPreview();
+    }
+    this._videoAudioFxPreview.loadSource(activeUrl);
+
+    if (this._previewPlayRaf && this._videoStudioAuditionEnabled) {
+      this._videoAudioFxPreview.playFromSourceTime(this._toStemAudioTimeSec(cfg, sourceTimeSec), cfg.audioFx, null, null);
+    }
   }
 
   _restartPreviewAuditionIfPlaying() {
     if (!this._previewPlayRaf || !this._videoStudioAuditionEnabled || !this._previewSceneCfg) return;
     const cfg = this._getVideoStudioConfig();
     this._previewSceneCfg = cfg;
-    const audioUrl = cfg.track ? (cfg.track.audio || cfg.track.audioUrl || '') : '';
+    const audioUrl = this._getActiveVideoStudioAudioUrl(cfg);
     if (!audioUrl || !this._videoAudioFxPreview) return;
 
     const baseStart = cfg.audioStartSec ?? cfg.startSec;
@@ -13288,174 +13584,8 @@ class LyricsApp {
       ? { preRollSec: cfg.preRollSec, introMode: cfg.clipIntroFx, lyricStartSec: cfg.lyricStartSec }
       : null;
 
-    const aiCached = this._getMatchingCachedAiStems(cfg);
-    this._videoAudioFxPreview.setAiStemBuffers(aiCached);
-    this._videoAudioFxPreview.playFromSourceTime(srcSec, cfg.audioFx, introOpts, cfg.stemMix);
-  }
-
-  async _ensureClipStemsForExport(cfg, engineOverride = null) {
-    const track = cfg?.track;
-    if (!track) throw new Error('Select a Mezmur first.');
-    if (!cfg.rangeValid) throw new Error('End time must be greater than Start time.');
-
-    const baseStart = cfg.audioStartSec ?? cfg.startSec;
-    const endSec = cfg.endSec;
-    const targetEngine = engineOverride || cfg.stemMix?.engine || 'dsp';
-    const cacheKey = this._getVideoStudioStemCacheKey(cfg);
-
-    if (targetEngine === 'ai' && this._videoStudioAiStemCache?.cacheKey === cacheKey) {
-      return this._videoStudioAiStemCache;
-    }
-
-    const setProgress = (pct, msg) => {
-      if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'flex';
-      if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = `${Math.max(2, Math.min(100, pct))}%`;
-      if (this.videoStudioStemStatus && msg) this.videoStudioStemStatus.textContent = msg;
-    };
-
-    const segment = await decodeTrackSegmentAudio({
-      audioBlob: track.audioBlob || null,
-      audioUrl: track.audio || track.audioUrl || '',
-      startSec: baseStart,
-      endSec,
-      onStatus: (m) => setProgress(8, m)
-    });
-
-    if (targetEngine === 'ai') {
-      const result = await separateStemsAiDemucs({
-        left: segment.left,
-        right: segment.right,
-        sampleRate: segment.sampleRate,
-        onProgress: ({ phase, pct }) => {
-          const scaled = phase === 'model' ? Math.round(pct * 0.4) : Math.round(40 + pct * 0.6);
-          setProgress(scaled);
-        },
-        onStatus: (m) => setProgress(null, m)
-      });
-      const cached = {
-        cacheKey,
-        startSec: baseStart,
-        endSec,
-        vocals: result.vocals,
-        instrumental: result.instrumental,
-        sampleRate: result.sampleRate,
-        engine: 'ai'
-      };
-      this._videoStudioAiStemCache = cached;
-      if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
-      this._videoAudioFxPreview.setAiStemBuffers(cached);
-      return cached;
-    }
-
-    setProgress(55, 'Separating Vocals & Instrumental (DSP)...');
-    const dsp = separateStemsDsp(segment.left, segment.right, segment.sampleRate);
-    setProgress(100, dsp.isMonoFallback ? 'Separated (Mono Spectral DSP)' : 'Separated (Stereo Mid/Side DSP)');
-    return {
-      cacheKey,
-      startSec: baseStart,
-      endSec,
-      vocals: dsp.vocals,
-      instrumental: dsp.instrumental,
-      sampleRate: dsp.sampleRate,
-      engine: 'dsp'
-    };
-  }
-
-  async runVideoStudioAiStemSeparation() {
-    if (this._isSeparatingAiStems) return;
-    const cfg = this._getVideoStudioConfig();
-    if (!cfg.track) {
-      this.showToast('Play or select a Mezmur first.');
-      return;
-    }
-    if (!cfg.rangeValid) {
-      this.showToast('End time must be greater than Start time.');
-      return;
-    }
-
-    this._isSeparatingAiStems = true;
-    if (this.btnVideoStudioSeparateAi) {
-      this.btnVideoStudioSeparateAi.disabled = true;
-      this.btnVideoStudioSeparateAi.textContent = 'Separating AI...';
-    }
-    if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'flex';
-
-    try {
-      await this._ensureClipStemsForExport(cfg, 'ai');
-      if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = 'ai';
-      if (this._videoStudioStemMode === 'full') {
-        this._videoStudioStemMode = 'instrumental';
-      }
-      this._syncStemMixUI();
-      CustomDropdown.syncAll();
-      this._saveVideoStudioPrefs();
-      this._restartPreviewAuditionIfPlaying();
-      if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = '100%';
-      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = 'AI Vocals & Instrumental ready for preview, export, and download!';
-      this.showToast('AI Vocals & Instrumental separated! Ready for preview & export.', 3200);
-    } catch (err) {
-      const msg = err?.message || 'AI separation failed.';
-      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = msg;
-      this.showToast(msg, 3500);
-    } finally {
-      this._isSeparatingAiStems = false;
-      if (this.btnVideoStudioSeparateAi) {
-        this.btnVideoStudioSeparateAi.disabled = false;
-      }
-      this._syncStemMixUI();
-    }
-  }
-
-  async downloadVideoStudioStem(which = 'instrumental') {
-    const cfg = this._getVideoStudioConfig();
-    if (!cfg.track) {
-      this.showToast('Play or select a Mezmur first.');
-      return;
-    }
-    const fmt = this.videoStudioStemExportFormat ? this.videoStudioStemExportFormat.value : 'mp3';
-    const isVocals = which === 'vocals';
-    const btn = isVocals ? this.btnVideoStudioDownloadVocals : this.btnVideoStudioDownloadInst;
-    const origText = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Preparing...';
-    }
-
-    try {
-      const stems = await this._ensureClipStemsForExport(cfg);
-      const targetStem = isVocals ? stems.vocals : stems.instrumental;
-      const sr = stems.sampleRate || 48000;
-
-      if (this.videoStudioStemStatus) {
-        this.videoStudioStemStatus.textContent = fmt === 'wav' ? 'Encoding WAV...' : 'Encoding MP3...';
-      }
-      const blob = fmt === 'wav'
-        ? encodeStereoToWavBlob(targetStem.left, targetStem.right, sr)
-        : await encodeStereoToMp3Blob(targetStem.left, targetStem.right, sr, 192, (pct) => {
-            if (this.videoStudioStemProgressBar) this.videoStudioStemProgressBar.style.width = `${pct}%`;
-          });
-
-      const baseSlug = String(cfg.track.title || cfg.track.id || 'mezmur')
-        .toLowerCase()
-        .replace(/[^a-z0-9\u1200-\u137F]+/gi, '_')
-        .replace(/^_+|_+$/g, '') || 'mezmur';
-      const stemTag = isVocals ? 'vocals' : 'instrumental';
-      const fileName = `${baseSlug}_${stemTag}_${stems.engine}.${fmt === 'wav' ? 'wav' : 'mp3'}`;
-      this._triggerBlobDownload(blob, fileName);
-      if (this.videoStudioStemStatus) {
-        this.videoStudioStemStatus.textContent = `Downloaded ${fileName} (${formatBytesCompact(blob.size)})`;
-      }
-      this.showToast(`Downloaded ${isVocals ? 'Vocals' : 'Instrumental'} (${fmt.toUpperCase()})!`);
-    } catch (err) {
-      const msg = err?.message || 'Failed exporting separated stem.';
-      if (this.videoStudioStemStatus) this.videoStudioStemStatus.textContent = msg;
-      this.showToast(msg, 3400);
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = origText;
-      }
-    }
+    this._videoAudioFxPreview.loadSource(audioUrl);
+    this._videoAudioFxPreview.playFromSourceTime(this._toStemAudioTimeSec(cfg, srcSec), cfg.audioFx, introOpts, null);
   }
 
   _getVideoStudioConfig() {
@@ -13589,10 +13719,7 @@ class LyricsApp {
       }
       if (p.stemMix && typeof p.stemMix === 'object') {
         const sm = normalizeStemMixOptions(p.stemMix);
-        this._videoStudioStemMode = sm.stemMode;
-        if (this.videoStudioStemEngine) this.videoStudioStemEngine.value = sm.engine;
-        if (this.videoStudioVocalGain) this.videoStudioVocalGain.value = String(Math.round(sm.vocalGain * 100));
-        if (this.videoStudioInstGain) this.videoStudioInstGain.value = String(Math.round(sm.instGain * 100));
+        this._videoStudioStemMode = ['full', 'vocals', 'instrumental'].includes(sm.stemMode) ? sm.stemMode : 'full';
       }
       if (this.videoStudioNormalizeAudio && typeof p.normalizeAudio === 'boolean') this.videoStudioNormalizeAudio.checked = p.normalizeAudio;
       if (this.videoStudioSmoothFades && typeof p.smoothFades === 'boolean') this.videoStudioSmoothFades.checked = p.smoothFades;
@@ -13931,7 +14058,7 @@ class LyricsApp {
     this._rebuildVideoStudioPreview();
     if (this._previewPlayRaf && this._videoAudioFxPreview && this._videoStudioAuditionEnabled) {
       const updated = this._getVideoStudioConfig();
-      this._videoAudioFxPreview.seekToSourceTime(updated.audioStartSec);
+      this._videoAudioFxPreview.seekToSourceTime(this._toStemAudioTimeSec(updated, updated.audioStartSec));
     }
   }
 
@@ -14093,7 +14220,7 @@ class LyricsApp {
       this.videoStudioPreviewTimeLabel.textContent = `${this._formatTimelineSec(outSec)} / ${this._formatTimelineSec(outDur)}`;
     }
     if (this._videoAudioFxPreview && this._videoStudioAuditionEnabled && this._previewPlayRaf) {
-      this._videoAudioFxPreview.seekToSourceTime(sourceTimeSec);
+      this._videoAudioFxPreview.seekToSourceTime(this._toStemAudioTimeSec(this._previewSceneCfg, sourceTimeSec));
     }
   }
 
@@ -14151,13 +14278,12 @@ class LyricsApp {
       : null;
 
     if (restartMedia && this._videoStudioAuditionEnabled && cfg.track) {
-      const audioUrl = cfg.track.audio || cfg.track.audioUrl || '';
+      const audioUrl = this._getActiveVideoStudioAudioUrl(cfg);
       if (audioUrl) {
         if (this.player && this.player.isPlaying) this.togglePlay();
         if (!this._videoAudioFxPreview) this._videoAudioFxPreview = new VideoAudioFxPreview();
         this._videoAudioFxPreview.loadSource(audioUrl);
-        this._videoAudioFxPreview.setAiStemBuffers(this._getMatchingCachedAiStems(cfg));
-        this._videoAudioFxPreview.playFromSourceTime(sourceTimeSec, cfg.audioFx, introOpts, cfg.stemMix);
+        this._videoAudioFxPreview.playFromSourceTime(this._toStemAudioTimeSec(cfg, sourceTimeSec), cfg.audioFx, introOpts, null);
       }
     }
 
@@ -14191,13 +14317,14 @@ class LyricsApp {
         outTimeSec = 0;
         this._previewScene.snapToTime(baseStart);
         if (this._videoAudioFxPreview && this._videoStudioAuditionEnabled) {
-          this._videoAudioFxPreview.seekToSourceTime(baseStart);
+          this._videoAudioFxPreview.seekToSourceTime(this._toStemAudioTimeSec(cfg, baseStart));
           if (introOpts && introOpts.preRollSec >= 0.35 && introOpts.introMode && introOpts.introMode !== 'off') {
             this._videoAudioFxPreview.playPreRollSfx(introOpts.introMode, introOpts.preRollSec);
           }
         }
       }
       sourceTimeSec = baseStart + Math.min(1, outTimeSec / activeStretch) * sourceSpan;
+      this._previewCurrentSourceTimeSec = sourceTimeSec;
       this._previewScene.renderFrame(sourceTimeSec, dt, false, null, outTimeSec);
       const nextRatio = Math.max(0, Math.min(1, outTimeSec / outDur));
       if (this.videoStudioPreviewScrubber) {
@@ -14218,9 +14345,12 @@ class LyricsApp {
     const trackKey = track ? (track.id || track.title || '') : '';
     if (this._lastVideoStudioTrackId !== trackKey) {
       this._lastVideoStudioTrackId = trackKey;
-      this._videoStudioAiStemCache = null;
-      if (this._videoAudioFxPreview) this._videoAudioFxPreview.clearAiStemBuffers();
+      this._hideStemError();
       if (this.videoStudioStemProgressWrap) this.videoStudioStemProgressWrap.style.display = 'none';
+      const stemState = track ? this._getVideoStudioStemState(track) : null;
+      if (!stemState?.vocalUrl || !stemState?.instrumentalUrl) {
+        this._videoStudioStemMode = 'full';
+      }
       this._stopVideoStudioPreview();
       if (this.videoStudioPreviewScrubber) this.videoStudioPreviewScrubber.value = '0';
     }
@@ -14786,12 +14916,23 @@ class LyricsApp {
         const multiPrefix = formatsToRender.length > 1 ? `[${fIdx + 1}/${formatsToRender.length} ${fmtLabel}] ` : '';
         const titleLabel = `${track.title || 'Mezmur'} (${fmtLabel})`;
 
+        const activeAudioUrl = this._getActiveVideoStudioAudioUrl(cfg);
+        const originalAudioUrl = track.audio || track.audioUrl || '';
+        const usingRemoteStem = Boolean(activeAudioUrl && activeAudioUrl !== originalAudioUrl);
+        const renderTrack = usingRemoteStem
+          ? { ...track, audio: activeAudioUrl, audioUrl: activeAudioUrl, audioBlob: null }
+          : track;
         const result = await renderVideoLocallyGpu({
-          track,
+          track: renderTrack,
           coverUrl: this.resolveTrackCover(track),
           bgMedia: bgMediaEl,
-          config: { ...cfg, format: fmt },
-          cachedStems: this._getMatchingCachedAiStems(cfg),
+          config: {
+            ...cfg,
+            format: fmt,
+            audioSourceTrimmed: this._isUsingTrimmedStemAudio(cfg),
+            stemMix: { stemMode: 'full', engine: 'ai', vocalGain: 1, instGain: 1 }
+          },
+          cachedStems: null,
           resolution,
           previewCanvas: this.videoStudioPreviewCanvas,
           abortSignal: abortCtrl.signal,
@@ -14896,6 +15037,7 @@ class LyricsApp {
         }
       }
 
+      const activeAudioUrl = this._getActiveVideoStudioAudioUrl(cfg) || audioUrl;
       const payload = {
         trackId: track.id || '',
         title: track.title || 'Untitled Mezmur',
@@ -14903,7 +15045,8 @@ class LyricsApp {
         artistEn: track.artistEn || '',
         album: track.album || '',
         year: track.year || '',
-        audioUrl,
+        audioUrl: activeAudioUrl,
+        audioSourceTrimmed: this._isUsingTrimmedStemAudio(cfg),
         coverUrl: this.resolveTrackCover(track),
         lrc: track.lrc || '',
         duration: totalDur,
@@ -14917,7 +15060,7 @@ class LyricsApp {
         onlyClipLyrics: cfg.onlyClipLyrics,
         bgMedia,
         audioFx: cfg.audioFx,
-        stemMix: cfg.stemMix,
+        stemMix: { stemMode: 'full', engine: 'ai', vocalGain: 1, instGain: 1 },
         renderOptions: cfg.renderOptions,
         estimatedRenderSec: est.estSec,
         lyricsPrefs: {

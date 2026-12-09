@@ -699,11 +699,14 @@ export async function renderVideoLocallyGpu({
   try {
     if (abortSignal?.aborted) throw new Error('Render cancelled.');
 
+    const audioDecodeStartSec = config.audioSourceTrimmed ? 0 : baseStartSec;
+    const audioDecodeEndSec = config.audioSourceTrimmed ? Math.max(0.5, endSec - baseStartSec) : endSec;
+
     const mastered = await prepareMasteredClipAudio({
       audioBlob: track.audioBlob || null,
       audioUrl: track.audio || track.audioUrl || '',
-      startSec: baseStartSec,
-      endSec,
+      startSec: audioDecodeStartSec,
+      endSec: audioDecodeEndSec,
       audioFx: config.audioFx,
       stemMix: config.stemMix || null,
       cachedStems,

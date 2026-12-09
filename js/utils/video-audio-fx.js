@@ -665,7 +665,25 @@ export class VideoAudioFxPreview {
     }
 
     try {
-      this.audioEl.currentTime = Math.max(0, Number(sourceSec) || 0);
+      const targetSec = Math.max(0, Number(sourceSec) || 0);
+      if (this.audioEl.readyState < 1) {
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            this.audioEl.removeEventListener('loadedmetadata', finish);
+            this.audioEl.removeEventListener('canplay', finish);
+            this.audioEl.removeEventListener('error', finish);
+            resolve();
+          };
+          this.audioEl.addEventListener('loadedmetadata', finish, { once: true });
+          this.audioEl.addEventListener('canplay', finish, { once: true });
+          this.audioEl.addEventListener('error', finish, { once: true });
+          setTimeout(finish, 4000);
+        });
+      }
+      this.audioEl.currentTime = targetSec;
       await this.audioEl.play();
       if (introOpts && introOpts.preRollSec >= 0.35 && introOpts.introMode && introOpts.introMode !== 'off') {
         const delayMs = Math.max(0, ((introOpts.lyricStartSec || 0) - (Number(sourceSec) || 0)) * 1000);

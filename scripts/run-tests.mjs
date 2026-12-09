@@ -1397,14 +1397,12 @@ async function run() {
   assert.ok(
     htmlIds.has('videoStudioStemPanel') &&
     htmlIds.has('videoStudioStemModeChips') &&
-    htmlIds.has('videoStudioStemEngine') &&
-    htmlIds.has('btnVideoStudioSeparateAi') &&
-    htmlIds.has('videoStudioVocalGain') &&
-    htmlIds.has('videoStudioInstGain') &&
-    htmlIds.has('videoStudioStemExportFormat') &&
-    htmlIds.has('btnVideoStudioDownloadVocals') &&
-    htmlIds.has('btnVideoStudioDownloadInst'),
-    'index.html must include Video Studio Vocal & Instrumental Separator controls'
+    htmlIds.has('videoStudioStemProgressWrap') &&
+    htmlIds.has('videoStudioStemProgressBar') &&
+    htmlIds.has('videoStudioStemProgressPct') &&
+    htmlIds.has('videoStudioStemErrorWrap') &&
+    htmlIds.has('btnVideoStudioStemRetry'),
+    'index.html must include Video Studio 3-mode stem selector & realtime progress controls'
   );
   assert.ok(
     swSrc.includes('./js/utils/audio-stem-separator.js'),
@@ -1412,6 +1410,79 @@ async function run() {
   );
   const renderApiSrc = fs.readFileSync(path.join(ROOT, 'functions/api/render.js'), 'utf8');
   assert.ok(renderApiSrc.includes('stemMix'), 'functions/api/render.js must forward stemMix options');
+
+  console.log('22. Testing /api/stems/separate R2 cache check & Modal SSE proxy...');
+  const stemsApi = await import('../functions/api/stems/separate.js');
+  assert.equal(stemsApi.sanitizeStemTrackId('mezmur/01?a=b'), 'mezmur_01_a_b');
+
+  // Cache hit when both vocals.mp3 and instrumental.mp3 exist in R2
+  const cacheHitRes = await stemsApi.onRequestPost({
+    request: new Request('https://ethio-lyrics-player.pages.dev/api/stems/separate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackId: 'track_123', audioUrl: 'https://example.com/audio.mp3' })
+    }),
+    env: {
+      PUBLIC_R2_BASE_URL: 'https://cdn.example.r2.dev',
+      MEDIA_BUCKET: {
+        async head(key) {
+          if (key === 'stems/track_123/vocals.mp3' || key === 'stems/track_123/instrumental.mp3') {
+            return { key, size: 1024 };
+          }
+          return null;
+        }
+      }
+    }
+  });
+  assert.equal(cacheHitRes.status, 200);
+  const cacheHitJson = await cacheHitRes.json();
+  assert.equal(cacheHitJson.status, 'ready');
+  assert.equal(cacheHitJson.cached, true);
+  assert.equal(cacheHitJson.vocalUrl, 'https://cdn.example.r2.dev/stems/track_123/vocals.mp3');
+  assert.equal(cacheHitJson.instrumentalUrl, 'https://cdn.example.r2.dev/stems/track_123/instrumental.mp3');
+
+  // Cache miss when only one or neither stem exists -> proxies SSE stream to Modal
+  const origFetch = globalThis.fetch;
+  try {
+    let forwardedAuth = '';
+    let forwardedBody = null;
+    globalThis.fetch = async (url, init) => {
+      forwardedAuth = init?.headers?.Authorization || '';
+      forwardedBody = JSON.parse(init?.body || '{}');
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"stage":"downloading","progress":10}\n\n'));
+          controller.close();
+        }
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    };
+    const cacheMissRes = await stemsApi.onRequestPost({
+      request: new Request('https://ethio-lyrics-player.pages.dev/api/stems/separate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackId: 'track_456', audioUrl: 'https://example.com/audio.mp3', startSec: 12.5, endSec: 45 })
+      }),
+      env: {
+        MODAL_VOCAL_SEPARATOR_URL: 'https://modal.example/separate',
+        MODAL_WEBHOOK_SECRET: 'secret-xyz',
+        MEDIA_BUCKET: { async head() { return null; } }
+      }
+    });
+    assert.equal(cacheMissRes.status, 200);
+    assert.equal(forwardedAuth, 'Bearer secret-xyz');
+    assert.equal(forwardedBody.trackId, 'track_456__clip_1250_4500');
+    assert.equal(forwardedBody.startSec, 12.5);
+    assert.equal(forwardedBody.endSec, 45);
+    assert.ok((cacheMissRes.headers.get('Content-Type') || '').includes('text/event-stream'));
+    const sseText = await cacheMissRes.text();
+    assert.ok(sseText.includes('"stage":"downloading"'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');
