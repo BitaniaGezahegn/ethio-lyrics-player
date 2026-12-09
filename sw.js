@@ -1,12 +1,15 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v95';
+const CACHE_NAME = 'ethio-lyrics-cache-v100';
 
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './about.html',
   './manifest.json',
   './css/style.css',
   './css/themes.css',
+  './css/about.css',
   './js/app.js',
+  './js/about.js',
   './js/router.js',
   './js/video-canvas-renderer.js',
   './js/local-gpu-renderer.js',
@@ -16,6 +19,7 @@ const STATIC_ASSETS = [
   './js/components/custom-dropdown.js',
   './js/components/track-menu.js',
   './js/components/lyric-share-card.js',
+  './js/components/onboarding-modal.js',
   './js/catalog-schema.js',
   './js/components/elm-logo.js',
   './js/utils/sanitize.js',

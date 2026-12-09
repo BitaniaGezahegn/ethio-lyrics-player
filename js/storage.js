@@ -503,7 +503,7 @@ export const Storage = {
     if (currentUser) {
       return {
         id: currentUser.uid + tabSuffix,
-        name: currentUser.displayName || 'Google User',
+        name: currentUser.displayName || currentUser.email || 'ELM Member',
         avatar: currentUser.photoURL || ''
       };
     }

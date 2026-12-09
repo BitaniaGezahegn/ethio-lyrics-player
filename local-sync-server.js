@@ -46,6 +46,7 @@ const wsClients = new Map();
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
   '.js': 'application/javascript; charset=UTF-8',
+  '.mjs': 'application/javascript; charset=UTF-8',
   '.css': 'text/css; charset=UTF-8',
   '.json': 'application/json; charset=UTF-8',
   '.png': 'image/png',
@@ -281,8 +282,17 @@ function serveStaticFile(pathname, req, res) {
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
-      // SPA Fallback: serve index.html for client routes (including IDs with dots) on navigation requests
+      // Extensionless static HTML resolution (e.g. /about -> /about.html, matching Cloudflare Pages Pretty URLs)
       const reqExt = path.extname(safePath).toLowerCase();
+      if (reqExt === '' && safePath !== '/' && safePath !== '/index.html') {
+        try {
+          const htmlCandidate = filePath + '.html';
+          if (htmlCandidate.startsWith(ROOT_DIR + path.sep) && fs.statSync(htmlCandidate).isFile()) {
+            return serveStaticFile(safePath + '.html', req, res);
+          }
+        } catch { }
+      }
+      // SPA Fallback: serve index.html for client routes (including IDs with dots) on navigation requests
       const acceptHeader = String(req.headers.accept || '');
       const isHtmlNav = req.headers['sec-fetch-mode'] === 'navigate' || acceptHeader.includes('text/html');
       const isKnownAssetExt = Boolean(reqExt && Object.prototype.hasOwnProperty.call(MIME_TYPES, reqExt));

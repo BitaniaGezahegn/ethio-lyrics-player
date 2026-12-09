@@ -15,6 +15,7 @@ import { EQ_PRESETS } from '../js/utils/audio-eq.js';
 import { shouldCompressAudio, chooseTargetBitrateKbps } from '../js/utils/media-compressor.js';
 import { Mp3Encoder } from '../js/libs/lamejs.esm.js';
 import { parseRoute, buildPath, getRouteTitle } from '../js/router.js';
+import { AuthPromptController, SpotlightTourController, ONBOARDING_COPY, TOUR_STOP_SELECTORS } from '../js/components/onboarding-modal.js';
 import {
   THEMES,
   ThemeManager,
@@ -1245,6 +1246,88 @@ async function run() {
     firebaseSvcText.includes('updatePublicTrackMetadata(') &&
     appJs.includes('_editReviewCoverFile'),
     'editSongReviewModal must accept direct artwork image uploads and direct Admin catalog saves'
+  );
+  console.log('   OK');
+
+  console.log('20. Testing Sign-In First Flow, Game-Like Spotlight Tour & Google Auth...');
+  assert.ok(ONBOARDING_COPY.am && ONBOARDING_COPY.en, 'Onboarding must provide both Amharic and English copy');
+  for (const langCode of ['am', 'en']) {
+    const c = ONBOARDING_COPY[langCode];
+    assert.ok(c.auth?.title && c.auth?.googleCta && c.auth?.guestCta && c.closeLabel, `${langCode} auth copy incomplete`);
+    assert.ok(!c.auth?.appleCta, `${langCode} auth copy must not include Apple Sign-In`);
+    assert.ok(c.tour?.next && c.tour?.back && c.tour?.finish, `${langCode} tour copy incomplete`);
+    assert.equal(c.tour?.stops?.length, 5, `${langCode} tour must define 5 spotlight stops`);
+    for (const stop of c.tour.stops) {
+      assert.ok(stop.id && stop.tag && stop.title && stop.desc, `${langCode} tour stop missing fields: ${stop?.id}`);
+      assert.ok(Array.isArray(TOUR_STOP_SELECTORS[stop.id]) && TOUR_STOP_SELECTORS[stop.id].length > 0, `Missing target selectors for stop: ${stop.id}`);
+    }
+  }
+  assert.equal(
+    AuthPromptController.shouldAutoShow({ isRenderMode: false, hasActiveRoom: false, isRoomRoute: false, currentUser: null }),
+    true,
+    'Signed-out visitor should always see Sign-In / Guest card'
+  );
+  assert.equal(
+    AuthPromptController.shouldAutoShow({ isRenderMode: true, hasActiveRoom: false, isRoomRoute: false, currentUser: null, hasCompletedOverride: false }),
+    false,
+    'Headless renderMode must suppress Sign-In prompt'
+  );
+  assert.equal(
+    AuthPromptController.shouldAutoShow({ isRenderMode: false, hasActiveRoom: false, isRoomRoute: true, currentUser: null, hasCompletedOverride: false }),
+    false,
+    'Room invites must suppress Sign-In prompt'
+  );
+  assert.equal(
+    AuthPromptController.shouldAutoShow({ isRenderMode: false, hasActiveRoom: false, isRoomRoute: false, currentUser: { uid: 'u1' }, hasCompletedOverride: false }),
+    false,
+    'Already signed-in users must skip Sign-In prompt'
+  );
+  assert.equal(
+    SpotlightTourController.shouldAutoShow({ isRenderMode: false, hasActiveRoom: false, isRoomRoute: false, hasCompletedOverride: false }),
+    true,
+    'New user who has not completed the tour should see spotlight tour'
+  );
+  assert.equal(
+    SpotlightTourController.shouldAutoShow({ isRenderMode: false, hasActiveRoom: false, isRoomRoute: false, hasCompletedOverride: true }),
+    false,
+    'Returning user must not re-see spotlight tour automatically'
+  );
+  assert.ok(
+    htmlIds.has('welcomeAuthModal') &&
+    htmlIds.has('btnAuthLangAm') &&
+    htmlIds.has('btnAuthLangEn') &&
+    htmlIds.has('btnAuthSkip') &&
+    htmlIds.has('btnAuthGoogle') &&
+    !htmlIds.has('btnAuthApple') &&
+    htmlIds.has('btnAuthGuest') &&
+    htmlIds.has('elmSpotlightTour') &&
+    htmlIds.has('elmTourSpotlightBox') &&
+    htmlIds.has('elmTourCard') &&
+    htmlIds.has('btnTourLangAm') &&
+    htmlIds.has('btnTourLangEn') &&
+    htmlIds.has('btnTourSkip') &&
+    htmlIds.has('btnTourBack') &&
+    htmlIds.has('btnTourNext') &&
+    !htmlIds.has('btnSettingsAppleSignIn') &&
+    htmlIds.has('btnOpenWelcomeGuide'),
+    'index.html must include Google/Guest auth card, spotlight tour, and Settings tour DOM IDs without Apple Sign-In'
+  );
+  assert.ok(
+    css.includes('.welcome-auth-card') &&
+    css.includes('.elm-spotlight-tour') &&
+    css.includes('.elm-tour-spotlight-box') &&
+    css.includes('.elm-tour-card') &&
+    !css.includes('.btn-apple-signin'),
+    'css/style.css must define compact auth card and spotlight tour styles without Apple Sign-In'
+  );
+  assert.ok(
+    !firebaseSvcSrc.includes('apple.com') &&
+    !firebaseSvcSrc.includes('loginWithApple'),
+    'js/firebase-service.js must not include Apple OAuthProvider'
+  );
+  assert.ok(
+    swSrc.includes('./js/components/onboarding-modal.js'),
+    'sw.js must precache js/components/onboarding-modal.js'
   );
   console.log('   OK');
 

@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ELM | Ethio Lyrics Media — About, Feature Guide &amp; Community Hub</title>
+  <meta name="description"
+    content="Learn about ELM (Ethio Lyrics Media): the problem it solves for Ethiopian Mezmurs, how to use synchronized lyrics, Listen Together, LRC Sync Studio, Video Studio, and how to contribute.">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ethio-lyrics-player.pages.dev/about">
+  <meta property="og:site_name" content="ELM - Ethio Lyrics Media">
+  <meta property="og:title" content="ELM | About, Features &amp; Community Contribution Guide">
+  <meta property="og:description"
+    content="Explore how ELM brings synchronized Amharic &amp; Ge'ez lyrics, offline Listen Together rooms, and community-curated Mezmur archives together.">
+  <meta property="og:image" content="https://ethio-lyrics-player.pages.dev/brand/icon-512x512.png">
+
+  <link rel="icon" type="image/svg+xml" href="brand/elm-icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="brand/icon-192x192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="brand/apple-touch-icon.png">
+  <meta name="theme-color" content="#090507">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;600;700;900&family=Noto+Serif+Ethiopic:wght@600;700;800;900&family=Outfit:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/about.css">
+</head>
+
+<body>
+  <div id="scrollProgressBar" class="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Sticky Single-Page Navigation -->
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a href="#top" class="brand-lockup" aria-label="ELM Home">
+        <img src="brand/elm-icon.svg" alt="ELM Logo" class="brand-icon">
+        <div class="brand-meta">
+          <span class="brand-name">ELM</span>
+          <span class="brand-sub">Ethio Lyrics Media</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="#mission" class="nav-link">Problem &amp; Mission</a>
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#guides" class="nav-link">How to Use</a>
+        <a href="#contribute" class="nav-link">Contribute</a>
+        <a href="#architecture" class="nav-link">Tech &amp; FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="https://github.com/BitaniaGezahegn/ethio-lyrics-player" target="_blank" rel="noopener noreferrer"
+          class="btn btn-glass btn-sm">
+          GitHub
+        </a>
+        <a href="index.html" class="btn btn-primary btn-sm">Launch WebApp &rarr;</a>
+        <button id="btnMobileMenu" class="mobile-menu-btn" type="button" aria-label="Toggle navigation menu"
+          aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="mobileDrawer" class="mobile-drawer" aria-label="Mobile Navigation">
+    <a href="#mission" class="nav-link">Problem &amp; Mission</a>
+    <a href="#features" class="nav-link">Features</a>
+    <a href="#guides" class="nav-link">How to Use</a>
+    <a href="#contribute" class="nav-link">Contribute</a>
+    <a href="#architecture" class="nav-link">Tech &amp; FAQ</a>
+    <a href="https://github.com/BitaniaGezahegn/ethio-lyrics-player" target="_blank" rel="noopener noreferrer"
+      class="nav-link">GitHub Repository &nearr;</a>
+  </div>
+
+  <main id="top">
+    <!-- ==================================================================
+         HERO + INTERACTIVE LYRICS STAGE PREVIEW
+         ================================================================== -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-amharic">የኢትዮጵያ መዝሙሮች • ቀጥታ ግጥም • አብሮ ማዳመጥ</div>
+          <h1 class="hero-title">
+            Sacred Ethiopian Mezmurs with <span class="gold-grad">Living Synchronized Lyrics</span>
+          </h1>
+          <p class="hero-desc">
+            <strong>ELM (Ethio Lyrics Media)</strong> is a fast, offline-first Progressive Web App built to preserve,
+            stream, and sing along to Ethiopian &amp; multilingual Mezmurs. It unites time-synced Amharic &amp; Ge'ez
+            lyrics, real-time <em>Listen Together</em> rooms (even with zero internet), an in-app LRC Sync Studio, and a
+            community-curated archive.
+          </p>
+
+          <div class="hero-ctas">
+            <a href="index.html" class="btn btn-primary">Open ELM WebApp &rarr;</a>
+            <a href="#contribute" class="btn btn-crimson">Contribute to the Archive</a>
+            <a href="#guides" class="btn btn-glass">Learn How to Use</a>
+          </div>
+
+          <div class="hero-facts">
+            <div class="fact-pill">
+              <div class="fact-val">3 Themes</div>
+              <div class="fact-lbl">Curated Lyrics Stages</div>
+            </div>
+            <div class="fact-pill">
+              <div class="fact-val">4 Fonts</div>
+              <div class="fact-lbl">Ethiopic Fidel Styles</div>
+            </div>
+            <div class="fact-pill">
+              <div class="fact-val">3 Sync Modes</div>
+              <div class="fact-lbl">Cloud, LAN &amp; P2P</div>
+            </div>
+            <div class="fact-pill">
+              <div class="fact-val">0 Build</div>
+              <div class="fact-lbl">Vanilla ES Modules</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Mini Lyrics Stage Preview -->
+        <aside class="glass-card stage-demo-card" aria-label="Interactive Lyrics Stage Preview">
+          <div class="stage-demo-toolbar">
+            <span class="stage-demo-label">
+              <span class="live-dot" aria-hidden="true"></span>
+              Interactive Stage Preview
+            </span>
+            <div class="pill-switch-group" role="group" aria-label="Stage theme preview">
+              <button type="button" class="mini-pill-btn active" data-demo-theme="kinetic">Kinetic Canvas</button>
+              <button type="button" class="mini-pill-btn" data-demo-theme="classic">1999 Classic</button>
+              <button type="button" class="mini-pill-btn" data-demo-theme="cinema">Cinema Horizon</button>
+            </div>
+          </div>
+
+          <div id="stageDemoViewport" class="stage-viewport is-playing" data-theme="kinetic" data-font="poster-black">
+            <div class="stage-top-row">
+              <div class="stage-track-meta">
+                <div class="stage-cover-wrap">
+                  <div class="stage-cover">
+                    <img src="brand/elm-icon.svg" alt="ELM Cover" width="28" height="28">
+                  </div>
+                  <div class="stage-vinyl" aria-hidden="true"></div>
+                </div>
+                <div>
+                  <div class="stage-song-title">ውለታህ ብዙ ነው</div>
+                  <div class="stage-song-artist">Sample Preview &bull; Synced LRC</div>
+                </div>
+              </div>
+              <span class="stage-beacon">&#9679; STUDIO 1999</span>
+            </div>
+
+            <div id="stageDemoLyrics" class="stage-lyrics-stack" title="Click any lyric line to jump"></div>
+
+            <div class="stage-controls-row">
+              <button type="button" id="btnStageDemoPlay" class="stage-play-btn">Pause Preview</button>
+              <span id="stageDemoTime" style="font-family:var(--font-mono); font-size:0.76rem; color:var(--text-dim);">
+                0:14 / 4:18
+              </span>
+            </div>
+          </div>
+
+          <div class="stage-font-controls">
+            <span style="font-size:0.75rem; color:var(--text-dim); font-weight:600;">Ethiopic Font:</span>
+            <div class="pill-switch-group" role="group" aria-label="Ethiopic font preview">
+              <button type="button" class="mini-pill-btn active" data-demo-font="poster-black">Poster Black</button>
+              <button type="button" class="mini-pill-btn" data-demo-font="sacred-serif">Sacred Serif</button>
+              <button type="button" class="mini-pill-btn" data-demo-font="manuscript">Manuscript</button>
+              <button type="button" class="mini-pill-btn" data-demo-font="modern">Modern Sans</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SECTION 1: THE PROBLEM IT SOLVES & MISSION (#mission)
+         ================================================================== -->
+    <section id="mission" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div class="eyebrow">01 &bull; Why ELM Exists <span class="am-tag">ተልዕኮና መፍትሔ</span></div>
+          <h2 class="section-title">What Problem Does ELM Solve?</h2>
+          <p class="section-subtitle">
+            Ethiopian and diaspora listeners rely on scattered MP3s, unlabeled Telegram/YouTube rips, and static lyric
+            blogs. ELM replaces fragmented tools with one dedicated, reverent, community-powered home for Mezmur.
+          </p>
+        </div>
+
+        <div class="problem-grid">
+          <article class="glass-card problem-card">
+            <div class="problem-head">
+              <div class="icon-badge crimson" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="9" y1="15" x2="15" y2="15" />
+                </svg>
+              </div>
+              <div>
+                <div class="problem-tag">Problem 01 &bull; Sparse Metadata</div>
+                <h3 class="problem-title">Unlabeled Files &amp; Broken Bilingual Search</h3>
+              </div>
+            </div>
+            <p class="problem-body">
+              Audio files frequently circulate as <code>Track02.mp3</code> with missing Zemari names, no release year, no
+              liturgical season, and no English transliteration—making them nearly impossible to search or organize.
+            </p>
+            <div class="solution-box">
+              <div class="solution-label">How ELM Solves It</div>
+              <p class="solution-text">
+                Structured Mezmur metadata (Fidel + Latin transliteration, Hymn Category, Liturgical Season, Zema Mode,
+                Scripture Reference, Church Debir) paired with a <strong>Cultural &amp; Kiñit Heuristic Engine</strong>
+                that extracts clues even from sparse filenames and powers instant bilingual search.
+              </p>
+            </div>
+          </article>
+
+          <article class="glass-card problem-card">
+            <div class="problem-head">
+              <div class="icon-badge" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+              </div>
+              <div>
+                <div class="problem-tag">Problem 02 &bull; Disconnected Lyrics</div>
+                <h3 class="problem-title">Static Text Separated from Worship Audio</h3>
+              </div>
+            </div>
+            <p class="problem-body">
+              Congregations, choirs, and diaspora families often juggle a music player in one app and a PDF or website
+              in another—losing their place mid-hymn or missing hard-to-read Ethiopic phrasing.
+            </p>
+            <div class="solution-box">
+              <div class="solution-label">How ELM Solves It</div>
+              <p class="solution-text">
+                Line-by-line <code>.lrc</code> synchronized Lyrics Stage with progressive gold underline sweep, tap-to-seek
+                lines, 4 Ethiopic typefaces (including <em>Abyssinica SIL</em> &amp; <em>Noto Serif Ethiopic</em>), and
+                3 atmospheric stage themes designed for distraction-free focus.
+              </p>
+            </div>
+          </article>
+
+          <article class="glass-card problem-card">
+            <div class="problem-head">
+              <div class="icon-badge emerald" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+                  <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+                  <line x1="12" y1="20" x2="12.01" y2="20" />
+                </svg>
+              </div>
+              <div>
+                <div class="problem-tag">Problem 03 &bull; Fellowship &amp; Offline Gaps</div>
+                <h3 class="problem-title">Listening Together Without Strong Internet</h3>
+              </div>
+            </div>
+            <p class="problem-body">
+              During fellowship nights, choir rehearsals, or road trips, groups want to sing the same Mezmur in lockstep
+              even when mobile data is weak, expensive, or completely unavailable.
+            </p>
+            <div class="solution-box">
+              <div class="solution-label">How ELM Solves It</div>
+              <p class="solution-text">
+                <strong>Listen Together</strong> runs over Cloud (Firestore NTP-calibrated sync) <em>and</em> two true
+                offline engines: a zero-dependency <strong>Local Wi-Fi Hub</strong> for 30–50+ devices, and direct
+                <strong>Phone-to-Phone WebRTC P2P</strong> with QR pairing for up to 8 phones with zero internet or PC.
+              </p>
+            </div>
+          </article>
+
+          <article class="glass-card problem-card">
+            <div class="problem-head">
+              <div class="icon-badge sky" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+              </div>
+              <div>
+                <div class="problem-tag">Problem 04 &bull; Closed Catalogs</div>
+                <h3 class="problem-title">No Easy Way for Community Corrections &amp; Video Export</h3>
+              </div>
+            </div>
+            <p class="problem-body">
+              Listeners notice typos in Amharic lyrics or want to share a 30-second lyric reel for church youth—but have
+              no way to submit fixes to a closed app or render clean videos without heavy desktop software.
+            </p>
+            <div class="solution-box">
+              <div class="solution-label">How ELM Solves It</div>
+              <p class="solution-text">
+                Any listener can open <strong>Suggest Changes / Add Lyrics</strong> or the built-in <strong>LRC Tap-Sync
+                Studio</strong> to submit fixes for 1-click Admin merge, or export <code>1080&times;1350</code> Lyric
+                Quote PNGs. Official <code>9:16</code> / <code>16:9</code> MP4 lyric videos are produced by the Admin
+                using the <strong>Admin Video Studio</strong>.
+              </p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SECTION 2: INTERACTIVE FEATURE EXPLORER (#features)
+         ================================================================== -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="eyebrow">02 &bull; Explore the WebApp <span class="am-tag">ዋና ዋና ገጽታዎች</span></div>
+          <h2 class="section-title">Everything Inside ELM, Organized Clearly</h2>
+          <p class="section-subtitle">
+            Switch between the four core pillars of the application to explore what each engine does under the hood.
+          </p>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="Feature Categories">
+          <button type="button" class="feature-tab-btn active" data-feature-tab="stage" role="tab" aria-selected="true">
+            Lyrics Stage &amp; Themes
+          </button>
+          <button type="button" class="feature-tab-btn" data-feature-tab="listen" role="tab" aria-selected="false">
+            Listen Together (3 Modes)
+          </button>
+          <button type="button" class="feature-tab-btn" data-feature-tab="studio" role="tab" aria-selected="false">
+            LRC &amp; Video Studio
+          </button>
+          <button type="button" class="feature-tab-btn" data-feature-tab="library" role="tab" aria-selected="false">
+            Library, Audio FX &amp; Offline
+          </button>
+        </div>
+
+        <!-- Panel 1: Lyrics Stage & Themes -->
+        <div class="feature-panel active" data-feature-panel="stage">
+          <div class="cards-3col">
+            <article class="glass-card feature-card">
+              <h3>3 Curated Visual Stage Themes</h3>
+              <p>
+                Switch cleanly between <strong>Kinetic Canvas</strong> (3D tilted album sleeve + peeking vinyl + artwork
+                mesh), <strong>1999 Classic</strong> (heritage Ethiopian TV broadcast frame with crimson-gold glow), and
+                <strong>Cinema Horizon</strong> (21:9 letterbox stage with overhead gold beam).
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Kinetic Canvas</span>
+                <span class="spec-chip">1999 Classic</span>
+                <span class="spec-chip">Cinema Horizon</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>Dynamic Artwork Palette &amp; Particles</h3>
+              <p>
+                <code>PaletteExtractor</code> samples loaded album artwork in real time—clamping contrast so white
+                Fidel typography stays legible—while a 60 FPS canvas particles engine drifts subtle dust motes behind
+                the lyrics (with a <em>Lite Performance Mode</em> for older phones).
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip">Auto Contrast Clamp</span>
+                <span class="spec-chip">60 FPS Particles</span>
+                <span class="spec-chip">Perf Lite Toggle</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>1080&times;1350 Lyric Quote Cards</h3>
+              <p>
+                Select 1–4 favorite lyric lines from any track to generate a high-resolution shareable PNG card in three
+                presets (<em>Artwork Palette</em>, <em>Obsidian</em>, <em>Sunrise</em>) with native Web Share API, PNG
+                download, or instant text copy.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">1080&times;1350 PNG</span>
+                <span class="spec-chip">Artwork / Obsidian / Sunrise</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Panel 2: Listen Together -->
+        <div class="feature-panel" data-feature-panel="listen">
+          <div class="cards-3col">
+            <article class="glass-card feature-card">
+              <h3>Cloud Party Mode v2</h3>
+              <p>
+                Create an <code>ETHIO-XXXX</code> room link or QR code over Firebase Firestore. Uses event-driven
+                timeline anchors (saving &gt;90% writes), 3-sample NTP clock calibration, a median-filtered
+                Proportional rate controller (&plusmn;4% pitch-preserved speed nudges), live emoji reactions, and
+                automatic DJ host failover.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Global Online</span>
+                <span class="spec-chip">Bluetooth Delay 0–400ms</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>Local Wi-Fi Hub (Offline LAN)</h3>
+              <p>
+                Run <code>node local-sync-server.js</code> (zero npm dependencies) or double-click
+                <code>start-local-sync.bat</code>. Serves the entire app, provides sub-2ms LAN NTP calibration, and
+                relays the DJ's local MP3s over HTTP <code>206 Partial Content</code> range streaming for 30–50+ friends.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">0 npm Dependencies</span>
+                <span class="spec-chip">30–50+ Devices</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>Phone-to-Phone WebRTC P2P</h3>
+              <p>
+                On road trips with no laptop and no internet: turn on a phone hotspot, tap <strong>Host P2P</strong>,
+                and scan compressed (&le;180 char) SDP QR codes with the built-in camera scanner. Streams 16KB binary
+                audio chunks + synced lyrics to up to 8 phones.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Up to 8 Phones</span>
+                <span class="spec-chip">No PC / No Internet</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="comparison-table-wrap">
+            <table class="comparison-table">
+              <thead>
+                <tr>
+                  <th>Sync Mode</th>
+                  <th>Internet Needed?</th>
+                  <th>PC Needed?</th>
+                  <th>Capacity &amp; Transport</th>
+                  <th>Best For</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Cloud (Online)</strong></td>
+                  <td>Yes</td>
+                  <td>No</td>
+                  <td>Firestore Anchors + NTP Calibration</td>
+                  <td>Remote friends, church diaspora fellowship</td>
+                </tr>
+                <tr>
+                  <td><strong>Local Wi-Fi Hub</strong></td>
+                  <td>No (LAN/Hotspot)</td>
+                  <td>Yes (Host PC)</td>
+                  <td>Native WebSocket + HTTP 206 Relay (30–50+)</td>
+                  <td>Youth halls, choir rooms, home gatherings</td>
+                </tr>
+                <tr>
+                  <td><strong>Phone-to-Phone P2P</strong></td>
+                  <td>No (Hotspot)</td>
+                  <td>No</td>
+                  <td>WebRTC DataChannels + QR Pairing (up to 8)</td>
+                  <td>Road trips, camps, outdoor fellowship</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Panel 3: LRC & Video Studio -->
+        <div class="feature-panel" data-feature-panel="studio">
+          <div class="cards-2col">
+            <article class="glass-card feature-card">
+              <h3>In-App LRC Tap-Sync Studio</h3>
+              <p>
+                A 4-tab visual lyric authoring suite (<strong>Import &rarr; Tap Sync &rarr; Edit Timestamps &rarr;
+                Export</strong>). Paste plain text or upload <code>.txt</code>/<code>.lrc</code>, auto-detect title
+                headers as a <code>0:00</code> intro line, tap <kbd>Enter</kbd> or <kbd>Space</kbd> in real time as
+                each line starts, fine-tune individual lines or apply global offsets (<code>&plusmn;0.1s</code>), and
+                export clean <code>.lrc</code> files or submit directly to the community review queue.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Zero-Latency Tap Sync</span>
+                <span class="spec-chip">Global Offset Nudge</span>
+                <span class="spec-chip">.lrc Export</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>Video Studio (Admin Only &bull; GPU &amp; Cloud FFmpeg)</h3>
+              <p>
+                An <strong>Admin-only</strong> production tool for rendering broadcast-ready <code>9:16</code>
+                (TikTok/Reels/Shorts) or <code>16:9</code> (YouTube) lyric videos directly from any track and lyric
+                slice. Supports 5 video templates, 4 Ethiopic fonts, audio-reactive halos, bilingual intro/outro cards,
+                custom video backdrops up to 500 MB, Viral Audio FX (Slowed + Reverb, 8D Spatial), and fast
+                hardware-accelerated <strong>On-Device WebCodecs MP4</strong> export or
+                <strong>Cloud GitHub Actions FFmpeg</strong> rendering.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Admin Only</span>
+                <span class="spec-chip">WebCodecs GPU MP4</span>
+                <span class="spec-chip">9:16 &amp; 16:9 Presets</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Panel 4: Library, Audio FX & Offline -->
+        <div class="feature-panel" data-feature-panel="library">
+          <div class="cards-3col">
+            <article class="glass-card feature-card">
+              <h3>Bilingual Catalog &amp; Smart Discovery</h3>
+              <p>
+                Browse by <strong>Mezmurs</strong>, <strong>Zemariyan (Artists)</strong>, <strong>Collections
+                (Albums)</strong>, and <strong>Playlists</strong>. Search simultaneously across Amharic Fidel, Ge'ez,
+                English transliteration, liturgical seasons, scripture citations, and full synced lyric text—plus
+                circadian time-of-day recommendations.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Fidel &amp; Latin Search</span>
+                <span class="spec-chip">4-Tier Cover Cascade</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>5-Band Web Audio EQ &amp; Mastering FX</h3>
+              <p>
+                CORS-safe Web Audio equalizer across <code>60Hz–14kHz</code> with Ethiopian-tuned presets:
+                <strong>Flat</strong>, <strong>Warm Zema / Begena</strong>, <strong>Choir &amp; Lyrics</strong>,
+                <strong>Deep Warmth</strong>, and <strong>Crisp Acoustic</strong>, plus live Reverb, Analog Warmth, and
+                8D Spatial panning.
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">Warm Zema / Begena</span>
+                <span class="spec-chip">Choir &amp; Lyrics</span>
+                <span class="spec-chip">Spatial 8D</span>
+              </div>
+            </article>
+
+            <article class="glass-card feature-card">
+              <h3>Offline-First PWA &amp; Cloud Sync</h3>
+              <p>
+                Save Mezmurs into <strong>IndexedDB</strong> for offline playback, install ELM as a home-screen PWA,
+                reorder your queue with pointer drag-and-drop, set a Sleep Timer, and optionally sign in with
+                <strong>Google</strong> or <strong>Apple</strong> so favorites, playlists, and themes sync across
+                phone and desktop (or continue as Guest with automatic merge later).
+              </p>
+              <div class="chip-row">
+                <span class="spec-chip gold">IndexedDB Offline</span>
+                <span class="spec-chip">Google / Apple / Guest</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SECTION 3: HOW TO USE DIFFERENT FEATURES + LRC PLAYGROUND (#guides)
+         ================================================================== -->
+    <section id="guides" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div class="eyebrow">03 &bull; Feature Walkthroughs <span class="am-tag">የአጠቃቀም መመሪያ</span></div>
+          <h2 class="section-title">Learn How to Use ELM Step by Step</h2>
+          <p class="section-subtitle">
+            Pick a workflow guide on the left, or test out how LRC Tap-Sync timestamping works live in the interactive
+            playground on the right.
+          </p>
+        </div>
+
+        <div class="guides-layout">
+          <div>
+            <div class="guide-selector" role="tablist" aria-label="How-to guides">
+              <button type="button" class="mini-pill-btn active" data-guide-tab="search" role="tab"
+                aria-selected="true">1. Search &amp; Library</button>
+              <button type="button" class="mini-pill-btn" data-guide-tab="lrc" role="tab"
+                aria-selected="false">2. Tap-Sync Lyrics</button>
+              <button type="button" class="mini-pill-btn" data-guide-tab="party" role="tab"
+                aria-selected="false">3. Listen Together</button>
+              <button type="button" class="mini-pill-btn" data-guide-tab="video" role="tab"
+                aria-selected="false">4. Video &amp; Quote Cards</button>
+            </div>
+
+            <div class="glass-card guide-panel active" data-guide-panel="search">
+              <h3>Finding Mezmurs, Offline Saving &amp; Accounts</h3>
+              <ol class="step-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div>
+                    <h4>Instant Bilingual Search (<kbd>/</kbd> or <kbd>Ctrl+K</kbd>)</h4>
+                    <p>Press <kbd>/</kbd> anywhere or tap the search icon in the header. Type Amharic Fidel
+                      (<code>ውለታ</code>), English transliteration (<code>Weleta</code>), a Zemari name, a scripture
+                      verse (<code>Psalm 118</code>), or even a single lyric phrase to jump straight to that timestamp.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div>
+                    <h4>Save Offline for Travel or Church</h4>
+                    <p>In <strong>Library</strong>, tap the download button on any cloud track to cache its audio, cover,
+                      and <code>.lrc</code> lyrics into IndexedDB. View all downloaded tracks anytime under the
+                      <strong>Saved Offline</strong> tab.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div>
+                    <h4>Guest Mode or 1-Tap Cloud Sync</h4>
+                    <p>Start immediately as a Guest (everything saves locally on your device) or sign in via Google /
+                      Apple in <strong>Settings</strong> to back up playlists, favorites, and stage themes across
+                      devices.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="glass-card guide-panel" data-guide-panel="lrc">
+              <h3>Syncing Lyrics Line-by-Line with Tap-Sync Studio</h3>
+              <ol class="step-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div>
+                    <h4>Open LRC Editor on Any Track</h4>
+                    <p>Load a song, open <strong>Lyrics Stage</strong> (or <strong>Suggest Changes / Add Lyrics</strong>
+                      from Song Details), and click <strong>Sync Studio</strong>.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div>
+                    <h4>Paste Plain Lyrics (Import Tab)</h4>
+                    <p>Paste one lyric line per row or upload a <code>.txt</code> file. If the first line is a song
+                      title header, leave <em>Set as 0:00 Intro line</em> checked so your first tap lands cleanly on the
+                      first sung line.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div>
+                    <h4>Tap in Real Time (Tap Sync Tab)</h4>
+                    <p>Hit Play and tap <kbd>Enter</kbd> (or the on-screen Tap button) right as each line begins. Made a
+                      mistake? Switch to <strong>Edit Timestamps</strong> to nudge individual lines or shift the whole
+                      file by <code>&plusmn;0.1s</code>, then save or export <code>.lrc</code>.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="glass-card guide-panel" data-guide-panel="party">
+              <h3>Hosting &amp; Joining Listen Together Sessions</h3>
+              <ol class="step-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div>
+                    <h4>Open Listen Together from the Top Bar</h4>
+                    <p>Click <strong>Listen</strong> in the header or player dock and pick <strong>Cloud
+                      (Online)</strong> or <strong>Local Sync (Offline)</strong>.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div>
+                    <h4>Share Your Room Code or QR</h4>
+                    <p><strong>Cloud / Local Wi-Fi Hub:</strong> Tap <em>Start Session</em> to generate a 4-letter code
+                      (e.g. <code>ETHIO-S4XS</code>) and scannable QR code. Friends scan or open
+                      <code>/room/ETHIO-S4XS</code>.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div>
+                    <h4>No PC? Use Phone-to-Phone P2P</h4>
+                    <p>Turn on your phone hotspot, select <em>Local Sync &rarr; Phone-to-Phone (No PC) &rarr; Host
+                      P2P</em>, and tap <strong>+ Pair Phone</strong> to pair up to 8 friends via quick QR scan.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">4</span>
+                  <div>
+                    <h4>Fine-Tune Speaker Delay</h4>
+                    <p>Using Bluetooth speakers? Open the room modal's <strong>Bluetooth / Speaker Latency</strong>
+                      slider (0–400ms) so your audio aligns precisely with the host.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="glass-card guide-panel" data-guide-panel="video">
+              <h3>Creating Lyric Quote Cards &amp; MP4 Videos</h3>
+              <ol class="step-list">
+                <li class="step-item">
+                  <span class="step-num">1</span>
+                  <div>
+                    <h4>Share Lyric Quote Cards (1080&times;1350 PNG)</h4>
+                    <p>Open the <strong>Share</strong> menu on any song with lyrics, select 1–4 impactful lines, pick
+                      <em>Artwork</em>, <em>Obsidian</em>, or <em>Sunrise</em> styling, and save or share the PNG.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">2</span>
+                  <div>
+                    <h4>Pick a Clip Range in Video Studio (Admin Only)</h4>
+                    <p>When signed in as Admin, open Video Studio, use the 2-tap Lyric Range Picker to choose start and
+                      end lyric lines, select <code>9:16</code> (TikTok/Shorts) or <code>16:9</code> (YouTube), and
+                      preview your canvas live.</p>
+                  </div>
+                </li>
+                <li class="step-item">
+                  <span class="step-num">3</span>
+                  <div>
+                    <h4>Export via On-Device GPU or Cloud Render (Admin Only)</h4>
+                    <p>Click <strong>Render Locally (GPU)</strong> for instant browser WebCodecs MP4 encoding—or use
+                      Cloud Render for server-side FFmpeg processing with custom backdrops up to 500 MB.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </div>
+
+          <!-- Interactive Mini LRC Tap-Sync Playground -->
+          <aside class="glass-card playground-card" aria-label="Interactive LRC Tap-Sync Playground">
+            <div class="playground-head">
+              <div>
+                <h3 style="font-size:1.05rem; font-weight:700;">Try LRC Tap-Sync Live</h3>
+                <p style="font-size:0.78rem; color:var(--text-dim);">Experience how ELM builds <code>[mm:ss.xx]</code>
+                  timestamps</p>
+              </div>
+              <span id="lrcPlaygroundTimer" class="playground-timer">00:00.00</span>
+            </div>
+
+            <div id="lrcPlaygroundLines" class="lrc-preview-lines"></div>
+
+            <div class="playground-actions" style="margin-bottom:0.8rem;">
+              <button type="button" id="btnLrcTimerToggle" class="btn btn-glass btn-sm">Start Timer</button>
+              <button type="button" id="btnLrcTapStamp" class="btn btn-primary btn-sm">Tap to Stamp Next Line</button>
+              <button type="button" id="btnLrcReset" class="btn btn-glass btn-sm">Reset</button>
+            </div>
+
+            <label for="lrcPlaygroundOutput"
+              style="display:block; font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem; font-weight:600;">
+              Generated Standard <code>.lrc</code> Output:
+            </label>
+            <textarea id="lrcPlaygroundOutput" class="lrc-output-box" readonly></textarea>
+            <div class="playground-actions">
+              <button type="button" id="btnLrcCopy" class="btn btn-glass btn-sm">Copy Sample .lrc</button>
+              <a href="/upload" class="btn btn-glass btn-sm">Try in Full App &rarr;</a>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Keyboard Shortcuts Cheat Sheet -->
+        <div class="glass-card shortcuts-panel">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <h3 style="font-size:1rem; font-weight:700;">WebApp Keyboard Shortcuts</h3>
+            <span style="font-size:0.8rem; color:var(--text-dim);">Press <kbd>?</kbd> inside ELM anytime to view this
+              overlay</span>
+          </div>
+          <div class="shortcuts-grid">
+            <div class="shortcut-item"><span>Play / Pause</span><kbd>Space</kbd></div>
+            <div class="shortcut-item"><span>Seek -5s / +5s</span><span><kbd>&larr;</kbd> <kbd>&rarr;</kbd></span></div>
+            <div class="shortcut-item"><span>Command Search</span><span><kbd>/</kbd> <kbd>Ctrl+K</kbd></span></div>
+            <div class="shortcut-item"><span>Queue Drawer</span><kbd>Q</kbd></div>
+            <div class="shortcut-item"><span>Shuffle / Repeat</span><span><kbd>S</kbd> / <kbd>R</kbd></span></div>
+            <div class="shortcut-item"><span>Mute / Unmute</span><kbd>M</kbd></div>
+            <div class="shortcut-item"><span>Fullscreen Stage</span><span><kbd>F</kbd> / <kbd>C</kbd></span></div>
+            <div class="shortcut-item"><span>Shortcuts Help</span><kbd>?</kbd></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SECTION 4: COMMUNITY & HOW TO CONTRIBUTE (#contribute)
+         ================================================================== -->
+    <section id="contribute" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="eyebrow">04 &bull; Community &amp; Open Source <span class="am-tag">ለፕሮጀክቱ አስተዋጽኦ ያድርጉ</span></div>
+          <h2 class="section-title">How to Contribute to ELM</h2>
+          <p class="section-subtitle">
+            Whether you know Ethiopian Mezmurs by heart or write JavaScript and CSS, there is a direct, meaningful way
+            for you to strengthen this archive.
+          </p>
+        </div>
+
+        <div class="contrib-grid">
+          <!-- Track 1: Community Archive Contributors -->
+          <article class="glass-card contrib-card">
+            <span class="contrib-role-badge community">Community Archive &bull; No Coding Needed</span>
+            <h3 style="font-size:1.3rem;">Enrich Mezmurs, Metadata &amp; Synced Lyrics</h3>
+            <p style="font-size:0.92rem; color:var(--text-soft);">
+              Every listener can help turn unlabeled audio files into verified bilingual records for churches and
+              families worldwide. All submissions are safely staged for Admin Studio review before merging live.
+            </p>
+
+            <ol class="step-list" style="margin-top:0.25rem;">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <h4>Suggest Edits or Add Lyrics on Any Existing Song</h4>
+                  <p>Open any Mezmur's <strong>&bull;&bull;&bull; Menu &rarr; Song Details &rarr; Suggest Changes / Add
+                    Lyrics</strong>. Update Fidel spelling, English transliteration, album, release year, liturgical
+                    season, Zema mode, scripture reference, cover art, or timed <code>.lrc</code> lyrics—and add a
+                    short <em>Contributor Note</em>.</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <h4>Upload a Missing Mezmur (<a href="/upload" style="color:var(--color-gold); text-decoration:underline;">/upload</a>)</h4>
+                  <p>In <strong>Library &rarr; + Upload Song</strong>, attach the audio file (automatically compressed if
+                    oversized), cover art, bilingual title &amp; Zemari name, and optional synced lyrics. Pending audio
+                    is staged securely until approved.</p>
+                </div>
+              </li>
+            </ol>
+
+            <div>
+              <div style="font-size:0.82rem; font-weight:700; color:var(--color-gold); margin-bottom:0.55rem;">
+                Submission Quality Checklist (Interactive)
+              </div>
+              <ul class="checklist">
+                <li>
+                  <label class="checklist-item">
+                    <input type="checkbox">
+                    <span>Accurate Amharic / Ge'ez Fidel spelling plus clean English transliteration</span>
+                  </label>
+                </li>
+                <li>
+                  <label class="checklist-item">
+                    <input type="checkbox">
+                    <span>Verified Zemari / Choir attribution and album/year if known</span>
+                  </label>
+                </li>
+                <li>
+                  <label class="checklist-item">
+                    <input type="checkbox">
+                    <span>Timed <code>[mm:ss.xx]</code> lyrics tested in Tap-Sync Studio (no off-by-one intro)</span>
+                  </label>
+                </li>
+                <li>
+                  <label class="checklist-item">
+                    <input type="checkbox">
+                    <span>Helpful Contributor Note explaining what was fixed or added</span>
+                  </label>
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Track 2: Open-Source Developers & Designers -->
+          <article class="glass-card contrib-card">
+            <span class="contrib-role-badge dev">Open Source &bull; Developers &amp; Designers</span>
+            <h3 style="font-size:1.3rem;">Contribute Code, Stage Themes, Docs &amp; Tests</h3>
+            <p style="font-size:0.92rem; color:var(--text-soft);">
+              ELM is MIT-licensed and intentionally built with <strong>zero frontend build step</strong> (HTML5, CSS3,
+              native ES Modules, and a zero-dependency Node.js Local Sync Server), so you can clone and run it in
+              seconds.
+            </p>
+
+            <div class="code-block-wrap">
+              <div class="code-block-header">
+                <span>Local Development &amp; Test Commands</span>
+                <button type="button" class="copy-code-btn" data-copy-target="devSetupCode">Copy</button>
+              </div>
+              <pre id="devSetupCode" class="code-block">git clone https://github.com/BitaniaGezahegn/ethio-lyrics-player.git
+cd ethio-lyrics-player
+npm run local-sync   # Serves WebApp + Local Sync Hub on http://localhost:3000
+npm test             # Runs syntax, DOM/CSS, router, sync &amp; API tests</pre>
+            </div>
+
+            <div>
+              <div style="font-size:0.82rem; font-weight:700; color:#93c5fd; margin-bottom:0.45rem;">
+                High-Impact Ways to Contribute Code
+              </div>
+              <div class="chip-row">
+                <span class="spec-chip">Stage &amp; Video Templates</span>
+                <span class="spec-chip">Fidel / Oromo / Tigrigna Search</span>
+                <span class="spec-chip">WebRTC &amp; Sync Reliability</span>
+                <span class="spec-chip">Accessibility &amp; Mobile UX</span>
+                <span class="spec-chip">Automated Tests</span>
+                <span class="spec-chip">Docs &amp; Translations</span>
+              </div>
+            </div>
+
+            <ol class="step-list" style="margin-top:0.2rem;">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <h4>Fork, Branch &amp; Keep Changes Modular</h4>
+                  <p>Create a focused branch (<code>feat/your-feature</code> or <code>fix/issue-name</code>). Follow the
+                    repo's vanilla ES module structure under <code>js/</code> and run <code>npm test</code> before
+                    pushing.</p>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <h4>Open an Issue or Pull Request on GitHub</h4>
+                  <p>Include screenshots for UI changes and note which browsers/devices you tested (especially mobile
+                    Safari/Chrome or Local Sync LAN setups).</p>
+                </div>
+              </li>
+            </ol>
+
+            <div style="display:flex; flex-wrap:wrap; gap:0.65rem; margin-top:auto;">
+              <a href="https://github.com/BitaniaGezahegn/ethio-lyrics-player" target="_blank" rel="noopener noreferrer"
+                class="btn btn-primary btn-sm">View Repo on GitHub &nearr;</a>
+              <a href="https://github.com/BitaniaGezahegn/ethio-lyrics-player/issues" target="_blank"
+                rel="noopener noreferrer" class="btn btn-glass btn-sm">Browse / Report Issues &nearr;</a>
+            </div>
+          </article>
+        </div>
+
+        <!-- Community Data Flywheel -->
+        <div class="glass-card flywheel-card">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <h3 style="font-size:1.05rem; font-weight:700;">The Community Data Flywheel</h3>
+            <span style="font-size:0.8rem; color:var(--color-gold);">How every small edit improves ELM for everyone</span>
+          </div>
+          <div class="flywheel-steps">
+            <div class="flywheel-node">
+              <strong>1. Raw Upload</strong>
+              <span>A listener or Zemari shares an audio track, even with minimal tags.</span>
+            </div>
+            <div class="flywheel-node">
+              <strong>2. Smart Heuristics</strong>
+              <span>Kiñit, Fidel script &amp; duration heuristics make it discoverable right away.</span>
+            </div>
+            <div class="flywheel-node">
+              <strong>3. Community Edit</strong>
+              <span>Listeners spot typos or sync lyrics in Tap-Sync Studio and submit edits.</span>
+            </div>
+            <div class="flywheel-node">
+              <strong>4. 1-Click Merge</strong>
+              <span>Admins verify changes and merge directly into <code>public_tracks</code>.</span>
+            </div>
+            <div class="flywheel-node">
+              <strong>5. Global Upgrade</strong>
+              <span>Catalog search, recommendations &amp; sing-along quality improve worldwide.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SECTION 5: ARCHITECTURE & FAQ (#architecture)
+         ================================================================== -->
+    <section id="architecture" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div class="eyebrow">05 &bull; Architecture &amp; Answers <span class="am-tag">መዋቅር እና ጥያቄዎች</span></div>
+          <h2 class="section-title">Under the Hood &amp; Frequently Asked Questions</h2>
+          <p class="section-subtitle">
+            A transparent look at ELM's client-first architecture, cloud services, and offline sync stack.
+          </p>
+        </div>
+
+        <div class="cards-3col">
+          <article class="glass-card feature-card">
+            <h3>Client PWA Engine</h3>
+            <p>
+              <code>index.html</code>, <code>css/style.css</code>, <code>css/themes.css</code>, <code>sw.js</code>,
+              and modular ES scripts in <code>js/</code> (Router, Player, AudioEqualizer, PaletteExtractor, LrcEditor,
+              LocalGpuRenderer, IndexedDB Storage). Zero bundler required.
+            </p>
+          </article>
+
+          <article class="glass-card feature-card">
+            <h3>Cloud Sync &amp; Media Pipeline</h3>
+            <p>
+              <strong>Cloudflare Pages &amp; Functions</strong> (<code>functions/api/upload.js</code>,
+              <code>render.js</code>) + <strong>Cloudflare R2</strong> media CDN (multipart up to 500 MB) +
+              <strong>Firebase Auth &amp; Firestore</strong> (<code>firestore.rules</code>) + <strong>GitHub Actions
+              FFmpeg</strong> video renders.
+            </p>
+          </article>
+
+          <article class="glass-card feature-card">
+            <h3>Offline Sync Stack</h3>
+            <p>
+              <code>local-sync-server.js</code> implements a native RFC 6455 WebSocket server, <code>/api/time</code>
+              clock calibration, and HTTP <code>206</code> audio relay using Node's standard library—alongside
+              <code>js/webrtc-p2p.js</code> and <code>js/qr-code.js</code> for PC-free mobile meshes.
+            </p>
+          </article>
+        </div>
+
+        <div class="faq-list" aria-label="Frequently Asked Questions">
+          <div class="faq-item open">
+            <button type="button" class="faq-trigger" aria-expanded="true">
+              <span>Is ELM free to use, and do I need to create an account?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div class="faq-answer">
+              Yes—ELM is 100% free and open-source under the MIT License. You can jump straight in as a
+              <strong>Guest</strong> with zero sign-up (favorites, playlists, and offline downloads stay saved on your
+              device), or sign in with Google or Apple whenever you want to back up and sync across devices or submit
+              tracks.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>Can I use ELM and Listen Together without an internet connection?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div class="faq-answer">
+              Yes! Saved tracks and the PWA shell work offline via IndexedDB and the Service Worker. For group
+              listening without internet, use <strong>Local Sync (Offline)</strong>: either run the Local Wi-Fi Hub
+              (<code>start-local-sync.bat</code> / <code>npm run local-sync</code>) on a laptop for 30–50+ devices, or
+              use <strong>Phone-to-Phone P2P</strong> over a mobile hotspot for up to 8 phones with no laptop needed.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>What happens after I submit a lyric fix or upload a Mezmur?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div class="faq-answer">
+              Submissions are saved to the Firestore <code>submissions</code> moderation queue (with any newly uploaded
+              audio staged in a pending R2 path). Moderators inspect the diff and contributor note inside
+              <strong>Admin Studio</strong> and can approve and merge updates into the global catalog in one click while
+              preserving existing audio streams.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>What file formats are supported for lyrics, audio, and video export?</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div class="faq-answer">
+              Lyrics import/export standard <code>.lrc</code> (with <code>[mm:ss.xx]</code> timestamps) and plain
+              <code>.txt</code> files. Audio supports standard web formats such as <code>.mp3</code>,
+              <code>.m4a</code>, <code>.wav</code>, <code>.aac</code>, and <code>.ogg</code>. Exports support
+              <code>1080&times;1350</code> PNG Lyric Quote Cards for all listeners, and <code>9:16</code> /
+              <code>16:9</code> MP4 lyric videos in the Admin-only Video Studio.
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom CTA -->
+        <div class="cta-banner" style="margin-top:3rem;">
+          <div>
+            <h2 style="font-size:1.55rem; margin-bottom:0.4rem;">Ready to Listen, Sync, or Contribute?</h2>
+            <p style="color:var(--text-soft); max-width:580px;">
+              Open the ELM WebApp to start streaming synchronized Mezmurs, or visit the repository to help grow the
+              project with the community.
+            </p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:0.75rem;">
+            <a href="index.html" class="btn btn-primary">Launch ELM WebApp &rarr;</a>
+            <a href="/upload" class="btn btn-crimson">Upload or Sync Lyrics</a>
+            <a href="https://www.tiktok.com/@Ethio_Lyrics_Media" target="_blank" rel="noopener noreferrer"
+              class="btn btn-glass">Official TikTok &nearr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div style="display:flex; align-items:center; gap:0.75rem;">
+        <img src="brand/elm-icon.svg" alt="ELM" width="26" height="26">
+        <span><strong>ELM — Ethio Lyrics Media</strong> &bull; Open-Source Community Project (MIT License)</span>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">WebApp</a>
+        <a href="/mezmurs">Mezmurs</a>
+        <a href="/lyrics">Lyrics Stage</a>
+        <a href="/upload">Upload</a>
+        <a href="https://github.com/BitaniaGezahegn/ethio-lyrics-player" target="_blank"
+          rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.tiktok.com/@Ethio_Lyrics_Media" target="_blank" rel="noopener noreferrer">TikTok</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="js/about.js"></script>
+</body>
+
+</html>

@@ -20,6 +20,7 @@ import { AppDialog } from './components/app-dialog.js';
 import { CustomDropdown } from './components/custom-dropdown.js';
 import { TrackActionMenu } from './components/track-menu.js';
 import { LyricShareCard } from './components/lyric-share-card.js';
+import { AuthPromptController, SpotlightTourController } from './components/onboarding-modal.js';
 import { searchCatalog } from './utils/search.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { parseRoute, buildPath, getRouteTitle } from './router.js';
@@ -73,6 +74,9 @@ class LyricsApp {
     this._isApplyingRoute = false;
     this._pendingDeepLinkRoute = null;
     this._isTrackFormOpen = false;
+    this._splashDismissed = false;
+    this._initialAuthResolved = false;
+    this._onboardingEvaluated = false;
     this._preDetailsReturnUrl = '/mezmurs';
     this._editReviewCoverFile = null;
     this._editReviewCoverPreviewUrl = '';
@@ -195,6 +199,7 @@ class LyricsApp {
     this.initPerformanceMode();
     CustomDropdown.enhanceAll();
     if (!this.isRenderMode) {
+      this.initOnboarding();
       FirebaseService.initAnalytics();
       this.initAuth();
     }
@@ -214,8 +219,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.0.9';
-    this.cacheVersion = 'v95';
+    this.appVersion = 'v1.1.0';
+    this.cacheVersion = 'v100';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -463,9 +468,92 @@ class LyricsApp {
   dismissSplashScreen() {
     if (!this.appSplashScreen || this.appSplashScreen.classList.contains('is-hidden')) return;
     this.appSplashScreen.classList.add('is-hidden');
+    this._splashDismissed = true;
     setTimeout(() => {
       if (this.appSplashScreen) this.appSplashScreen.style.display = 'none';
     }, 380);
+    setTimeout(() => {
+      if (!this._initialAuthResolved) {
+        this._initialAuthResolved = true;
+      }
+      this.maybeShowOnboarding();
+    }, 500);
+  }
+
+  initOnboarding() {
+    this.authPrompt = new AuthPromptController({
+      onSignInGoogle: async () => {
+        const user = await FirebaseService.loginWithGoogle();
+        if (user) {
+          this.handleUserAuthenticated(user, FirebaseService.isAdmin(user));
+          this.showToast(this.authPrompt.getCopy().welcomeToastSignedIn, 3200);
+          setTimeout(() => this.maybeStartTourIfNew(), 260);
+        }
+        return user;
+      },
+      onContinueGuest: (msg) => {
+        if (msg) this.showToast(msg, 2600);
+        setTimeout(() => this.maybeStartTourIfNew(), 240);
+      },
+      onLanguageChange: (lang) => {
+        if (this.spotlightTour) this.spotlightTour.setLanguage(lang, false);
+      }
+    });
+
+    this.spotlightTour = new SpotlightTourController({
+      onComplete: () => {
+        const isEn = this.spotlightTour?.lang === 'en';
+        this.showToast(isEn ? 'You are all set — enjoy ELM!' : 'ዝግጁ ነዎት — መልካም ማዳመጥ!', 2600);
+      }
+    });
+  }
+
+  _isRoomRouteActive() {
+    try {
+      const route = parseRoute(window.location.pathname, window.location.search);
+      return route.name === 'room' || Boolean(window.location.hash && window.location.hash.includes('room='));
+    } catch {
+      return false;
+    }
+  }
+
+  maybeStartTourIfNew() {
+    if (!this.spotlightTour) return;
+    if (this.authPrompt && this.authPrompt.isOpen()) return;
+    const isRoomRoute = this._isRoomRouteActive();
+    if (this.spotlightTour.shouldAutoShow({
+      isRenderMode: this.isRenderMode,
+      hasActiveRoom: Boolean(this.activeRoom),
+      isRoomRoute
+    })) {
+      this.spotlightTour.start({ index: 0 });
+    }
+  }
+
+  maybeShowOnboarding() {
+    if (this._onboardingEvaluated || !this._splashDismissed || !this._initialAuthResolved || !this.authPrompt) {
+      return;
+    }
+    this._onboardingEvaluated = true;
+
+    const isRoomRoute = this._isRoomRouteActive();
+
+    if (this.currentUser) {
+      this.authPrompt.markCompleted('auth');
+      this.maybeStartTourIfNew();
+      return;
+    }
+
+    if (this.authPrompt.shouldAutoShow({
+      isRenderMode: this.isRenderMode,
+      hasActiveRoom: Boolean(this.activeRoom),
+      isRoomRoute,
+      currentUser: this.currentUser
+    })) {
+      this.authPrompt.open();
+    } else {
+      this.maybeStartTourIfNew();
+    }
   }
 
   _hasCustomArtwork(cover) {
@@ -517,6 +605,7 @@ class LyricsApp {
     // Settings View Elements
     this.btnSettingsGoogleSignIn = document.getElementById('btnSettingsGoogleSignIn');
     this.btnSettingsSignOut = document.getElementById('btnSettingsSignOut');
+    this.btnOpenWelcomeGuide = document.getElementById('btnOpenWelcomeGuide');
     this.settingsAuthSignedOut = document.getElementById('settingsAuthSignedOut');
     this.settingsAuthSignedIn = document.getElementById('settingsAuthSignedIn');
     this.settingsUserAvatar = document.getElementById('settingsUserAvatar');
@@ -1256,7 +1345,7 @@ class LyricsApp {
       }
       if (this.settingsAuthSignedOut) this.settingsAuthSignedOut.style.display = 'none';
       if (this.settingsAuthSignedIn) this.settingsAuthSignedIn.style.display = 'flex';
-      if (this.settingsUserName) this.settingsUserName.textContent = user.displayName || 'Google User';
+      if (this.settingsUserName) this.settingsUserName.textContent = user.displayName || user.email || 'ELM Member';
       if (this.settingsUserEmail) this.settingsUserEmail.textContent = user.email || '';
       if (this.settingsUserAvatar) {
         if (user.photoURL) {
@@ -1326,10 +1415,22 @@ class LyricsApp {
       }
 
       FirebaseService.onAuthChanged(async (user, isAdmin) => {
+        this._initialAuthResolved = true;
         this.handleUserAuthenticated(user, isAdmin);
+        if (user && this.authPrompt) {
+          const wasAuthModalOpen = this.authPrompt.isOpen();
+          this.authPrompt.markCompleted('auth');
+          if (wasAuthModalOpen) {
+            this.authPrompt.close();
+            setTimeout(() => this.maybeStartTourIfNew(), 260);
+          }
+        }
+        this.maybeShowOnboarding();
       });
     } catch (e) {
       console.warn('initAuth initialization error:', e);
+      this._initialAuthResolved = true;
+      this.maybeShowOnboarding();
     }
   }
 
@@ -2662,6 +2763,14 @@ class LyricsApp {
     if (this.btnOpenShortcutsHelp && this.shortcutsHelpModal) {
       this.btnOpenShortcutsHelp.addEventListener('click', () => {
         this.shortcutsHelpModal.classList.add('active');
+      });
+    }
+    if (this.btnOpenWelcomeGuide) {
+      this.btnOpenWelcomeGuide.addEventListener('click', () => {
+        if (this.spotlightTour) {
+          this.switchTab('home');
+          requestAnimationFrame(() => this.spotlightTour.start({ index: 0 }));
+        }
       });
     }
 

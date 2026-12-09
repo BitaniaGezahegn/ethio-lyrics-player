@@ -1229,24 +1229,32 @@
               <h2>Account &amp; Cloud Sync</h2>
             </div>
             <div class="settings-card-body">
-              <div id="settingsAuthSignedOut" style="display:flex; flex-direction:column; gap:0.6rem;">
-                <p style="font-size:0.85rem; color:var(--color-text-dim); margin:0;">
-                  Sign in with Google to submit Mezmurs to the public archive and sync preferences.
+              <div id="settingsAuthSignedOut" style="display:flex; flex-direction:column; gap:0.75rem;">
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                  <span class="settings-guest-badge">Guest Mode</span>
+                  <span style="font-size:0.82rem; color:var(--color-text-dim);">
+                    Your favorites and playlists are saved locally on this device.
+                  </span>
+                </div>
+                <p style="font-size:0.84rem; color:var(--color-text-dim); margin:0;">
+                  Sign in with Google to sync across devices and submit Mezmurs to the public archive.
                 </p>
-                <button id="btnSettingsGoogleSignIn" class="btn-primary"
-                  style="display:inline-flex; align-items:center; justify-content:center; gap:0.6rem; width:fit-content; padding:0.65rem 1.4rem;">
-                  <svg width="16" height="16" viewBox="0 0 24 24">
-                    <path fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                    <path fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                  </svg>
-                  <span>Sign in with Google</span>
-                </button>
+                <div style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center;">
+                  <button id="btnSettingsGoogleSignIn" class="btn-primary"
+                    style="display:inline-flex; align-items:center; justify-content:center; gap:0.6rem; width:fit-content; padding:0.65rem 1.35rem;">
+                    <svg width="16" height="16" viewBox="0 0 24 24">
+                      <path fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                      <path fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                    </svg>
+                    <span>Sign in with Google</span>
+                  </button>
+                </div>
               </div>
 
               <div id="settingsAuthSignedIn" style="display:none; flex-direction:column; gap:1rem;">
@@ -1653,6 +1661,34 @@
                 <button id="btnOpenShortcutsHelp" class="btn-pill" style="font-size:0.8rem;" type="button">
                   View Shortcuts (?)
                 </button>
+              </div>
+
+              <div
+                style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <div style="font-weight:600; font-size:0.86rem;">Interactive Tour / የመተግበሪያ መመሪያ</div>
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Replay the quick spotlight tour of ELM buttons &amp; pages</div>
+                </div>
+                <button id="btnOpenWelcomeGuide" class="btn-pill" style="font-size:0.8rem;" type="button">
+                  Start Tour
+                </button>
+              </div>
+
+              <div
+                style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.6rem; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <div style="font-weight:600; font-size:0.86rem;">Project Info &amp; Community Hub</div>
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Learn how ELM works, feature guides &amp; how to contribute</div>
+                </div>
+                <a href="/about.html" target="_blank" rel="noopener noreferrer"
+                  class="btn-pill" style="font-size:0.8rem; text-decoration:none; display:inline-flex; align-items:center; gap:0.35rem;">
+                  <span>Open Hub</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                    <polyline points="15 3 21 3 21 9" />
+                    <line x1="10" y1="14" x2="21" y2="3" />
+                  </svg>
+                </a>
               </div>
 
               <div
@@ -3871,6 +3907,110 @@
           <div class="shortcut-row"><span>Mute / Unmute</span><kbd>M</kbd></div>
           <div class="shortcut-row"><span>Toggle Fullscreen Stage</span><span><kbd>F</kbd> or <kbd>C</kbd></span></div>
           <div class="shortcut-row"><span>Show This Shortcuts Guide</span><kbd>?</kbd></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8. Compact Sign-In / Guest Welcome Tag Card (Shown first if signed out) -->
+    <div id="welcomeAuthModal" class="modal-overlay welcome-auth-overlay" role="dialog" aria-modal="true"
+      aria-labelledby="welcomeAuthTitle">
+      <div id="welcomeAuthCard" class="modal-card welcome-auth-card" data-lang="en">
+        <div class="onboarding-ambient-glow" aria-hidden="true"></div>
+
+        <div class="onboarding-header">
+          <div class="onboarding-brand-chip">
+            <elm-logo variant="icon" animated class="onboarding-elm-icon"></elm-logo>
+            <span id="welcomeAuthBadge" class="onboarding-eyebrow">Welcome</span>
+          </div>
+
+          <div class="onboarding-header-actions">
+            <div class="onboarding-lang-toggle" role="group" aria-label="Language">
+              <button id="btnAuthLangEn" class="onboarding-lang-btn active" type="button" aria-pressed="true">
+                English
+              </button>
+              <button id="btnAuthLangAm" class="onboarding-lang-btn" type="button" aria-pressed="false">
+                አማርኛ
+              </button>
+            </div>
+            <button id="btnAuthSkip" class="onboarding-close-btn" type="button" aria-label="Close" title="Close">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="welcome-auth-body">
+          <h2 id="welcomeAuthTitle" class="welcome-auth-title">Sign in to ELM</h2>
+          <p id="welcomeAuthSubtitle" class="welcome-auth-subtitle">
+            Save your favorites and playlists across devices with one tap — or jump right in as a Guest.
+          </p>
+
+          <div id="welcomeAuthStatusMsg" class="onboarding-status-msg" style="display:none;" role="status"></div>
+
+          <div class="onboarding-cta-stack">
+            <button id="btnAuthGoogle" class="onboarding-oauth-btn onboarding-oauth-google" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                <path fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+              </svg>
+              <span id="btnAuthGoogleText">Continue with Google</span>
+            </button>
+
+            <button id="btnAuthGuest" class="onboarding-guest-btn" type="button">
+              <span id="btnAuthGuestText">Continue as Guest</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 9. Game-Like Interactive Spotlight Tag-Card Tour (Shown after Sign-In/Guest for new users) -->
+    <div id="elmSpotlightTour" class="elm-spotlight-tour" role="dialog" aria-modal="true"
+      aria-labelledby="elmTourTitle">
+      <div id="elmTourSpotlightBox" class="elm-tour-spotlight-box" aria-hidden="true"></div>
+      <div id="elmTourCard" class="elm-tour-card" data-lang="en" data-placement="below">
+        <div id="elmTourArrow" class="elm-tour-arrow" aria-hidden="true"></div>
+
+        <div class="elm-tour-top">
+          <div class="elm-tour-tags">
+            <span id="elmTourStepTag" class="elm-tour-step-tag">1 / 5</span>
+            <span id="elmTourStopBadge" class="elm-tour-stop-badge">Discover</span>
+          </div>
+          <div class="elm-tour-top-right">
+            <div class="onboarding-lang-toggle elm-tour-lang-toggle" role="group" aria-label="Tour language">
+              <button id="btnTourLangEn" class="onboarding-lang-btn active" type="button" aria-pressed="true">EN</button>
+              <button id="btnTourLangAm" class="onboarding-lang-btn" type="button" aria-pressed="false">አማ</button>
+            </div>
+            <button id="btnTourSkip" class="elm-tour-close-btn" type="button" aria-label="Close" title="Close">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <h3 id="elmTourTitle" class="elm-tour-title">Home</h3>
+        <p id="elmTourDesc" class="elm-tour-desc">Discover curated Mezmurs, resume recent tracks, and jump back into favorites.</p>
+
+        <div class="elm-tour-footer">
+          <div id="elmTourDots" class="elm-tour-dots" aria-hidden="true"></div>
+          <div class="elm-tour-actions">
+            <button id="btnTourBack" class="elm-tour-back-btn" type="button" style="display:none;">← Back</button>
+            <button id="btnTourNext" class="elm-tour-next-btn" type="button">
+              <span id="btnTourNextText">Next →</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
