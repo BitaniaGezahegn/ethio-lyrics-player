@@ -192,6 +192,15 @@
       </div>
     </header>
 
+    <!-- Site Announcement / Maintenance Banner (Controlled via Admin Dashboard) -->
+    <div id="siteAnnouncementBanner" class="site-announcement-banner" style="display:none;" role="status">
+      <div class="site-announcement-content">
+        <span id="siteAnnouncementText"></span>
+        <a id="siteAnnouncementLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Learn more</a>
+      </div>
+      <button id="btnDismissAnnouncement" type="button" class="site-announcement-close" aria-label="Dismiss announcement">&times;</button>
+    </div>
+
     <!-- Main Stage Content -->
     <main class="main-stage">
       <!-- Ambient Visual Backdrop -->
@@ -201,15 +210,6 @@
         <div class="backdrop-particles">
           <canvas id="ambientParticlesCanvas" class="ambient-particles-canvas"></canvas>
         </div>
-      </div>
-
-      <!-- Site Announcement / Maintenance Banner (Controlled via Admin Dashboard) -->
-      <div id="siteAnnouncementBanner" class="site-announcement-banner" style="display:none;" role="status">
-        <div class="site-announcement-content">
-          <span id="siteAnnouncementText"></span>
-          <a id="siteAnnouncementLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Learn more</a>
-        </div>
-        <button id="btnDismissAnnouncement" type="button" class="site-announcement-close" aria-label="Dismiss announcement">&times;</button>
       </div>
 
       <!-- ====================================================================
@@ -1597,7 +1597,7 @@
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v105
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v106
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
