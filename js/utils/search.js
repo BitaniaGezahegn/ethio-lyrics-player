@@ -1,16 +1,41 @@
 import { LyricsParser } from '../lyrics-parser.js';
 
+const ETHIOPIC_HOMOPHONE_MAP = new Map([
+  // ሀ / ሐ / ኀ family -> ሀ family (including 1st/4th order ሀ/ሃ)
+  ['ሃ', 'ሀ'],
+  ['ሐ', 'ሀ'], ['ሑ', 'ሁ'], ['ሒ', 'ሂ'], ['ሓ', 'ሀ'], ['ሔ', 'ሄ'], ['ሕ', 'ህ'], ['ሖ', 'ሆ'], ['ሗ', 'ኋ'],
+  ['ኀ', 'ሀ'], ['ኁ', 'ሁ'], ['ኂ', 'ሂ'], ['ኃ', 'ሀ'], ['ኄ', 'ሄ'], ['ኅ', 'ህ'], ['ኾ', 'ሆ'],
+  // ሰ / ሠ family -> ሰ family
+  ['ሠ', 'ሰ'], ['ሡ', 'ሱ'], ['ሢ', 'ሲ'], ['ሣ', 'ሳ'], ['ሤ', 'ሴ'], ['ሥ', 'ስ'], ['ሦ', 'ሶ'], ['ሧ', 'ሷ'],
+  // አ / ዐ family -> አ family (including 1st/4th order አ/ኣ/ዓ)
+  ['ኣ', 'አ'],
+  ['ዐ', 'አ'], ['ዑ', 'ኡ'], ['ዒ', 'ኢ'], ['ዓ', 'አ'], ['ዔ', 'ኤ'], ['ዕ', 'እ'], ['ዖ', 'ኦ'],
+  // ጸ / ፀ family -> ጸ family
+  ['ፀ', 'ጸ'], ['ፁ', 'ጹ'], ['ፂ', 'ጺ'], ['ፃ', 'ጻ'], ['ፄ', 'ጼ'], ['ፅ', 'ጽ'], ['ፆ', 'ጾ']
+]);
+
+function normalizeEthiopicHomophones(str) {
+  let out = '';
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    out += ETHIOPIC_HOMOPHONE_MAP.get(ch) || ch;
+  }
+  return out;
+}
+
 /**
- * Normalize text for case-insensitive bilingual (Amharic + Latin) matching.
- * Preserves Ethiopic characters while stripping combining Latin accents and extra spaces.
+ * Normalize text for case-insensitive bilingual (Amharic + Latin) matching,
+ * folding Amharic/Ge'ez homophonous characters (ሞክሼ ፊደላት) into canonical forms.
  * @param {string} value
  * @returns {string}
  */
 export function normalizeSearchText(value) {
   if (!value || typeof value !== 'string') return '';
-  return value
-    .normalize('NFC')
-    .toLowerCase()
+  return normalizeEthiopicHomophones(
+    value
+      .normalize('NFC')
+      .toLowerCase()
+  )
     .replace(/[\u2018\u2019\u201c\u201d'".,!?()[\]{}:;/\\-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

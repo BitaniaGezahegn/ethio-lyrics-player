@@ -573,7 +573,7 @@ async function run() {
       artist: 'ዘማሪ',
       artistEn: 'Zemari',
       album: 'Single',
-      lrc: '[00:42.50]በምሕረትህ ብዛት ቆሜአለሁ'
+      lrc: '[00:42.50]በምሕረትህ ብዛት ቆሜአለሁ\n[00:50.00]ብሥራት ነው ለዓለም ፀሎትና ኃይል'
     }
   ];
   const enSearch = searchCatalog(searchPool, 'weleta');
@@ -591,6 +591,16 @@ async function run() {
   assert.equal(lrcFieldSearch.results[0].track.id, 'q3');
   assert.equal(lrcFieldSearch.results[0].matchType, 'lyrics');
   assert.equal(lrcFieldSearch.results[0].matchedLyric.time, 42.5);
+  // Homophonous Fidel (ሞክሼ ፊደላት) search checks
+  const homo1 = searchCatalog(searchPool, 'ብስራት');
+  assert.equal(homo1.results[0].track.id, 'q3');
+  assert.equal(homo1.results[0].matchedLyric.time, 50);
+  const homo2 = searchCatalog(searchPool, 'ጸሎት');
+  assert.equal(homo2.results[0].track.id, 'q3');
+  const homo3 = searchCatalog(searchPool, 'አለም');
+  assert.equal(homo3.results[0].track.id, 'q3');
+  const homo4 = searchCatalog(searchPool, 'ሀይል');
+  assert.equal(homo4.results[0].track.id, 'q3');
   const amSearch = searchCatalog(searchPool, 'ተረጋጋ');
   assert.equal(amSearch.results[0].track.id, 'q1');
   assert.equal(amSearch.results[0].matchedLyric.time, 12);
