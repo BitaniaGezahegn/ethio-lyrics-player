@@ -1319,6 +1319,50 @@ a {
 .diff-word-del { background: rgba(239, 68, 68, 0.35); color: #fee2e2; text-decoration: line-through; padding: 0 2px; border-radius: 3px; }
 .diff-word-add { background: rgba(34, 197, 94, 0.35); color: #dcfce7; text-decoration: none; padding: 0 2px; border-radius: 3px; font-weight: 700; }
 
+/* Live Job Step Pills */
+.job-steps-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.job-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.71rem;
+  font-weight: 600;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--color-text-dim);
+}
+
+.job-step-chip.is-done {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+}
+
+.job-step-chip.is-running {
+  border-color: rgba(229, 185, 90, 0.55);
+  background: rgba(229, 185, 90, 0.18);
+  color: #fde68a;
+}
+
+.job-step-chip.is-skipped {
+  opacity: 0.58;
+  text-decoration: line-through;
+}
+
+.job-step-chip.is-failed {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
 /* Responsive */
 @media (max-width: 920px) {
   .admin-shell {

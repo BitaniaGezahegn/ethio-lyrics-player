@@ -1559,6 +1559,9 @@ async function run() {
     adminJs.includes('_buildMergedSubmissions(') &&
     adminJs.includes('_computeLineDiff(') &&
     adminJs.includes('_enqueueTrackPublishJob(') &&
+    adminJs.includes('elm_admin_job_queue_db') &&
+    adminJs.includes('_restoreJobsAndResume(') &&
+    adminJs.includes('job-step-chip') &&
     adminJs.includes('auditCatalogAudioAndR2(') &&
     adminJs.includes("typeof res === 'string' ? res : (res?.url || '')"),
     'admin.js must support full CRUD, bulk monitoring, merged diffs, Live Jobs queue, Audio/R2 audit, and string upload URLs'

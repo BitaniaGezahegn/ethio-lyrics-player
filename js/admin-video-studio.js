@@ -641,6 +641,11 @@ export class AdminVideoStudioController {
     const idToken = await user.getIdToken();
 
     const jobId = `stem_${this.track.id}`;
+    const makeStemSteps = (cacheSt, aiSt, saveSt) => ([
+      { label: 'Check R2 Cache', status: cacheSt },
+      { label: 'Modal AI Demucs', status: aiSt },
+      { label: 'Save Stems to R2', status: saveSt }
+    ]);
     const run = async () => {
       this._updateStemProgressUI({ visible: true, pct: 8, text: 'Connecting to AI vocal separator...', error: '' });
       this.onJobUpdate({
@@ -649,7 +654,8 @@ export class AdminVideoStudioController {
         title: `Stem Separation · ${this.track.title || this.track.id}`,
         status: 'running',
         progress: 8,
-        detail: 'Connecting to AI vocal separator...'
+        detail: 'Checking R2 stem cache...',
+        steps: makeStemSteps('running', 'pending', 'pending')
       });
       const res = await fetch(`${FirebaseService._getApiBasePrefix()}/api/stems/separate`, {
         method: 'POST',
@@ -676,7 +682,8 @@ export class AdminVideoStudioController {
           title: `Stem Separation · ${this.track.title || this.track.id}`,
           status: 'completed',
           progress: 100,
-          detail: 'Vocals & Instrumental stems cached in R2'
+          detail: 'Vocals & Instrumental stems cached in R2',
+          steps: makeStemSteps('done', 'skipped', 'done')
         });
         return data;
       }
@@ -713,7 +720,8 @@ export class AdminVideoStudioController {
                 title: `Stem Separation · ${this.track.title || this.track.id}`,
                 status: 'running',
                 progress: pct,
-                detail: msg
+                detail: msg,
+                steps: makeStemSteps('done', pct < 85 ? 'running' : 'done', pct >= 85 ? 'running' : 'pending')
               });
             }
             if (payload.status === 'ready' || (payload.vocalUrl && payload.instrumentalUrl)) {
@@ -738,7 +746,8 @@ export class AdminVideoStudioController {
         title: `Stem Separation · ${this.track.title || this.track.id}`,
         status: 'completed',
         progress: 100,
-        detail: 'Vocals & Instrumental stems ready'
+        detail: 'Vocals & Instrumental stems ready',
+        steps: makeStemSteps('done', 'done', 'done')
       });
       return finalResult;
     };
@@ -753,7 +762,8 @@ export class AdminVideoStudioController {
           title: `Stem Separation · ${this.track?.title || 'Mezmur'}`,
           status: 'failed',
           progress: 0,
-          detail: err.message || 'Stem separation failed.'
+          detail: err.message || 'Stem separation failed.',
+          steps: makeStemSteps('done', 'failed', 'pending')
         });
         throw err;
       })
@@ -1405,6 +1415,13 @@ export class AdminVideoStudioController {
 
     const gpuJobId = `gpu_${this.track.id}_${Date.now()}`;
     const trackTitle = this.track.title || 'Mezmur';
+    const hasStemStep = this.stemMix.stemMode !== 'full';
+    const buildGpuSteps = (phase = 'probing') => ([
+      { label: 'AI Stems', status: !hasStemStep ? 'skipped' : (phase === 'probing' ? 'done' : 'done') },
+      { label: 'Audio FX', status: phase === 'audio' ? 'running' : (['encode', 'mux', 'done'].includes(phase) ? 'done' : 'pending') },
+      { label: 'GPU Frames', status: phase === 'encode' || phase === 'rendering' ? 'running' : (['mux', 'done'].includes(phase) ? 'done' : 'pending') },
+      { label: 'Mux MP4', status: phase === 'mux' ? 'running' : (phase === 'done' ? 'done' : 'pending') }
+    ]);
     this.onJobUpdate({
       id: gpuJobId,
       category: 'Video (GPU)',
@@ -1412,6 +1429,7 @@ export class AdminVideoStudioController {
       status: 'running',
       progress: 2,
       detail: 'Initializing WebCodecs GPU pipeline...',
+      steps: buildGpuSteps('probing'),
       onCancel: () => this.cancelLocalGpuRender()
     });
 
@@ -1449,6 +1467,7 @@ export class AdminVideoStudioController {
               status: 'running',
               progress: overallPct,
               detail: msg,
+              steps: buildGpuSteps(p?.phase || 'encode'),
               onCancel: () => this.cancelLocalGpuRender()
             });
           }
@@ -1474,6 +1493,7 @@ export class AdminVideoStudioController {
         status: 'completed',
         progress: 100,
         detail: `${targets.join(' + ')} MP4 ready`,
+        steps: buildGpuSteps('done'),
         actionLabel: 'Download MP4',
         actionUrl: latestOut?.url || '',
         actionDownload: latestOut?.fileName || 'mezmur.mp4'
@@ -1487,7 +1507,8 @@ export class AdminVideoStudioController {
           title: `GPU Render · ${trackTitle}`,
           status: 'failed',
           progress: 0,
-          detail: 'Cancelled by admin'
+          detail: 'Cancelled by admin',
+          steps: [{ label: 'Cancelled', status: 'failed' }]
         });
       } else {
         this.setStatus(`GPU render error: ${err.message}`);
@@ -1497,7 +1518,8 @@ export class AdminVideoStudioController {
           title: `GPU Render · ${trackTitle}`,
           status: 'failed',
           progress: 0,
-          detail: err.message
+          detail: err.message,
+          steps: [{ label: 'GPU Render Failed', status: 'failed', note: err.message }]
         });
       }
     } finally {
@@ -1619,13 +1641,20 @@ export class AdminVideoStudioController {
       const activeRuns = runs.filter((r) => r.status !== 'completed');
       runs.slice(0, 6).forEach((r) => {
         const pct = r.status === 'completed' ? 100 : Math.max(0, Math.min(99, Math.round(Number(r.liveProgress?.pct ?? 10))));
+        const isDone = r.status === 'completed';
+        const isOk = r.conclusion === 'success';
         this.onJobUpdate({
           id: `cloud_run_${r.id}`,
           category: 'Cloud Video',
           title: `Cloud Render · ${r.trackTitle || r.display_title || r.name || 'Mezmur'}`,
-          status: r.status === 'completed' ? (r.conclusion === 'success' ? 'completed' : 'failed') : 'running',
+          status: isDone ? (isOk ? 'completed' : 'failed') : 'running',
           progress: pct,
           detail: r.liveProgress?.stage || r.currentStep || r.conclusion || r.status || 'queued',
+          steps: [
+            { label: 'Dispatch GitHub', status: 'done' },
+            { label: 'FFmpeg Render', status: isDone ? (isOk ? 'done' : 'failed') : 'running', note: !isDone && pct > 0 ? `${pct}%` : '' },
+            { label: 'Upload R2', status: isDone ? (isOk ? 'done' : 'pending') : 'pending' }
+          ],
           actionLabel: r.htmlUrl ? 'GitHub Logs' : '',
           actionUrl: r.htmlUrl || ''
         });

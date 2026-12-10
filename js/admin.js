@@ -467,6 +467,16 @@ class AdminDashboardApp {
       e.preventDefault();
       this.saveSiteControls();
     });
+
+    window.addEventListener('beforeunload', (e) => {
+      const hasLocalRunning = Array.from(this.jobsMap.values()).some(
+        (j) => j.status === 'running' && (j.category === 'Mezmur Upload' || j.category === 'Video (GPU)')
+      );
+      if (hasLocalRunning) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
   }
 
   async _signIn() {
@@ -512,6 +522,7 @@ class AdminDashboardApp {
     if (this.topUserAvatar && user.photoURL) this.topUserAvatar.src = sanitizeUrl(user.photoURL, DEFAULT_COVER);
 
     await this.refreshAllData();
+    await this._restoreJobsAndResume();
   }
 
   switchView(viewId) {
@@ -1861,29 +1872,189 @@ class AdminDashboardApp {
     }
   }
 
-  _enqueueTrackPublishJob({ targetTrackId, payload, audioFile, coverFile }) {
-    const jobId = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  _openJobQueueDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open('elm_admin_job_queue_db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('upload_jobs')) {
+          db.createObjectStore('upload_jobs', { keyPath: 'jobId' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Failed to open job queue DB'));
+    });
+  }
+
+  async _saveUploadJobToIdb(record) {
+    try {
+      const db = await this._openJobQueueDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('upload_jobs', 'readwrite');
+        tx.objectStore('upload_jobs').put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Non-fatal in private browsing / restricted storage
+    }
+  }
+
+  async _removeUploadJobFromIdb(jobId) {
+    try {
+      const db = await this._openJobQueueDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('upload_jobs', 'readwrite');
+        tx.objectStore('upload_jobs').delete(jobId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {}
+  }
+
+  async _listUploadJobsFromIdb() {
+    try {
+      const db = await this._openJobQueueDb();
+      const rows = await new Promise((resolve, reject) => {
+        const tx = db.transaction('upload_jobs', 'readonly');
+        const req = tx.objectStore('upload_jobs').getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return rows;
+    } catch {
+      return [];
+    }
+  }
+
+  _persistJobsSummary() {
+    try {
+      const list = Array.from(this.jobsMap.values())
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, 40)
+        .map((j) => ({
+          id: j.id,
+          category: j.category,
+          title: j.title,
+          status: j.status,
+          progress: j.progress,
+          detail: j.detail,
+          steps: Array.isArray(j.steps) ? j.steps : [],
+          actionLabel: j.actionLabel || '',
+          actionUrl: j.actionUrl && !String(j.actionUrl).startsWith('blob:') ? j.actionUrl : '',
+          actionDownload: j.actionDownload || '',
+          updatedAt: j.updatedAt || Date.now()
+        }));
+      localStorage.setItem('elm_admin_jobs_v1', JSON.stringify(list));
+    } catch {}
+  }
+
+  async _restoreJobsAndResume() {
+    let restored = [];
+    try {
+      const raw = localStorage.getItem('elm_admin_jobs_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) restored = parsed;
+      }
+    } catch {}
+
+    const idbUploads = await this._listUploadJobsFromIdb();
+    const idbMap = new Map(idbUploads.map((r) => [r.jobId, r]));
+    let hasActiveCloudVideo = false;
+
+    for (const j of restored) {
+      if (!j?.id) continue;
+      if (j.category === 'Cloud Video' && (j.status === 'running' || j.status === 'queued')) {
+        hasActiveCloudVideo = true;
+      } else if (j.status === 'running' && j.category !== 'Mezmur Upload') {
+        j.status = 'failed';
+        j.detail = 'Interrupted by page refresh.';
+        if (Array.isArray(j.steps)) {
+          j.steps = j.steps.map((s) => (s.status === 'running' ? { ...s, status: 'failed', note: 'Interrupted' } : s));
+        }
+      } else if (j.status === 'running' && j.category === 'Mezmur Upload' && !idbMap.has(j.id)) {
+        j.status = 'failed';
+        j.detail = 'Upload payload unavailable after refresh.';
+        if (Array.isArray(j.steps)) {
+          j.steps = j.steps.map((s) => (s.status === 'running' ? { ...s, status: 'failed', note: 'Missing payload' } : s));
+        }
+      }
+      this.jobsMap.set(j.id, j);
+    }
+
+    this.renderJobs();
+
+    if (idbUploads.length > 0) {
+      this.showToast(`Resuming ${idbUploads.length} pending catalog upload job(s)...`);
+      for (const rec of idbUploads) {
+        this._enqueueTrackPublishJob({
+          targetTrackId: rec.targetTrackId || null,
+          payload: rec.payload || {},
+          audioFile: rec.audioFile || null,
+          coverFile: rec.coverFile || null,
+          existingJobId: rec.jobId
+        });
+      }
+    }
+
+    if (hasActiveCloudVideo && this.videoStudio?.loadCloudRenderJobs) {
+      this.videoStudio.loadCloudRenderJobs({ silent: true });
+    }
+  }
+
+  _enqueueTrackPublishJob({ targetTrackId, payload, audioFile, coverFile, existingJobId = null }) {
+    const jobId = existingJobId || `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const title = payload.title || 'Mezmur';
+    const jobTitle = `${targetTrackId ? 'Update' : 'Publish'} · ${title}`;
+
+    const steps = [
+      { label: 'Cover Art', status: coverFile ? 'pending' : 'skipped', note: coverFile ? '' : 'No new cover' },
+      { label: 'Compress Audio', status: audioFile ? 'pending' : 'skipped', note: audioFile ? '' : 'No new audio' },
+      { label: 'Upload Audio R2', status: audioFile ? 'pending' : 'skipped', note: audioFile ? '' : 'Kept existing' },
+      { label: 'Save to Firestore', status: 'pending', note: '' }
+    ];
+    const snapshotSteps = () => steps.map((s) => ({ ...s }));
 
     const run = async () => {
+      await this._saveUploadJobToIdb({
+        jobId,
+        targetTrackId: targetTrackId || null,
+        payload,
+        audioFile: audioFile || null,
+        coverFile: coverFile || null,
+        createdAt: Date.now()
+      });
+
       this.upsertJob({
         id: jobId,
         category: 'Mezmur Upload',
-        title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+        title: jobTitle,
         status: 'running',
         progress: 5,
-        detail: 'Preparing media files...'
+        detail: 'Preparing media files...',
+        steps: snapshotSteps()
       });
 
       try {
         if (coverFile) {
+          steps[0].status = 'running';
+          steps[0].note = coverFile.name || 'Optimizing';
           this.upsertJob({
             id: jobId,
             category: 'Mezmur Upload',
-            title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+            title: jobTitle,
             status: 'running',
-            progress: 15,
-            detail: `Optimizing & uploading cover "${coverFile.name}"...`
+            progress: 12,
+            detail: `Optimizing & uploading cover "${coverFile.name}"...`,
+            steps: snapshotSteps()
           });
           const compCover = await compressCoverImage(coverFile, { fileName: coverFile.name, maxSize: 800, quality: 0.86 });
           const cRes = await FirebaseService.uploadMediaToR2(compCover.blob, {
@@ -1896,49 +2067,82 @@ class AdminDashboardApp {
             payload.cover = coverUrl;
             payload.discCenter = coverUrl;
           }
+          steps[0].status = 'done';
+          steps[0].note = formatBytesCompact(compCover.compressedBytes || compCover.blob?.size || 0);
         }
 
         if (audioFile) {
+          steps[1].status = 'running';
+          steps[1].note = formatBytesCompact(audioFile.size || 0);
           this.upsertJob({
             id: jobId,
             category: 'Mezmur Upload',
-            title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+            title: jobTitle,
             status: 'running',
-            progress: 28,
-            detail: `Compressing "${audioFile.name}"...`
+            progress: 24,
+            detail: `Compressing "${audioFile.name}"...`,
+            steps: snapshotSteps()
           });
           const compAudio = await compressAudioForUpload(audioFile, { fileName: audioFile.name });
           if (compAudio.durationSec) {
             payload.duration = Math.round(compAudio.durationSec);
           }
+          if (compAudio.compressed) {
+            steps[1].status = 'done';
+            steps[1].note = `${formatBytesCompact(compAudio.originalBytes)} → ${formatBytesCompact(compAudio.compressedBytes)}`;
+          } else {
+            steps[1].status = 'skipped';
+            steps[1].note = 'Already compact';
+          }
+
+          steps[2].status = 'running';
+          steps[2].note = '0%';
+          this.upsertJob({
+            id: jobId,
+            category: 'Mezmur Upload',
+            title: jobTitle,
+            status: 'running',
+            progress: 35,
+            detail: 'Uploading audio to R2: 0%',
+            steps: snapshotSteps()
+          });
+
           const aRes = await FirebaseService.uploadMediaToR2(compAudio.blob, {
             kind: 'audio',
             fileName: compAudio.fileName,
             scope: 'live',
             onProgress: (p) => {
-              const overall = Math.min(92, 35 + Math.round((Number(p) || 0) * 0.55));
+              const pct = Math.round(Number(p) || 0);
+              const overall = Math.min(92, 35 + Math.round(pct * 0.55));
+              steps[2].note = `${pct}%`;
               this.upsertJob({
                 id: jobId,
                 category: 'Mezmur Upload',
-                title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+                title: jobTitle,
                 status: 'running',
                 progress: overall,
-                detail: `Uploading audio to R2: ${Math.round(p)}%`
+                detail: `Uploading audio to R2: ${pct}%`,
+                steps: snapshotSteps()
               });
             }
           });
           const audioUrl = typeof aRes === 'string' ? aRes : (aRes?.url || '');
           if (!audioUrl) throw new Error('Audio upload did not return an R2 URL');
           payload.audioUrl = audioUrl;
+          steps[2].status = 'done';
+          steps[2].note = formatBytesCompact(compAudio.compressedBytes || compAudio.blob?.size || 0);
         }
 
+        steps[3].status = 'running';
+        steps[3].note = 'Syncing';
         this.upsertJob({
           id: jobId,
           category: 'Mezmur Upload',
-          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          title: jobTitle,
           status: 'running',
           progress: 95,
-          detail: 'Saving metadata to Firestore catalog...'
+          detail: 'Saving metadata to Firestore catalog...',
+          steps: snapshotSteps()
         });
 
         if (targetTrackId) {
@@ -1947,24 +2151,36 @@ class AdminDashboardApp {
           await FirebaseService.publishTrack(payload);
         }
 
+        steps[3].status = 'done';
+        steps[3].note = 'Saved';
+        await this._removeUploadJobFromIdb(jobId);
         await Promise.allSettled([this.refreshCatalog(), this.refreshR2Stats()]);
         this.upsertJob({
           id: jobId,
           category: 'Mezmur Upload',
-          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          title: jobTitle,
           status: 'completed',
           progress: 100,
-          detail: 'Uploaded to R2 & saved to Catalog!'
+          detail: 'Uploaded to R2 & saved to Catalog!',
+          steps: snapshotSteps()
         });
         this.showToast(`Finished uploading & saving "${title}"!`);
       } catch (err) {
+        for (const s of steps) {
+          if (s.status === 'running') {
+            s.status = 'failed';
+            s.note = 'Error';
+          }
+        }
+        await this._removeUploadJobFromIdb(jobId);
         this.upsertJob({
           id: jobId,
           category: 'Mezmur Upload',
-          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          title: jobTitle,
           status: 'failed',
           progress: 0,
-          detail: err.message || 'Upload job failed'
+          detail: err.message || 'Upload job failed',
+          steps: snapshotSteps()
         });
         this.showToast(`Upload failed for "${title}": ${err.message}`);
       }
@@ -1981,6 +2197,7 @@ class AdminDashboardApp {
       ...job,
       updatedAt: Date.now()
     });
+    this._persistJobsSummary();
     this.renderJobs();
   }
 
@@ -2002,15 +2219,24 @@ class AdminDashboardApp {
       this.adminJobsList.innerHTML = '<div class="data-sub">No matching jobs in queue.</div>';
       return;
     }
+    const stepIcon = { done: '✓', running: '●', skipped: '–', failed: '✕', pending: '○' };
     this.adminJobsList.innerHTML = filtered.map((j) => {
       const pct = Math.max(0, Math.min(100, Math.round(Number(j.progress || 0))));
       const pillCls = j.status === 'completed' ? 'ok' : (j.status === 'failed' ? 'error' : 'warn');
+      const stepsHtml = Array.isArray(j.steps) && j.steps.length
+        ? `<div class="job-steps-row">${j.steps.map((s) => {
+            const st = ['done', 'running', 'skipped', 'failed', 'pending'].includes(s.status) ? s.status : 'pending';
+            const note = s.note ? ` <span style="opacity:.8;">(${escapeHtml(String(s.note))})</span>` : '';
+            return `<span class="job-step-chip is-${st}">${stepIcon[st] || '○'} ${escapeHtml(s.label || '')}${note}</span>`;
+          }).join('')}</div>`
+        : '';
       return `
         <div class="data-row" style="flex-direction:column; align-items:stretch;">
           <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; align-items:center;">
             <div class="data-row-main">
               <div class="data-title">${escapeHtml(j.title)} <span class="status-pill ${pillCls}" style="margin-left:0.35rem;">${escapeHtml(j.category || j.status)}</span></div>
               <div class="data-sub">${escapeHtml(j.detail || '')}</div>
+              ${stepsHtml}
             </div>
             <div class="data-row-actions">
               <span class="status-pill ${pillCls}">${escapeHtml(j.status)}${j.status === 'running' ? ` ${pct}%` : ''}</span>
@@ -2018,7 +2244,7 @@ class AdminDashboardApp {
               ${j.actionUrl ? `<a href="${escapeHtml(j.actionUrl)}" ${j.actionDownload ? `download="${escapeHtml(j.actionDownload)}"` : 'target="_blank" rel="noopener"'} class="btn-primary" style="font-size:0.74rem; padding:0.25rem 0.65rem; text-decoration:none;">${escapeHtml(j.actionLabel || 'Open')}</a>` : ''}
             </div>
           </div>
-          ${j.status === 'running' ? `<div class="progress-track" style="margin-top:0.45rem;"><div class="progress-fill" style="width:${pct}%;"></div></div>` : ''}
+          ${(j.status === 'running' || j.status === 'queued') ? `<div class="progress-track" style="margin-top:0.45rem;"><div class="progress-fill" style="width:${pct}%;"></div></div>` : ''}
         </div>
       `;
     }).join('');
@@ -2030,6 +2256,7 @@ class AdminDashboardApp {
         this.jobsMap.delete(id);
       }
     }
+    this._persistJobsSummary();
     this.renderJobs();
   }
 
@@ -2041,19 +2268,28 @@ class AdminDashboardApp {
     }
     const jobId = 'catalog_audio_audit';
     if (this.btnAuditCatalogAudio) this.btnAuditCatalogAudio.disabled = true;
+    const auditSteps = [
+      { label: 'Scan R2 Bucket', status: 'running', note: 'Listing objects' },
+      { label: 'Probe Track Streams', status: 'pending', note: `0/${tracks.length}` }
+    ];
+    const snapAuditSteps = () => auditSteps.map((s) => ({ ...s }));
     this.upsertJob({
       id: jobId,
       category: 'Catalog Audit',
       title: `Test Audio & R2 (${tracks.length} Mezmurs)`,
       status: 'running',
       progress: 5,
-      detail: 'Scanning ethio-lyrics-media R2 bucket...'
+      detail: 'Scanning ethio-lyrics-media R2 bucket...',
+      steps: snapAuditSteps()
     });
 
     try {
       if (!this.r2Data) {
         this.r2Data = await FirebaseService.listR2Media();
       }
+      auditSteps[0].status = 'done';
+      auditSteps[0].note = `${(this.r2Data?.objects || []).length} objects`;
+      auditSteps[1].status = 'running';
       const r2Urls = new Set();
       const r2Keys = new Set();
       (this.r2Data?.objects || []).forEach((o) => {
@@ -2133,13 +2369,17 @@ class AdminDashboardApp {
           this.audioAuditByTrackId.set(t.id, result);
           done++;
           if (done % 4 === 0 || done === tracks.length) {
+            const isComplete = done === tracks.length;
+            auditSteps[1].status = isComplete ? 'done' : 'running';
+            auditSteps[1].note = isComplete ? `${r2Ok} R2 · ${extOk} Ext · ${broken} Broken` : `${done}/${tracks.length}`;
             this.upsertJob({
               id: jobId,
               category: 'Catalog Audit',
               title: `Test Audio & R2 (${tracks.length} Mezmurs)`,
-              status: done === tracks.length ? 'completed' : 'running',
+              status: isComplete ? 'completed' : 'running',
               progress: Math.round((done / tracks.length) * 100),
-              detail: `${done}/${tracks.length} checked · ${r2Ok} in R2 · ${extOk} External · ${broken} Broken/Missing`
+              detail: `${done}/${tracks.length} checked · ${r2Ok} in R2 · ${extOk} External · ${broken} Broken/Missing`,
+              steps: snapAuditSteps()
             });
           }
         }
