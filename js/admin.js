@@ -452,6 +452,9 @@ class AdminDashboardApp {
     this.renderCatalogAnalytics();
     this._computeR2Orphans();
     this._renderR2Summary();
+    if (this.r2CleanerDrawer && this.r2CleanerDrawer.style.display !== 'none') {
+      this.renderR2Cleaner();
+    }
     this.renderOverview();
   }
 
@@ -463,6 +466,11 @@ class AdminDashboardApp {
       this.navSubmissionsBadge.style.display = count > 0 ? 'inline-block' : 'none';
     }
     this.renderSubmissions();
+    this._computeR2Orphans();
+    this._renderR2Summary();
+    if (this.r2CleanerDrawer && this.r2CleanerDrawer.style.display !== 'none') {
+      this.renderR2Cleaner();
+    }
     this.renderOverview();
   }
 
@@ -1340,6 +1348,8 @@ class AdminDashboardApp {
       pushRef(s.coverUrl);
     });
 
+    const oneHourMs = 60 * 60 * 1000;
+    const nowMs = Date.now();
     this.r2Orphans = this.r2Data.objects.filter((obj) => {
       const key = String(obj.key || '');
       const url = String(obj.url || '');
@@ -1350,6 +1360,11 @@ class AdminDashboardApp {
       if (key.startsWith('stems/')) {
         const parts = key.split('/');
         if (parts[1] && trackIds.has(parts[1])) return false;
+      }
+      // Protect freshly uploaded tracks/covers (< 1 hour old) so in-progress uploads aren't flagged
+      if ((key.startsWith('tracks/') || key.startsWith('covers/')) && obj.uploaded) {
+        const ageMs = nowMs - new Date(obj.uploaded).getTime();
+        if (Number.isFinite(ageMs) && ageMs < oneHourMs) return false;
       }
       return true;
     });
@@ -1486,18 +1501,29 @@ class AdminDashboardApp {
   }
 
   async cleanAllR2Orphans() {
-    if (!this.r2Orphans.length) return;
-    const previewList = this.r2Orphans.slice(0, 8).map((o) => `• ${o.key}`).join('\n');
-    const extra = this.r2Orphans.length > 8 ? `\n...and ${this.r2Orphans.length - 8} more` : '';
+    // Only auto-clean safe temporary/stale prefixes; tracks/, covers/, and stems/ require manual selection in Inspect & Clean
+    const safeOrphans = this.r2Orphans.filter((o) => {
+      const k = String(o.key || '');
+      return !k.startsWith('tracks/') && !k.startsWith('covers/') && !k.startsWith('stems/');
+    });
+    if (!safeOrphans.length) {
+      await AppDialog.alert({
+        title: 'No Safe Temp Orphans',
+        message: 'Any remaining unreferenced files are in tracks/, covers/, or stems/. Open "Inspect & Clean" if you want to review and delete them manually.'
+      });
+      return;
+    }
+    const previewList = safeOrphans.slice(0, 8).map((o) => `• ${o.key}`).join('\n');
+    const extra = safeOrphans.length > 8 ? `\n...and ${safeOrphans.length - 8} more` : '';
     const ok = await AppDialog.confirm({
-      title: 'Clean Unreferenced Orphans?',
-      message: `Delete ${this.r2Orphans.length} unreferenced file(s) from Cloudflare R2?\n\n${previewList}${extra}`,
-      confirmText: 'Clean Orphans',
+      title: 'Clean Temporary R2 Orphans?',
+      message: `Delete ${safeOrphans.length} unreferenced temp/render file(s) from Cloudflare R2?\n\n${previewList}${extra}`,
+      confirmText: 'Clean Temp Orphans',
       danger: true
     });
     if (!ok) return;
-    await FirebaseService.deleteMediaFromR2(this.r2Orphans.map((o) => o.key), { rawKeys: true });
-    this.showToast(`Cleaned ${this.r2Orphans.length} R2 orphan(s).`);
+    await FirebaseService.deleteMediaFromR2(safeOrphans.map((o) => o.key), { rawKeys: true });
+    this.showToast(`Cleaned ${safeOrphans.length} R2 orphan(s).`);
     await this.refreshR2Stats();
   }
 

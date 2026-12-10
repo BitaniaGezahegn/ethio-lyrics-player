@@ -793,8 +793,7 @@ export const FirebaseService = {
     if (!db) return [];
     try {
       const colRef = collection(db, 'public_tracks');
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-      const snapshot = await getDocs(q);
+      const snapshot = await getDocs(colRef);
       const tracks = [];
       snapshot.forEach(docSnap => {
         tracks.push({
@@ -802,22 +801,15 @@ export const FirebaseService = {
           ...docSnap.data()
         });
       });
+      tracks.sort((a, b) => {
+        const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : (Number(a.createdAt) || 0);
+        const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : (Number(b.createdAt) || 0);
+        return tb - ta;
+      });
       return tracks;
     } catch (err) {
-      console.warn('Failed to fetch public tracks from Firestore:', err);
-      // Fallback: try unordered fetch if index is pending
-      try {
-        const colRef = collection(db, 'public_tracks');
-        const snapshot = await getDocs(colRef);
-        const tracks = [];
-        snapshot.forEach(docSnap => {
-          tracks.push({ id: docSnap.id, ...docSnap.data() });
-        });
-        return tracks;
-      } catch (innerErr) {
-        console.error('Firestore getDocs fallback error:', innerErr);
-        return [];
-      }
+      console.error('Failed to fetch public tracks from Firestore:', err);
+      return [];
     }
   },
 
