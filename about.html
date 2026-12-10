@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>ELM | Ethio Lyrics Media — About, Feature Guide &amp; Community Hub</title>
   <meta name="description"
-    content="Learn about ELM (Ethio Lyrics Media): the problem it solves for Ethiopian Mezmurs, how to use synchronized lyrics, Listen Together, LRC Sync Studio, Video Studio, and how to contribute.">
+    content="Learn about ELM (Ethio Lyrics Media): the problem it solves for Ethiopian Mezmurs, how to use synchronized lyrics, Listen Together, Video Studio, and how to contribute.">
 
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ethio-lyrics-player.pages.dev/about">
@@ -92,7 +92,7 @@
           <p class="hero-desc">
             <strong>ELM (Ethio Lyrics Media)</strong> is a fast, offline-first Progressive Web App built to preserve,
             stream, and sing along to Ethiopian &amp; multilingual Mezmurs. It unites time-synced Amharic &amp; Ge'ez
-            lyrics, real-time <em>Listen Together</em> rooms (even with zero internet), an in-app LRC Sync Studio, and a
+            lyrics, real-time <em>Listen Together</em> rooms (even with zero internet), and a
             community-curated archive.
           </p>
 
@@ -296,9 +296,9 @@
             <div class="solution-box">
               <div class="solution-label">How ELM Solves It</div>
               <p class="solution-text">
-                Any listener can open <strong>Suggest Changes / Add Lyrics</strong> or the built-in <strong>LRC Tap-Sync
-                Studio</strong> to submit fixes for 1-click Admin merge, export <code>1080&times;1350</code> Lyric Quote
-                PNGs, or render full <code>9:16</code> / <code>16:9</code> MP4 lyric videos in Video Studio.
+                Any listener can open <strong>Suggest Changes / Add Lyrics</strong> to submit metadata or <code>.lrc</code>
+                fixes for 1-click Admin merge, export <code>1080&times;1350</code> Lyric Quote PNGs, or render full
+                <code>9:16</code> / <code>16:9</code> MP4 lyric videos in Video Studio.
               </p>
             </div>
           </article>
@@ -327,7 +327,7 @@
             Listen Together (3 Modes)
           </button>
           <button type="button" class="feature-tab-btn" data-feature-tab="studio" role="tab" aria-selected="false">
-            LRC &amp; Video Studio
+            Video Studio
           </button>
           <button type="button" class="feature-tab-btn" data-feature-tab="library" role="tab" aria-selected="false">
             Library, Audio FX &amp; Offline
@@ -462,25 +462,9 @@
           </div>
         </div>
 
-        <!-- Panel 3: LRC & Video Studio -->
+        <!-- Panel 3: Video Studio -->
         <div class="feature-panel" data-feature-panel="studio">
           <div class="cards-2col">
-            <article class="glass-card feature-card">
-              <h3>In-App LRC Tap-Sync Studio</h3>
-              <p>
-                A 4-tab visual lyric authoring suite (<strong>Import &rarr; Tap Sync &rarr; Edit Timestamps &rarr;
-                Export</strong>). Paste plain text or upload <code>.txt</code>/<code>.lrc</code>, auto-detect title
-                headers as a <code>0:00</code> intro line, tap <kbd>Enter</kbd> or <kbd>Space</kbd> in real time as
-                each line starts, fine-tune individual lines or apply global offsets (<code>&plusmn;0.1s</code>), and
-                export clean <code>.lrc</code> files or submit directly to the community review queue.
-              </p>
-              <div class="chip-row">
-                <span class="spec-chip gold">Zero-Latency Tap Sync</span>
-                <span class="spec-chip">Global Offset Nudge</span>
-                <span class="spec-chip">.lrc Export</span>
-              </div>
-            </article>
-
             <article class="glass-card feature-card">
               <h3>Video Studio (On-Device GPU &amp; Cloud FFmpeg)</h3>
               <p>
@@ -558,22 +542,19 @@
           <div class="eyebrow">03 &bull; Feature Walkthroughs <span class="am-tag">የአጠቃቀም መመሪያ</span></div>
           <h2 class="section-title">Learn How to Use ELM Step by Step</h2>
           <p class="section-subtitle">
-            Pick a workflow guide on the left, or test out how LRC Tap-Sync timestamping works live in the interactive
-            playground on the right.
+            Pick a workflow guide below to see how search, offline caching, Listen Together, and Video Studio work.
           </p>
         </div>
 
-        <div class="guides-layout">
+        <div class="guides-layout" style="grid-template-columns:minmax(0, 1fr);">
           <div>
             <div class="guide-selector" role="tablist" aria-label="How-to guides">
               <button type="button" class="mini-pill-btn active" data-guide-tab="search" role="tab"
                 aria-selected="true">1. Search &amp; Library</button>
-              <button type="button" class="mini-pill-btn" data-guide-tab="lrc" role="tab"
-                aria-selected="false">2. Tap-Sync Lyrics</button>
               <button type="button" class="mini-pill-btn" data-guide-tab="party" role="tab"
-                aria-selected="false">3. Listen Together</button>
+                aria-selected="false">2. Listen Together</button>
               <button type="button" class="mini-pill-btn" data-guide-tab="video" role="tab"
-                aria-selected="false">4. Video &amp; Quote Cards</button>
+                aria-selected="false">3. Video &amp; Quote Cards</button>
             </div>
 
             <div class="glass-card guide-panel active" data-guide-panel="search">
@@ -604,38 +585,6 @@
                     <p>Start immediately as a Guest (everything saves locally on your device) or sign in via Google /
                       Apple in <strong>Settings</strong> to back up playlists, favorites, and stage themes across
                       devices.</p>
-                  </div>
-                </li>
-              </ol>
-            </div>
-
-            <div class="glass-card guide-panel" data-guide-panel="lrc">
-              <h3>Syncing Lyrics Line-by-Line with Tap-Sync Studio</h3>
-              <ol class="step-list">
-                <li class="step-item">
-                  <span class="step-num">1</span>
-                  <div>
-                    <h4>Open LRC Editor on Any Track</h4>
-                    <p>Load a song, open <strong>Lyrics Stage</strong> (or <strong>Suggest Changes / Add Lyrics</strong>
-                      from Song Details), and click <strong>Sync Studio</strong>.</p>
-                  </div>
-                </li>
-                <li class="step-item">
-                  <span class="step-num">2</span>
-                  <div>
-                    <h4>Paste Plain Lyrics (Import Tab)</h4>
-                    <p>Paste one lyric line per row or upload a <code>.txt</code> file. If the first line is a song
-                      title header, leave <em>Set as 0:00 Intro line</em> checked so your first tap lands cleanly on the
-                      first sung line.</p>
-                  </div>
-                </li>
-                <li class="step-item">
-                  <span class="step-num">3</span>
-                  <div>
-                    <h4>Tap in Real Time (Tap Sync Tab)</h4>
-                    <p>Hit Play and tap <kbd>Enter</kbd> (or the on-screen Tap button) right as each line begins. Made a
-                      mistake? Switch to <strong>Edit Timestamps</strong> to nudge individual lines or shift the whole
-                      file by <code>&plusmn;0.1s</code>, then save or export <code>.lrc</code>.</p>
                   </div>
                 </li>
               </ol>
@@ -710,36 +659,6 @@
               </ol>
             </div>
           </div>
-
-          <!-- Interactive Mini LRC Tap-Sync Playground -->
-          <aside class="glass-card playground-card" aria-label="Interactive LRC Tap-Sync Playground">
-            <div class="playground-head">
-              <div>
-                <h3 style="font-size:1.05rem; font-weight:700;">Try LRC Tap-Sync Live</h3>
-                <p style="font-size:0.78rem; color:var(--text-dim);">Experience how ELM builds <code>[mm:ss.xx]</code>
-                  timestamps</p>
-              </div>
-              <span id="lrcPlaygroundTimer" class="playground-timer">00:00.00</span>
-            </div>
-
-            <div id="lrcPlaygroundLines" class="lrc-preview-lines"></div>
-
-            <div class="playground-actions" style="margin-bottom:0.8rem;">
-              <button type="button" id="btnLrcTimerToggle" class="btn btn-glass btn-sm">Start Timer</button>
-              <button type="button" id="btnLrcTapStamp" class="btn btn-primary btn-sm">Tap to Stamp Next Line</button>
-              <button type="button" id="btnLrcReset" class="btn btn-glass btn-sm">Reset</button>
-            </div>
-
-            <label for="lrcPlaygroundOutput"
-              style="display:block; font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem; font-weight:600;">
-              Generated Standard <code>.lrc</code> Output:
-            </label>
-            <textarea id="lrcPlaygroundOutput" class="lrc-output-box" readonly></textarea>
-            <div class="playground-actions">
-              <button type="button" id="btnLrcCopy" class="btn btn-glass btn-sm">Copy Sample .lrc</button>
-              <a href="/upload" class="btn btn-glass btn-sm">Try in Full App &rarr;</a>
-            </div>
-          </aside>
         </div>
 
         <!-- Keyboard Shortcuts Cheat Sheet -->
@@ -829,7 +748,7 @@
                 <li>
                   <label class="checklist-item">
                     <input type="checkbox">
-                    <span>Timed <code>[mm:ss.xx]</code> lyrics tested in Tap-Sync Studio (no off-by-one intro)</span>
+                    <span>Timed <code>[mm:ss.xx]</code> lyrics verified for accurate sync (no off-by-one intro)</span>
                   </label>
                 </li>
                 <li>
@@ -923,7 +842,7 @@ npm test             # Runs syntax, DOM/CSS, router, sync &amp; API tests</pre>
             </div>
             <div class="flywheel-node">
               <strong>3. Community Edit</strong>
-              <span>Listeners spot typos or sync lyrics in Tap-Sync Studio and submit edits.</span>
+              <span>Listeners spot typos or upload updated <code>.lrc</code> files and submit edits.</span>
             </div>
             <div class="flywheel-node">
               <strong>4. 1-Click Merge</strong>
@@ -956,7 +875,7 @@ npm test             # Runs syntax, DOM/CSS, router, sync &amp; API tests</pre>
             <h3>Client PWA Engine</h3>
             <p>
               <code>index.html</code>, <code>css/style.css</code>, <code>css/themes.css</code>, <code>sw.js</code>,
-              and modular ES scripts in <code>js/</code> (Router, Player, AudioEqualizer, PaletteExtractor, LrcEditor,
+              and modular ES scripts in <code>js/</code> (Router, Player, AudioEqualizer, PaletteExtractor,
               LocalGpuRenderer, IndexedDB Storage). Zero bundler required.
             </p>
           </article>

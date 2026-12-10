@@ -10,21 +10,6 @@ const DEMO_LINES = [
   { am: 'ስምህን ከፍ አድርጌ አመሰግናለሁ', en: 'Exalting Your name, I give You praise' }
 ];
 
-const LRC_SAMPLE_LINES = [
-  'ውለታህ ብዙ ነው በሕይወቴ',
-  'ልቤ በምስጋና ይሞላል ዘወትር',
-  'በቸርነትህ መንገድ መራኸኝ',
-  'ስምህን ከፍ አድርጌ አመሰግናለሁ'
-];
-
-function formatLrcTimestamp(totalSeconds) {
-  const clamped = Math.max(0, totalSeconds);
-  const mins = Math.floor(clamped / 60);
-  const secs = Math.floor(clamped % 60);
-  const centis = Math.floor((clamped - Math.floor(clamped)) * 100);
-  return `[${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}]`;
-}
-
 function initScrollAndNav() {
   const progressBar = document.getElementById('scrollProgressBar');
   const navLinks = Array.from(document.querySelectorAll('.nav-links .nav-link, .mobile-drawer .nav-link'));
@@ -171,112 +156,6 @@ function initTabGroup(btnSelector, btnKey, panelSelector, panelKey) {
   });
 }
 
-function initLrcPlayground() {
-  const linesWrap = document.getElementById('lrcPlaygroundLines');
-  const timerEl = document.getElementById('lrcPlaygroundTimer');
-  const outputEl = document.getElementById('lrcPlaygroundOutput');
-  const btnToggle = document.getElementById('btnLrcTimerToggle');
-  const btnTap = document.getElementById('btnLrcTapStamp');
-  const btnReset = document.getElementById('btnLrcReset');
-  const btnCopy = document.getElementById('btnLrcCopy');
-
-  if (!linesWrap || !timerEl || !outputEl || !btnToggle || !btnTap || !btnReset) return;
-
-  let running = false;
-  let elapsed = 0;
-  let lastTick = 0;
-  let rafId = null;
-  let stamps = LRC_SAMPLE_LINES.map(() => null);
-  let nextIdx = 0;
-
-  const render = () => {
-    timerEl.textContent = formatLrcTimestamp(elapsed).slice(1, -1);
-    linesWrap.innerHTML = LRC_SAMPLE_LINES.map((text, idx) => {
-      const stamp = stamps[idx];
-      const cls = [
-        'lrc-play-line',
-        idx === nextIdx ? 'is-next' : '',
-        stamp !== null ? 'is-stamped' : ''
-      ].filter(Boolean).join(' ');
-      return `
-        <div class="${cls}">
-          <span>${text}</span>
-          <span class="lrc-stamp">${stamp !== null ? formatLrcTimestamp(stamp) : (idx === nextIdx ? 'Next tap' : 'Pending')}</span>
-        </div>
-      `;
-    }).join('');
-
-    outputEl.value = LRC_SAMPLE_LINES.map((text, idx) => {
-      const ts = stamps[idx] !== null ? formatLrcTimestamp(stamps[idx]) : '[--:--.--]';
-      return `${ts}${text}`;
-    }).join('\n');
-  };
-
-  const tick = (now) => {
-    if (!running) return;
-    if (lastTick) {
-      elapsed += (now - lastTick) / 1000;
-    }
-    lastTick = now;
-    timerEl.textContent = formatLrcTimestamp(elapsed).slice(1, -1);
-    rafId = window.requestAnimationFrame(tick);
-  };
-
-  const stampCurrentLine = () => {
-    if (!running) {
-      running = true;
-      lastTick = performance.now();
-      btnToggle.textContent = 'Pause Timer';
-      rafId = window.requestAnimationFrame(tick);
-    }
-    if (nextIdx >= LRC_SAMPLE_LINES.length) return;
-    stamps[nextIdx] = elapsed;
-    nextIdx += 1;
-    render();
-  };
-
-  btnToggle.addEventListener('click', () => {
-    running = !running;
-    if (running) {
-      lastTick = performance.now();
-      btnToggle.textContent = 'Pause Timer';
-      rafId = window.requestAnimationFrame(tick);
-    } else {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      lastTick = 0;
-      btnToggle.textContent = 'Start Timer';
-    }
-  });
-
-  btnTap.addEventListener('click', stampCurrentLine);
-
-  btnReset.addEventListener('click', () => {
-    running = false;
-    if (rafId) window.cancelAnimationFrame(rafId);
-    elapsed = 0;
-    lastTick = 0;
-    stamps = LRC_SAMPLE_LINES.map(() => null);
-    nextIdx = 0;
-    btnToggle.textContent = 'Start Timer';
-    render();
-  });
-
-  if (btnCopy) {
-    btnCopy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(outputEl.value);
-        const orig = btnCopy.textContent;
-        btnCopy.textContent = 'Copied!';
-        window.setTimeout(() => { btnCopy.textContent = orig; }, 1600);
-      } catch {
-        outputEl.select();
-      }
-    });
-  }
-
-  render();
-}
-
 function initChecklistAndCopyButtons() {
   document.querySelectorAll('.checklist-item input[type="checkbox"]').forEach((cb) => {
     const sync = () => cb.closest('.checklist-item')?.classList.toggle('checked', cb.checked);
@@ -325,7 +204,6 @@ document.addEventListener('DOMContentLoaded', () => {
   initStageDemo();
   initTabGroup('[data-feature-tab]', 'featureTab', '[data-feature-panel]', 'featurePanel');
   initTabGroup('[data-guide-tab]', 'guideTab', '[data-guide-panel]', 'guidePanel');
-  initLrcPlayground();
   initChecklistAndCopyButtons();
   initFaqAccordion();
 });

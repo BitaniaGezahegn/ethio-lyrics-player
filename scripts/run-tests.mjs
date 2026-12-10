@@ -62,7 +62,7 @@ async function run() {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const htmlIds = new Set([...html.matchAll(/id=["']([^"']+)["']/g)].map(m => m[1]));
   const appJs = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-  const dynamicToastId = new Set(['appGlobalToast', 'btnEmptyUploadTrack', 'btnNoLyricsUploadLrc', 'btnNoLyricsOpenEditor']);
+  const dynamicToastId = new Set(['appGlobalToast', 'btnEmptyUploadTrack', 'btnNoLyricsUploadLrc']);
   const jsGetIds = [...appJs.matchAll(/document\.getElementById\(["']([^"']+)["']\)/g)].map(m => m[1]);
   const missingIds = [...new Set(jsGetIds.filter(id => !htmlIds.has(id) && !dynamicToastId.has(id)))];
   assert.deepEqual(missingIds, [], `Missing HTML IDs referenced in app.js: ${missingIds.join(', ')}`);

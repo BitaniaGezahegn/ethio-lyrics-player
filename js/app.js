@@ -6,7 +6,6 @@ import {
   LYRICS_FONT_STYLES,
   normalizeStageThemeId
 } from './theme-manager.js';
-import { LrcEditor } from './lrc-editor.js';
 import { Storage } from './storage.js';
 import { PaletteExtractor } from './palette.js';
 import { AmbientParticles } from './particles.js';
@@ -165,27 +164,6 @@ class LyricsApp {
 
     LocalSyncService.onError = (msg) => this.showToast(msg, 3400);
 
-    // LRC Editor - instantiated early so it is immediately accessible to settings & buttons
-    this.lrcEditor = new LrcEditor(this.player, async (lrcString) => {
-      if (this._lrcEditorReviewTarget) {
-        this._lrcEditorReviewTarget = false;
-        if (this.inputEditReviewLrc) this.inputEditReviewLrc.value = lrcString;
-        if (this.editSongReviewModal) this.editSongReviewModal.classList.add('active');
-        this.showToast('Synced lyrics applied to review draft ✨');
-        return;
-      }
-      if (!this.currentTrack) return;
-      this.currentTrack.lrc = lrcString;
-      if (this.currentTrack.audioBlob || await Storage.hasTrack(this.currentTrack.id)) {
-        await Storage.saveTrack(this.currentTrack);
-      }
-      this.parsedLyrics = LyricsParser.parse(lrcString);
-      this.renderLyrics();
-      this.player.seek(0);
-      this.syncLyrics(0);
-      this.player.play();
-    }, (msg) => this.showToast(msg, 3200));
-
     this.initThemeSystem();
     this.initLyricsViewPreferences();
     this.initPerformanceMode();
@@ -213,7 +191,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v114';
+    this.cacheVersion = 'v115';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -601,7 +579,6 @@ class LyricsApp {
     this.settingsUserAvatar = document.getElementById('settingsUserAvatar');
     this.settingsUserName = document.getElementById('settingsUserName');
     this.settingsUserEmail = document.getElementById('settingsUserEmail');
-    this.btnOpenLrcEditorFromSettings = document.getElementById('btnOpenLrcEditorFromSettings');
     this.btnManualSyncNow = document.getElementById('btnManualSyncNow');
     this.syncStatusBadge = document.getElementById('syncStatusBadge');
     this.lastSyncedTimeLabel = document.getElementById('lastSyncedTimeLabel');
@@ -1110,7 +1087,6 @@ class LyricsApp {
     this.detailSaveLabel = document.getElementById('detailSaveLabel');
     this.btnDetailExternalLink = document.getElementById('btnDetailExternalLink');
     this.detailExternalLinkLabel = document.getElementById('detailExternalLinkLabel');
-    this.btnDetailOpenLyricsEditor = document.getElementById('btnDetailOpenLyricsEditor');
     this.btnDetailEditSong = document.getElementById('btnDetailEditSong');
 
     // Community Metadata & Lyrics Review Modal
@@ -1148,7 +1124,6 @@ class LyricsApp {
     this.inputEditReviewCover = document.getElementById('inputEditReviewCover');
     this.inputEditReviewLrc = document.getElementById('inputEditReviewLrc');
     this.inputEditReviewLrcFile = document.getElementById('inputEditReviewLrcFile');
-    this.btnEditReviewOpenSyncStudio = document.getElementById('btnEditReviewOpenSyncStudio');
     this.inputEditReviewNote = document.getElementById('inputEditReviewNote');
     this.btnCancelEditReview = document.getElementById('btnCancelEditReview');
     this.btnSubmitEditReview = document.getElementById('btnSubmitEditReview');
@@ -1993,13 +1968,6 @@ class LyricsApp {
       this.btnSettingsSignOut.addEventListener('click', async () => {
         await FirebaseService.logout();
         this.handleUserAuthenticated(null);
-      });
-    }
-    if (this.btnOpenLrcEditorFromSettings) {
-      this.btnOpenLrcEditorFromSettings.addEventListener('click', () => {
-        if (this.lrcEditor) {
-          this.lrcEditor.open(this.currentTrack ? (this.currentTrack.lrc || '') : '');
-        }
       });
     }
 
@@ -3020,17 +2988,6 @@ class LyricsApp {
         }
       });
     }
-    if (this.btnDetailOpenLyricsEditor) {
-      this.btnDetailOpenLyricsEditor.addEventListener('click', async () => {
-        if (this._detailTrack) {
-          if (!this.currentTrack || this.currentTrack.id !== this._detailTrack.id) {
-            await this.loadTrack(this._detailTrack, false);
-          }
-          if (this.songDetailsModal) this.closeSongDetailsModal({ skipUrlSync: true });
-          if (this.lrcEditor) this.lrcEditor.open();
-        }
-      });
-    }
     if (this.btnDetailEditSong) {
       this.btnDetailEditSong.addEventListener('click', () => {
         const targetTrack = this._detailTrack || this._detailModalActiveTrack || this.currentTrack;
@@ -3111,20 +3068,6 @@ class LyricsApp {
           }
         };
         reader.readAsText(file);
-      });
-    }
-
-    if (this.btnEditReviewOpenSyncStudio) {
-      this.btnEditReviewOpenSyncStudio.addEventListener('click', async () => {
-        if (this._editingReviewTrack) {
-          if (!this.currentTrack || this.currentTrack.id !== this._editingReviewTrack.id) {
-            await this.loadTrack(this._editingReviewTrack, false);
-          }
-          if (this.editSongReviewModal) this.editSongReviewModal.classList.remove('active');
-          this._lrcEditorReviewTarget = true;
-          const draftLrc = this.inputEditReviewLrc ? this.inputEditReviewLrc.value : (this._editingReviewTrack.lrc || '');
-          if (this.lrcEditor) this.lrcEditor.open(draftLrc);
-        }
       });
     }
 
@@ -4780,13 +4723,10 @@ class LyricsApp {
             <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
           </div>
           <div class="no-lyrics-title">Lyrics Unavailable</div>
-          <div class="no-lyrics-subtitle">No synchronized lyrics attached to "${escapeHtml(this.currentTrack ? this.currentTrack.title : 'this song')}". You can upload an .LRC file or use the editor to create synchronized lyrics!</div>
+          <div class="no-lyrics-subtitle">No synchronized lyrics attached to "${escapeHtml(this.currentTrack ? this.currentTrack.title : 'this song')}". You can upload an .LRC file to attach synchronized lyrics!</div>
           <div class="no-lyrics-actions">
             <button id="btnNoLyricsUploadLrc" class="btn-pill btn-primary-action">
               <span>Upload .LRC File</span>
-            </button>
-            <button id="btnNoLyricsOpenEditor" class="btn-pill btn-secondary-action">
-              <span>Add / Sync Lyrics</span>
             </button>
           </div>
         </div>
@@ -4796,12 +4736,6 @@ class LyricsApp {
       if (upBtn) {
         upBtn.addEventListener('click', () => {
           if (this.noLyricsFileInput) this.noLyricsFileInput.click();
-        });
-      }
-      const editBtn = document.getElementById('btnNoLyricsOpenEditor');
-      if (editBtn) {
-        editBtn.addEventListener('click', () => {
-          this.lrcEditor.open(this.currentTrack ? (this.currentTrack.lrc || '') : '');
         });
       }
 

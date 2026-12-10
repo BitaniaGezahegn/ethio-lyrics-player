@@ -1431,17 +1431,6 @@
                   <span class="elm-switch-slider"></span>
                 </label>
               </div>
-
-              <div class="settings-pref-row" style="border-bottom:none; padding-bottom:0;">
-                <div>
-                  <div style="font-weight:600; font-size:0.86rem; color:#fff;">LRC Lyrics Studio</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);">Tap-to-sync timecodes to audio for any
-                    Mezmur</div>
-                </div>
-                <button id="btnOpenLrcEditorFromSettings" class="btn-pill" style="font-size:0.8rem;" type="button">
-                  Open Editor
-                </button>
-              </div>
             </div>
           </div>
 
@@ -1597,7 +1586,7 @@
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v114
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v115
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
@@ -2485,8 +2474,6 @@
           <div class="song-details-lyrics-box">
             <div class="song-details-section-title">
               <span>Synchronized Lyrics Preview</span>
-              <button id="btnDetailOpenLyricsEditor" class="btn-pill btn-xs"
-                style="font-size:0.72rem; padding:0.25rem 0.6rem;">Edit LRC</button>
             </div>
             <div id="detailModalLyricsSnippet" class="song-details-lyrics-content">
               No lyrics loaded.
@@ -2919,10 +2906,6 @@
                     Upload .lrc
                   </label>
                   <input type="file" id="inputEditReviewLrcFile" accept=".lrc,.txt" style="display:none;">
-                  <button type="button" id="btnEditReviewOpenSyncStudio" class="btn-pill btn-xs"
-                    style="font-size:0.72rem; padding:0.2rem 0.55rem;">
-                    Sync Studio 🎙️
-                  </button>
                 </div>
               </div>
               <textarea id="inputEditReviewLrc" class="form-input" rows="7"

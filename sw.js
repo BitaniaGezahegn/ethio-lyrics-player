@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v114';
+const CACHE_NAME = 'ethio-lyrics-cache-v115';
 
 const STATIC_ASSETS = [
   './',
@@ -45,7 +45,6 @@ const STATIC_ASSETS = [
   './js/palette.js',
   './js/particles.js',
   './js/storage.js',
-  './js/lrc-editor.js',
   './js/theme-manager.js',
   './js/firebase-service.js',
   './brand/elm-icon.svg',
