@@ -319,9 +319,12 @@ export class RecommendationEngine {
         if (seedSeason && season && season === seedSeason && !season.includes('year-round')) sim += 16;
         const zema = (t.zemaMode || '').toLowerCase();
         if (seedZema && zema && zema === seedZema) sim += 12;
-        if (seedTrack.feastOrDedication && t.feastOrDedication &&
-          t.feastOrDedication.toLowerCase() === seedTrack.feastOrDedication.toLowerCase()) {
-          sim += 18;
+        if (seedTrack.feastOrDedication && t.feastOrDedication) {
+          const seedFeasts = String(seedTrack.feastOrDedication).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+          const trackFeasts = new Set(String(t.feastOrDedication).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean));
+          if (seedFeasts.some((f) => trackFeasts.has(f))) {
+            sim += 18;
+          }
         }
         return { t, sim };
       })

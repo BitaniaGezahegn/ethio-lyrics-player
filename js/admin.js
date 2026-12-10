@@ -9,6 +9,7 @@ import {
   DEFAULT_COVER,
   HYMN_CATEGORIES,
   LITURGICAL_SEASONS,
+  FEAST_DEDICATIONS,
   ZEMA_MODES,
   VOCAL_STYLES,
   MEZMUR_LANGUAGES,
@@ -69,6 +70,8 @@ class AdminDashboardApp {
     this.audioAuditByTrackId = new Map();
     this._stagedTrackAudioFile = null;
     this._stagedTrackCoverFile = null;
+    this._selectedFeasts = new Set();
+    this._customFeasts = this._loadCustomFeasts();
 
     this._cacheDom();
     this.videoStudio = new AdminVideoStudioController({
@@ -218,6 +221,14 @@ class AdminDashboardApp {
     this.trkTrackNumber = document.getElementById('trkTrackNumber');
     this.trkYear = document.getElementById('trkYear');
     this.trkFeast = document.getElementById('trkFeast');
+    this.trkFeastMulti = document.getElementById('trkFeastMulti');
+    this.trkFeastTrigger = document.getElementById('trkFeastTrigger');
+    this.trkFeastSummary = document.getElementById('trkFeastSummary');
+    this.trkFeastDropdown = document.getElementById('trkFeastDropdown');
+    this.trkFeastSearch = document.getElementById('trkFeastSearch');
+    this.btnAddCustomFeast = document.getElementById('btnAddCustomFeast');
+    this.trkFeastOptionsList = document.getElementById('trkFeastOptionsList');
+    this.trkFeastSelectedChips = document.getElementById('trkFeastSelectedChips');
     this.trkComposer = document.getElementById('trkComposer');
     this.trkScripture = document.getElementById('trkScripture');
     this.trkDebir = document.getElementById('trkDebir');
@@ -401,6 +412,46 @@ class AdminDashboardApp {
     this.trkCoverFile?.addEventListener('change', (e) => this._handleTrackCoverUpload(e));
     this.btnTrkUploadLrc?.addEventListener('click', () => this.trkLrcFile?.click());
     this.trkLrcFile?.addEventListener('change', (e) => this._handleTrackLrcFile(e));
+    this.trkFeastTrigger?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = this.trkFeastDropdown?.style.display === 'block';
+      if (this.trkFeastDropdown) this.trkFeastDropdown.style.display = isOpen ? 'none' : 'block';
+      this.trkFeastTrigger?.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      if (!isOpen) {
+        this._renderFeastMultiSelect();
+        this.trkFeastSearch?.focus();
+      }
+    });
+    this.trkFeastSearch?.addEventListener('input', () => this._renderFeastMultiSelect());
+    this.trkFeastSearch?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this._addCustomFeast(this.trkFeastSearch?.value || '');
+      }
+    });
+    this.btnAddCustomFeast?.addEventListener('click', () => {
+      this._addCustomFeast(this.trkFeastSearch?.value || '');
+    });
+    this.trkFeastOptionsList?.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[type="checkbox"][data-feast-val]');
+      if (!cb) return;
+      const val = cb.dataset.feastVal;
+      if (cb.checked) this._selectedFeasts.add(val);
+      else this._selectedFeasts.delete(val);
+      this._renderFeastMultiSelect();
+    });
+    this.trkFeastSelectedChips?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-feast]');
+      if (!btn) return;
+      this._selectedFeasts.delete(btn.dataset.removeFeast);
+      this._renderFeastMultiSelect();
+    });
+    document.addEventListener('click', (e) => {
+      if (this.trkFeastDropdown?.style.display === 'block' && this.trkFeastMulti && !this.trkFeastMulti.contains(e.target)) {
+        this.trkFeastDropdown.style.display = 'none';
+        this.trkFeastTrigger?.setAttribute('aria-expanded', 'false');
+      }
+    });
     this.formAdminTrack?.addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveTrackModal();
@@ -1705,10 +1756,95 @@ class AdminDashboardApp {
     CustomDropdown.syncAll();
   }
 
+  _loadCustomFeasts() {
+    try {
+      const raw = localStorage.getItem('elm_custom_feasts_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string' && v.trim()) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _saveCustomFeasts() {
+    try {
+      localStorage.setItem('elm_custom_feasts_v1', JSON.stringify(this._customFeasts || []));
+    } catch {}
+  }
+
+  _getAllFeastOptions() {
+    const seen = new Map();
+    const add = (val) => {
+      const clean = String(val || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) seen.set(key, clean);
+    };
+    FEAST_DEDICATIONS.forEach(add);
+    (this._customFeasts || []).forEach(add);
+    (this.tracks || []).forEach((t) => {
+      String(t.feastOrDedication || '')
+        .split(',')
+        .forEach(add);
+    });
+    this._selectedFeasts.forEach(add);
+    return Array.from(seen.values());
+  }
+
+  _addCustomFeast(rawName) {
+    const clean = String(rawName || '').trim().replace(/,/g, ' ');
+    if (!clean) return;
+    const all = this._getAllFeastOptions();
+    const existing = all.find((f) => f.toLowerCase() === clean.toLowerCase());
+    if (existing) {
+      this._selectedFeasts.add(existing);
+    } else {
+      this._customFeasts = [...(this._customFeasts || []), clean];
+      this._saveCustomFeasts();
+      this._selectedFeasts.add(clean);
+    }
+    if (this.trkFeastSearch) this.trkFeastSearch.value = '';
+    this._renderFeastMultiSelect();
+  }
+
+  _renderFeastMultiSelect() {
+    const selectedArr = Array.from(this._selectedFeasts);
+    if (this.trkFeast) this.trkFeast.value = selectedArr.join(', ');
+    if (this.trkFeastSummary) {
+      this.trkFeastSummary.textContent = selectedArr.length === 0
+        ? '— Select Feasts / Dedications —'
+        : (selectedArr.length === 1 ? selectedArr[0] : `${selectedArr.length} selected: ${selectedArr.join(', ')}`);
+    }
+    if (this.trkFeastSelectedChips) {
+      this.trkFeastSelectedChips.innerHTML = selectedArr.map((f) => (
+        `<span class="btn-pill video-studio-chip active">${escapeHtml(f)}<button type="button" class="multi-select-chip-remove" data-remove-feast="${escapeHtml(f)}" aria-label="Remove ${escapeHtml(f)}">×</button></span>`
+      )).join('');
+    }
+    if (this.trkFeastOptionsList) {
+      const query = (this.trkFeastSearch?.value || '').trim().toLowerCase();
+      const options = this._getAllFeastOptions().filter((opt) => !query || opt.toLowerCase().includes(query));
+      if (!options.length) {
+        this.trkFeastOptionsList.innerHTML = `<div class="data-sub" style="padding:0.4rem 0.5rem;">No match. Click "+ Add" to create "${escapeHtml(this.trkFeastSearch?.value?.trim() || '')}".</div>`;
+      } else {
+        this.trkFeastOptionsList.innerHTML = options.map((opt) => {
+          const checked = this._selectedFeasts.has(opt) ? 'checked' : '';
+          return `
+            <label class="multi-select-option">
+              <input type="checkbox" data-feast-val="${escapeHtml(opt)}" ${checked}>
+              <span>${escapeHtml(opt)}</span>
+            </label>
+          `;
+        }).join('');
+      }
+    }
+  }
+
   openTrackModal(track = null) {
     this.editingTrack = track;
     this._stagedTrackAudioFile = null;
     this._stagedTrackCoverFile = null;
+    this._selectedFeasts = new Set();
+    this._customFeasts = this._loadCustomFeasts();
     if (this.adminTrackModalTitle) {
       this.adminTrackModalTitle.textContent = track ? `Edit Mezmur: ${track.title}` : 'Publish New Mezmur';
     }
@@ -1730,7 +1866,15 @@ class AdminDashboardApp {
     if (this.trkEra) this.trkEra.value = track?.era || '';
     if (this.trkTrackNumber) this.trkTrackNumber.value = track?.trackNumber ? String(track.trackNumber) : '';
     if (this.trkYear) this.trkYear.value = track?.year || '';
-    if (this.trkFeast) this.trkFeast.value = track?.feastOrDedication || '';
+    const initialFeasts = String(track?.feastOrDedication || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    this._selectedFeasts = new Set(initialFeasts);
+    if (this.trkFeastDropdown) this.trkFeastDropdown.style.display = 'none';
+    this.trkFeastTrigger?.setAttribute('aria-expanded', 'false');
+    if (this.trkFeastSearch) this.trkFeastSearch.value = '';
+    this._renderFeastMultiSelect();
     if (this.trkComposer) this.trkComposer.value = track?.composer || '';
     if (this.trkScripture) this.trkScripture.value = track?.scriptureReference || '';
     if (this.trkDebir) this.trkDebir.value = track?.churchDebir || '';

@@ -1556,7 +1556,10 @@ async function run() {
     adminIds.has('btnClearAllTelemetryLogs') &&
     adminIds.has('view-jobs') &&
     adminIds.has('btnAuditCatalogAudio') &&
+    adminIds.has('trkFeastMulti') &&
+    adminIds.has('btnAddCustomFeast') &&
     adminJs.includes('_buildMergedSubmissions(') &&
+    adminJs.includes('_addCustomFeast(') &&
     adminJs.includes('_computeLineDiff(') &&
     adminJs.includes('_enqueueTrackPublishJob(') &&
     adminJs.includes('elm_admin_job_queue_db') &&

@@ -991,8 +991,22 @@
 
         <div class="video-studio-grid-3">
           <div class="video-studio-field">
-            <label for="trkFeast">Feast / Dedication</label>
-            <input id="trkFeast" type="text" class="form-input" placeholder="e.g. Kidane Mihret">
+            <label for="trkFeastTrigger">Feast / Dedication (Multi-select)</label>
+            <input id="trkFeast" type="hidden">
+            <div id="trkFeastMulti" class="multi-select-box">
+              <button type="button" id="trkFeastTrigger" class="form-select multi-select-trigger" aria-expanded="false">
+                <span id="trkFeastSummary">— Select Feasts / Dedications —</span>
+                <span class="multi-select-caret">▾</span>
+              </button>
+              <div id="trkFeastDropdown" class="multi-select-dropdown" style="display:none;">
+                <div class="multi-select-search-row">
+                  <input id="trkFeastSearch" type="text" class="form-input" placeholder="Filter or type a new feast...">
+                  <button type="button" id="btnAddCustomFeast" class="btn-pill" style="white-space:nowrap;">+ Add</button>
+                </div>
+                <div id="trkFeastOptionsList" class="multi-select-options"></div>
+              </div>
+            </div>
+            <div id="trkFeastSelectedChips" class="video-studio-chip-row" style="margin-top:0.35rem;"></div>
           </div>
           <div class="video-studio-field">
             <label for="trkComposer">Composer / Lyricist</label>

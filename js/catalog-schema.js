@@ -41,6 +41,27 @@ export const LITURGICAL_SEASONS = [
   'Tsome Nebiyat (Advent)'
 ];
 
+export const FEAST_DEDICATIONS = [
+  'Kidus Michael (ቅዱስ ሚካኤል)',
+  'Kidus Gabriel (ቅዱስ ገብርኤል)',
+  'Kidist Mariam / Kidane Mihret (ኪዳነ ምሕረት)',
+  'Medhane Alem (መድኃኔ ዓለም)',
+  'Kidist Silassie (ቅድስት ሥላሴ)',
+  'Abune Tekle Haymanot (አቡነ ተክለ ሃይማኖት)',
+  'Kidus Giorgis (ቅዱስ ጊዮርጊስ)',
+  'Kidist Arsema (ቅድስት አርሴማ)',
+  'Kidus Urael (ቅዱስ ዑራኤል)',
+  'Kidus Rufael (ቅዱስ ሩፋኤል)',
+  'Kidus Yohannes (ቅዱስ ዮሐንስ)',
+  'Debre Tabor / Buhe (ደብረ ታቦር)',
+  'Hosaena (ሆሣዕና)',
+  'Siklet / Good Friday (ስቅለት)',
+  'Tinsae / Easter (ትንሣኤ)',
+  'Meskel (መስቀል)',
+  'Timket (ጥምቀት)',
+  'Gena / Lideta (ገና)'
+];
+
 export const ZEMA_MODES = [
   "Ge'ez (ግዕዝ)",
   'Ezel (ዕዝል)',
