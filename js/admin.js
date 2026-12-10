@@ -62,6 +62,8 @@ class AdminDashboardApp {
     this.editingTrack = null;
     this.editingEntity = null; // { kind: 'artist' | 'album', entity }
     this.monitoringTimer = null;
+    this.selectedRoomCodes = new Set();
+    this.mergedSubmissions = [];
 
     this._cacheDom();
     this.videoStudio = new AdminVideoStudioController({
@@ -105,9 +107,13 @@ class AdminDashboardApp {
     this.btnRefreshMonitoring = document.getElementById('btnRefreshMonitoring');
     this.monitoringHealthGrid = document.getElementById('monitoringHealthGrid');
     this.monitoringRoomsCount = document.getElementById('monitoringRoomsCount');
+    this.btnSelectActiveRooms = document.getElementById('btnSelectActiveRooms');
+    this.btnEndSelectedRooms = document.getElementById('btnEndSelectedRooms');
+    this.btnEndAllActiveRooms = document.getElementById('btnEndAllActiveRooms');
     this.monitoringRoomsList = document.getElementById('monitoringRoomsList');
     this.monitoringTelemetryFilter = document.getElementById('monitoringTelemetryFilter');
     this.btnClearResolvedLogs = document.getElementById('btnClearResolvedLogs');
+    this.btnClearAllTelemetryLogs = document.getElementById('btnClearAllTelemetryLogs');
     this.monitoringTelemetryList = document.getElementById('monitoringTelemetryList');
 
     // Analytics
@@ -306,8 +312,19 @@ class AdminDashboardApp {
     this.btnRefreshMonitoring?.addEventListener('click', () => this.refreshMonitoring());
     this.monitoringTelemetryFilter?.addEventListener('change', () => this.renderTelemetryLogs());
     this.btnClearResolvedLogs?.addEventListener('click', () => this.clearResolvedLogs());
+    this.btnClearAllTelemetryLogs?.addEventListener('click', () => this.clearAllTelemetryLogs());
     this.monitoringAutoRefresh?.addEventListener('change', () => this._syncMonitoringTimer());
+    this.btnSelectActiveRooms?.addEventListener('click', () => this.selectAllActiveRooms());
+    this.btnEndSelectedRooms?.addEventListener('click', () => this.endSelectedRooms());
+    this.btnEndAllActiveRooms?.addEventListener('click', () => this.endAllActiveRooms());
 
+    this.monitoringRoomsList?.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[data-room-select]');
+      if (!cb) return;
+      if (cb.checked) this.selectedRoomCodes.add(cb.dataset.roomSelect);
+      else this.selectedRoomCodes.delete(cb.dataset.roomSelect);
+      this._syncRoomBulkButtons();
+    });
     this.monitoringRoomsList?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-room-action]');
       if (!btn) return;
@@ -749,12 +766,16 @@ class AdminDashboardApp {
 
   renderListenRooms() {
     if (!this.monitoringRoomsList) return;
+    const activeRooms = this.listenRooms.filter((r) => r.isActive !== false);
     if (this.monitoringRoomsCount) {
-      const activeCount = this.listenRooms.filter((r) => r.isActive !== false).length;
-      this.monitoringRoomsCount.textContent = `${activeCount} active / ${this.listenRooms.length} total`;
+      this.monitoringRoomsCount.textContent = `${activeRooms.length} active / ${this.listenRooms.length} total`;
+    }
+    if (this.btnEndAllActiveRooms) {
+      this.btnEndAllActiveRooms.disabled = activeRooms.length === 0;
     }
     if (!this.listenRooms.length) {
       this.monitoringRoomsList.innerHTML = '<div class="data-sub">No Listen Together rooms found.</div>';
+      this._syncRoomBulkButtons();
       return;
     }
     this.monitoringRoomsList.innerHTML = this.listenRooms.map((r) => {
@@ -762,11 +783,15 @@ class AdminDashboardApp {
       const members = Number(r.participantCount ?? (r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0));
       const isLive = r.isActive !== false;
       const playState = r.playback?.state === 'playing' ? 'Playing' : 'Paused';
+      const checked = this.selectedRoomCodes.has(code) ? 'checked' : '';
       return `
         <div class="data-row">
-          <div class="data-row-main">
-            <div class="data-title">Room ${escapeHtml(code)} · ${escapeHtml(r.currentTrack?.title || 'Idle')}</div>
-            <div class="data-sub">Host: ${escapeHtml(r.hostName || 'Unknown')} • ${members} listener(s) • ${escapeHtml(playState)}</div>
+          <div style="display:flex; align-items:center; gap:0.55rem; min-width:0; flex:1;">
+            ${isLive ? `<input type="checkbox" data-room-select="${escapeHtml(code)}" ${checked} aria-label="Select room ${escapeHtml(code)}">` : ''}
+            <div class="data-row-main">
+              <div class="data-title">Room ${escapeHtml(code)} · ${escapeHtml(r.currentTrack?.title || 'Idle')}</div>
+              <div class="data-sub">Host: ${escapeHtml(r.hostName || 'Unknown')} • ${members} listener(s) • ${escapeHtml(playState)}</div>
+            </div>
           </div>
           <div class="data-row-actions">
             <span class="status-pill ${isLive ? 'ok' : 'warn'}">${isLive ? 'Live' : 'Ended'}</span>
@@ -776,6 +801,63 @@ class AdminDashboardApp {
         </div>
       `;
     }).join('');
+    this._syncRoomBulkButtons();
+  }
+
+  _syncRoomBulkButtons() {
+    if (this.btnEndSelectedRooms) {
+      this.btnEndSelectedRooms.disabled = this.selectedRoomCodes.size === 0;
+      this.btnEndSelectedRooms.textContent = this.selectedRoomCodes.size > 0
+        ? `End Selected (${this.selectedRoomCodes.size})`
+        : 'End Selected';
+    }
+  }
+
+  selectAllActiveRooms() {
+    const activeCodes = this.listenRooms.filter((r) => r.isActive !== false).map((r) => r.roomCode || r.id);
+    if (!activeCodes.length) {
+      this.showToast('No active rooms to select.');
+      return;
+    }
+    const allAlready = activeCodes.every((c) => this.selectedRoomCodes.has(c));
+    if (allAlready) this.selectedRoomCodes.clear();
+    else activeCodes.forEach((c) => this.selectedRoomCodes.add(c));
+    this.renderListenRooms();
+  }
+
+  async endSelectedRooms() {
+    const codes = Array.from(this.selectedRoomCodes);
+    if (!codes.length) return;
+    const ok = await AppDialog.confirm({
+      title: `Force-End ${codes.length} Room(s)?`,
+      message: `Disconnect listeners and mark ${codes.length} selected room(s) inactive?`,
+      confirmText: `End ${codes.length} Room(s)`,
+      danger: true
+    });
+    if (!ok) return;
+    await Promise.all(codes.map((c) => FirebaseService.adminEndOrDeleteListenRoom(c, { remove: false })));
+    this.selectedRoomCodes.clear();
+    this.showToast(`Ended ${codes.length} room(s).`);
+    await this.refreshMonitoring();
+  }
+
+  async endAllActiveRooms() {
+    const activeCodes = this.listenRooms.filter((r) => r.isActive !== false).map((r) => r.roomCode || r.id);
+    if (!activeCodes.length) {
+      this.showToast('No active rooms to end.');
+      return;
+    }
+    const ok = await AppDialog.confirm({
+      title: `Force-End All ${activeCodes.length} Active Rooms?`,
+      message: `This will immediately end all ${activeCodes.length} active Listen Together sessions.`,
+      confirmText: 'End All Active',
+      danger: true
+    });
+    if (!ok) return;
+    await Promise.all(activeCodes.map((c) => FirebaseService.adminEndOrDeleteListenRoom(c, { remove: false })));
+    this.selectedRoomCodes.clear();
+    this.showToast(`Ended ${activeCodes.length} active room(s).`);
+    await this.refreshMonitoring();
   }
 
   async handleRoomAction(roomCode, action) {
@@ -846,6 +928,23 @@ class AdminDashboardApp {
     }
     await Promise.all(resolved.map((l) => FirebaseService.deleteTelemetryLog(l.id)));
     this.showToast(`Cleared ${resolved.length} resolved log(s).`);
+    await this.refreshMonitoring();
+  }
+
+  async clearAllTelemetryLogs() {
+    if (!this.telemetryLogs.length) {
+      this.showToast('No telemetry logs to clear.');
+      return;
+    }
+    const ok = await AppDialog.confirm({
+      title: `Clear All ${this.telemetryLogs.length} Telemetry Logs?`,
+      message: 'Permanently delete all WebApp error & playback telemetry logs?',
+      confirmText: 'Clear All Logs',
+      danger: true
+    });
+    if (!ok) return;
+    await Promise.all(this.telemetryLogs.map((l) => FirebaseService.deleteTelemetryLog(l.id)));
+    this.showToast(`Cleared all ${this.telemetryLogs.length} telemetry log(s).`);
     await this.refreshMonitoring();
   }
 
@@ -977,64 +1076,321 @@ class AdminDashboardApp {
     }).join('');
   }
 
+  _getSubmissionMergeKey(s) {
+    const kind = s.type || 'new_song';
+    if (kind === 'artist_edit' && (s.targetArtistId || s.targetTrackId)) {
+      return `artist:${s.targetArtistId || s.targetTrackId}`;
+    }
+    if (kind === 'album_edit' && (s.targetAlbumId || s.targetTrackId)) {
+      return `album:${s.targetAlbumId || s.targetTrackId}`;
+    }
+    if (s.targetTrackId || s.originalTrackId) {
+      return `track:${s.targetTrackId || s.originalTrackId}`;
+    }
+    const normTitle = String(s.title || s.name || '').trim().toLowerCase();
+    const normArtist = String(s.artist || s.artistName || '').trim().toLowerCase();
+    const matchingTrack = this.tracks.find((t) =>
+      String(t.title || '').trim().toLowerCase() === normTitle &&
+      String(t.artist || '').trim().toLowerCase() === normArtist
+    );
+    if (matchingTrack) return `track:${matchingTrack.id}`;
+    return `new:${normTitle}::${normArtist || s.id}`;
+  }
+
+  _buildMergedSubmissions(rawList = []) {
+    const groups = new Map();
+    // Sort oldest -> newest so newer submissions cleanly override earlier values on merge
+    const sorted = [...rawList].sort((a, b) => {
+      const ta = a.submittedAt?.toMillis ? a.submittedAt.toMillis() : (Number(a.submittedAt) || 0);
+      const tb = b.submittedAt?.toMillis ? b.submittedAt.toMillis() : (Number(b.submittedAt) || 0);
+      return ta - tb;
+    });
+
+    for (const item of sorted) {
+      const key = this._getSubmissionMergeKey(item);
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key).push(item);
+    }
+
+    const mergedList = [];
+    for (const items of groups.values()) {
+      const merged = { ...items[0] };
+      const submitters = new Set();
+      const notes = [];
+      for (const it of items) {
+        if (it.submittedByEmail) submitters.add(it.submittedByEmail);
+        if (it.submitterNote) notes.push(it.submitterNote);
+        for (const [k, v] of Object.entries(it)) {
+          if (v !== undefined && v !== null && v !== '') {
+            if (Array.isArray(v) && v.length === 0 && Array.isArray(merged[k]) && merged[k].length > 0) continue;
+            merged[k] = v;
+          }
+        }
+      }
+      merged._mergedItems = items;
+      merged._mergedIds = items.map((x) => x.id);
+      merged._mergedCount = items.length;
+      merged._submitters = Array.from(submitters);
+      merged._combinedNotes = Array.from(new Set(notes)).join(' | ');
+      mergedList.push(merged);
+    }
+    return mergedList.reverse();
+  }
+
+  _computeLineDiff(oldText = '', newText = '') {
+    const oldLines = String(oldText || '').replace(/\r\n/g, '\n').split('\n');
+    const newLines = String(newText || '').replace(/\r\n/g, '\n').split('\n');
+    const n = oldLines.length;
+    const m = newLines.length;
+
+    // Fallback for huge texts
+    if (n * m > 120000) {
+      return [
+        { type: 'del', oldLn: 1, text: oldLines.slice(0, 20).join('\n') },
+        { type: 'add', newLn: 1, text: newLines.slice(0, 20).join('\n') }
+      ];
+    }
+
+    const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = oldLines[i] === newLines[j]
+          ? 1 + dp[i + 1][j + 1]
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+
+    const rawOps = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (oldLines[i] === newLines[j]) {
+        rawOps.push({ type: 'eq', oldLn: i + 1, newLn: j + 1, text: oldLines[i] });
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        rawOps.push({ type: 'del', oldLn: i + 1, text: oldLines[i] });
+        i++;
+      } else {
+        rawOps.push({ type: 'add', newLn: j + 1, text: newLines[j] });
+        j++;
+      }
+    }
+    while (i < n) rawOps.push({ type: 'del', oldLn: ++i, text: oldLines[i - 1] });
+    while (j < m) rawOps.push({ type: 'add', newLn: ++j, text: newLines[j - 1] });
+    return rawOps;
+  }
+
+  _renderInlineWordDiff(oldLine, newLine) {
+    const a = String(oldLine || '').split(/(\s+)/);
+    const b = String(newLine || '').split(/(\s+)/);
+    const n = a.length;
+    const m = b.length;
+    if (n * m > 4000) {
+      return `<del class="diff-word-del">${escapeHtml(oldLine)}</del> → <ins class="diff-word-add">${escapeHtml(newLine)}</ins>`;
+    }
+    const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    let out = '';
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) {
+        out += escapeHtml(a[i]);
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        out += `<del class="diff-word-del">${escapeHtml(a[i])}</del>`;
+        i++;
+      } else {
+        out += `<ins class="diff-word-add">${escapeHtml(b[j])}</ins>`;
+        j++;
+      }
+    }
+    while (i < n) out += `<del class="diff-word-del">${escapeHtml(a[i++])}</del>`;
+    while (j < m) out += `<ins class="diff-word-add">${escapeHtml(b[j++])}</ins>`;
+    return out;
+  }
+
+  _renderSubmissionDiff(sub) {
+    const kind = sub.type || 'new_song';
+    let baseline = null;
+    if (kind === 'artist_edit') {
+      baseline = this._getMergedArtists().find((a) => a.id === (sub.targetArtistId || sub.targetTrackId)) || null;
+    } else if (kind === 'album_edit') {
+      baseline = this._getMergedAlbums().find((a) => a.id === (sub.targetAlbumId || sub.targetTrackId)) || null;
+    } else {
+      const tid = sub.targetTrackId || sub.originalTrackId;
+      baseline = tid ? this.tracks.find((t) => t.id === tid) : null;
+    }
+
+    const fieldDefs = [
+      ['Title', 'title', baseline?.title || sub.originalTitle || ''],
+      ['English Title', 'titleEn', baseline?.titleEn || ''],
+      ['Zemari', 'artist', baseline?.artist || baseline?.name || sub.originalArtist || ''],
+      ['Zemari (En)', 'artistEn', baseline?.artistEn || baseline?.nameEn || ''],
+      ['Collection', 'album', baseline?.album || baseline?.title || ''],
+      ['Category', 'hymnCategory', baseline?.hymnCategory || baseline?.genre || ''],
+      ['Season', 'liturgicalSeason', baseline?.liturgicalSeason || ''],
+      ['Zema Mode', 'zemaMode', baseline?.zemaMode || ''],
+      ['Vocal Style', 'vocalStyle', baseline?.vocalStyle || ''],
+      ['Language', 'language', baseline?.language || ''],
+      ['Mood', 'devotionalMood', baseline?.devotionalMood || ''],
+      ['Era', 'era', baseline?.era || ''],
+      ['Feast', 'feastOrDedication', baseline?.feastOrDedication || ''],
+      ['Composer', 'composer', baseline?.composer || ''],
+      ['Scripture', 'scriptureReference', baseline?.scriptureReference || ''],
+      ['Debir', 'churchDebir', baseline?.churchDebir || ''],
+      ['Year', 'year', baseline?.year || ''],
+      ['Track #', 'trackNumber', baseline?.trackNumber || ''],
+      ['Bio', 'bio', baseline?.bio || ''],
+      ['Cover', 'cover', baseline?.cover || sub.originalCover || ''],
+      ['Audio URL', 'audioUrl', baseline?.audioUrl || baseline?.audio || '']
+    ];
+
+    const changedRows = [];
+    for (const [label, key, oldValRaw] of fieldDefs) {
+      let newValRaw = sub[key];
+      if (key === 'hymnCategory' && !newValRaw) newValRaw = sub.genre;
+      if (key === 'audioUrl' && !newValRaw) newValRaw = sub.audio;
+      const oldVal = String(oldValRaw ?? '').trim();
+      const newVal = String(newValRaw ?? '').trim();
+      if (!newVal || newVal === oldVal) continue;
+      changedRows.push(`
+        <div class="sub-diff-row">
+          <span class="sub-diff-field">${escapeHtml(label)}</span>
+          <div>
+            ${oldVal ? `<span class="sub-diff-old">${escapeHtml(oldVal)}</span>` : ''}
+            <span class="sub-diff-new">${escapeHtml(newVal)}</span>
+          </div>
+        </div>
+      `);
+    }
+
+    const oldLrc = baseline ? (baseline.lrc || baseline.lyrics || '') : (sub.originalLrc || '');
+    const newLrc = sub.lrc || sub.lyrics || '';
+    let lrcDiffHtml = '';
+    if (newLrc && newLrc.trim() !== oldLrc.trim()) {
+      const ops = this._computeLineDiff(oldLrc, newLrc);
+      const renderedOps = [];
+      let unchangedCount = 0;
+      for (let k = 0; k < ops.length; k++) {
+        const cur = ops[k];
+        const next = ops[k + 1];
+        if (cur.type === 'eq') {
+          unchangedCount++;
+        } else if (cur.type === 'del' && next && next.type === 'add') {
+          renderedOps.push(`
+            <div class="diff-line is-mod">
+              <span class="diff-ln">L${cur.oldLn}</span>
+              <span>${this._renderInlineWordDiff(cur.text, next.text)}</span>
+            </div>
+          `);
+          k++;
+        } else if (cur.type === 'del') {
+          renderedOps.push(`<div class="diff-line is-del"><span class="diff-ln">-L${cur.oldLn}</span><span>${escapeHtml(cur.text)}</span></div>`);
+        } else {
+          renderedOps.push(`<div class="diff-line is-add"><span class="diff-ln">+L${cur.newLn}</span><span>${escapeHtml(cur.text)}</span></div>`);
+        }
+      }
+      lrcDiffHtml = `
+        <div class="sub-diff-heading" style="margin-top:0.35rem;">
+          Lyrics Line-by-Line Diff (${renderedOps.length} changed • ${unchangedCount} unchanged)
+        </div>
+        <div class="sub-lrc-diff">
+          ${renderedOps.length ? renderedOps.join('') : '<div class="data-sub">Whitespace only change.</div>'}
+        </div>
+      `;
+    }
+
+    if (!changedRows.length && !lrcDiffHtml) return '';
+    return `
+      <div class="sub-diff-box">
+        ${changedRows.length ? `<div class="sub-diff-heading">${baseline ? 'Proposed Field Changes' : 'Submitted Fields'}</div>${changedRows.join('')}` : ''}
+        ${lrcDiffHtml}
+      </div>
+    `;
+  }
+
   renderSubmissions() {
     if (!this.adminSubmissionsList) return;
     const filter = this.submissionsFilterType?.value || 'all';
-    const items = this.submissions.filter((s) => filter === 'all' || (s.type || 'new_song') === filter);
-    if (!items.length) {
+    const filteredRaw = this.submissions.filter((s) => filter === 'all' || (s.type || 'new_song') === filter);
+    this.mergedSubmissions = this._buildMergedSubmissions(filteredRaw);
+
+    if (!this.mergedSubmissions.length) {
       this.adminSubmissionsList.innerHTML = '<div class="data-sub">No community submissions pending review.</div>';
       return;
     }
 
-    this.adminSubmissionsList.innerHTML = items.map((s) => {
+    this.adminSubmissionsList.innerHTML = this.mergedSubmissions.map((s) => {
       const kind = s.type || 'new_song';
       const title = s.title || s.name || s.newTitle || 'Submission';
-      const subText = s.artist || s.artistName || s.submittedByEmail || kind;
+      const submitters = s._submitters?.length ? s._submitters.join(', ') : (s.submittedByEmail || 'Community');
+      const subText = `${s.artist || s.artistName || ''} • By ${submitters}${s._combinedNotes ? ` • Note: ${s._combinedNotes}` : ''}`;
       const audio = s.audio || s.audioUrl || '';
-      const lrcPreview = s.lyrics ? `${s.lyrics.split('\n').slice(0, 3).join(' / ')}` : 'No LRC';
+      const diffHtml = this._renderSubmissionDiff(s);
       return `
         <div class="data-row" style="flex-direction:column; align-items:stretch;">
           <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
             <div class="data-row-main">
-              <div class="data-title">${escapeHtml(title)} <span class="status-pill warn" style="margin-left:0.35rem;">${escapeHtml(kind)}</span></div>
-              <div class="data-sub">${escapeHtml(subText)} • LRC: ${escapeHtml(lrcPreview)}</div>
+              <div class="data-title">
+                ${escapeHtml(title)}
+                <span class="status-pill warn" style="margin-left:0.35rem;">${escapeHtml(kind)}</span>
+                ${s._mergedCount > 1 ? `<span class="status-pill ok" style="margin-left:0.35rem;">Merged (${s._mergedCount} queued)</span>` : ''}
+              </div>
+              <div class="data-sub">${escapeHtml(subText)}</div>
             </div>
             <div class="data-row-actions">
-              <button type="button" class="btn-primary" data-sub-action="approve" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.85rem; font-size:0.78rem;">Approve &amp; Publish</button>
-              <button type="button" class="btn-pill btn-danger-pill" data-sub-action="reject" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.78rem; font-size:0.78rem;">Reject</button>
+              <button type="button" class="btn-primary" data-sub-action="approve" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.85rem; font-size:0.78rem;">Approve${s._mergedCount > 1 ? ' All' : ' &amp; Publish'}</button>
+              <button type="button" class="btn-pill btn-danger-pill" data-sub-action="reject" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.78rem; font-size:0.78rem;">Reject${s._mergedCount > 1 ? ' All' : ''}</button>
             </div>
           </div>
           ${audio ? `<audio controls preload="none" src="${escapeHtml(sanitizeUrl(audio, ''))}" style="width:100%; height:34px; margin-top:0.45rem;"></audio>` : ''}
+          ${diffHtml}
         </div>
       `;
     }).join('');
   }
 
   async handleSubmissionAction(subId, action) {
-    const sub = this.submissions.find((s) => s.id === subId);
+    const sub = this.mergedSubmissions.find((s) => s.id === subId) || this.submissions.find((s) => s.id === subId);
     if (!sub) return;
+    const siblingIds = Array.isArray(sub._mergedIds) ? sub._mergedIds.filter((id) => id !== sub.id) : [];
+
     if (action === 'approve') {
       let customAudioUrl = null;
       if ((sub.type || 'new_song') === 'new_song' && !sub.audio && !sub.audioUrl) {
         customAudioUrl = await AppDialog.prompt({
           title: 'Optional Audio URL',
-          message: 'This submission has no audio URL. Enter an R2 audio URL (or leave blank to reject audio requirement):',
+          message: 'This submission has no audio URL. Enter an R2 audio URL (or leave blank to publish without audio):',
           defaultValue: ''
         });
         if (customAudioUrl === null) return;
       }
       await FirebaseService.approveSubmission(sub, customAudioUrl || null);
-      this.showToast('Approved and published submission!');
+      if (siblingIds.length > 0) {
+        await Promise.all(siblingIds.map((id) => FirebaseService.deleteSubmissionDoc(id).catch(() => {})));
+      }
+      this.showToast(siblingIds.length > 0 ? `Approved & merged ${siblingIds.length + 1} queued submissions!` : 'Approved and published submission!');
     } else if (action === 'reject') {
+      const count = (sub._mergedItems?.length || 1);
       const ok = await AppDialog.confirm({
-        title: 'Reject Submission?',
+        title: count > 1 ? `Reject ${count} Merged Submissions?` : 'Reject Submission?',
         message: `Reject "${sub.title || sub.name || sub.id}" and clean any pending R2 uploads?`,
         confirmText: 'Reject & Clean',
         danger: true
       });
       if (!ok) return;
-      await FirebaseService.rejectSubmission(sub);
-      this.showToast('Submission rejected.');
+      const itemsToReject = sub._mergedItems || [sub];
+      await Promise.all(itemsToReject.map((item) => FirebaseService.rejectSubmission(item)));
+      this.showToast(count > 1 ? `Rejected ${count} submissions.` : 'Submission rejected.');
     }
     await Promise.all([this.refreshSubmissions(), this.refreshCatalog()]);
   }

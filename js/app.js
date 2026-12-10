@@ -213,7 +213,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v107';
+    this.cacheVersion = 'v108';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -984,6 +984,7 @@ class LyricsApp {
     this.artistBannerMeta = document.getElementById('artistBannerMeta');
     this.btnArtistPlayAll = document.getElementById('btnArtistPlayAll');
     this.btnArtistShuffle = document.getElementById('btnArtistShuffle');
+    this.btnEditArtist = document.getElementById('btnEditArtist');
     this.artistAlbumsSection = document.getElementById('artistAlbumsSection');
     this.artistAlbumsGrid = document.getElementById('artistAlbumsGrid');
     this.artistTracksList = document.getElementById('artistTracksList');
@@ -998,6 +999,7 @@ class LyricsApp {
     this.albumBannerMeta = document.getElementById('albumBannerMeta');
     this.btnAlbumPlayAll = document.getElementById('btnAlbumPlayAll');
     this.btnAlbumShuffle = document.getElementById('btnAlbumShuffle');
+    this.btnEditAlbum = document.getElementById('btnEditAlbum');
     this.albumTracksList = document.getElementById('albumTracksList');
     this.localTracksList = document.getElementById('localTracksList');
     this.inputCatalogSearch = null;
@@ -3449,7 +3451,20 @@ class LyricsApp {
         }
       });
     }
-    // Artist & Album detail edit buttons moved exclusively to Admin Console
+    if (this.btnEditArtist) {
+      this.btnEditArtist.addEventListener('click', () => {
+        if (this._activeArtistEntity) {
+          this.openEditEntityModal('artist', this._activeArtistEntity);
+        }
+      });
+    }
+    if (this.btnEditAlbum) {
+      this.btnEditAlbum.addEventListener('click', () => {
+        if (this._activeAlbumEntity) {
+          this.openEditEntityModal('album', this._activeAlbumEntity);
+        }
+      });
+    }
     if (this.editEntityCoverBox && this.inputEntityCoverFile) {
       this.editEntityCoverBox.addEventListener('click', () => this.inputEntityCoverFile.click());
     }

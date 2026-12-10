@@ -1551,16 +1551,20 @@ async function run() {
     adminIds.has('trkAlbumSelect') &&
     adminIds.has('btnOpenNewArtistModal') &&
     adminIds.has('btnOpenNewAlbumModal') &&
-    adminIds.has('entPrefixes'),
-    'admin.js must normalize lrc/audioUrl, support full Zemari/Collection/Mezmur CRUD & prefixes, and check R2 keys'
+    adminIds.has('entPrefixes') &&
+    adminIds.has('btnEndAllActiveRooms') &&
+    adminIds.has('btnClearAllTelemetryLogs') &&
+    adminJs.includes('_buildMergedSubmissions(') &&
+    adminJs.includes('_computeLineDiff('),
+    'admin.js must normalize lrc/audioUrl, support full CRUD & prefixes, bulk monitoring, and merged submission diffs'
   );
   assert.ok(
     !appJs.includes('entity-card-edit-btn') &&
-    !htmlIds.has('btnEditArtist') &&
-    !htmlIds.has('btnEditAlbum') &&
+    htmlIds.has('btnEditArtist') &&
+    htmlIds.has('btnEditAlbum') &&
     appJs.includes('artist.prefixes') &&
     css.includes('has-announcement'),
-    'Main WebApp must hide entity card edit buttons, show Zemari prefixes, and offset announcement banner'
+    'Main WebApp must hide directory card pencils, keep detail edit buttons, show Zemari prefixes, and offset banner'
   );
   assert.ok(
     adminVideoJs.includes('rangeValid:') &&

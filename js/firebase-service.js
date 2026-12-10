@@ -1435,6 +1435,12 @@ export const FirebaseService = {
     return true;
   },
 
+  async deleteSubmissionDoc(submissionId) {
+    if (!db || !submissionId) return false;
+    await deleteDoc(doc(db, 'submissions', submissionId));
+    return true;
+  },
+
   // -------------------------------------------------------------
   // Cross-Device User Sync (Favorites, History, Playlists & State)
   // -------------------------------------------------------------

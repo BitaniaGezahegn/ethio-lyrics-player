@@ -169,8 +169,15 @@
 
           <div class="panel-card">
             <div class="panel-header">
-              <h2 class="panel-title">Listen Together Rooms (Live &amp; Recent)</h2>
-              <span id="monitoringRoomsCount" class="data-sub">0 rooms</span>
+              <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <h2 class="panel-title">Listen Together Rooms (Live &amp; Recent)</h2>
+                <span id="monitoringRoomsCount" class="data-sub">0 rooms</span>
+              </div>
+              <div class="toolbar-row">
+                <button id="btnSelectActiveRooms" type="button" class="btn-pill" style="font-size:0.75rem; padding:0.32rem 0.68rem;">Select Active</button>
+                <button id="btnEndSelectedRooms" type="button" class="btn-pill" style="font-size:0.75rem; padding:0.32rem 0.68rem;" disabled>End Selected</button>
+                <button id="btnEndAllActiveRooms" type="button" class="btn-pill btn-danger-pill" style="font-size:0.75rem; padding:0.32rem 0.68rem;">End All Active</button>
+              </div>
             </div>
             <div id="monitoringRoomsList" class="data-list"></div>
           </div>
@@ -186,7 +193,8 @@
                   <option value="js_error">JS Errors</option>
                   <option value="promise_rejection">Promise Rejections</option>
                 </select>
-                <button id="btnClearResolvedLogs" type="button" class="btn-pill btn-danger-pill" style="font-size:0.76rem; padding:0.34rem 0.72rem;">Clear Resolved</button>
+                <button id="btnClearResolvedLogs" type="button" class="btn-pill" style="font-size:0.76rem; padding:0.34rem 0.72rem;">Clear Resolved</button>
+                <button id="btnClearAllTelemetryLogs" type="button" class="btn-pill btn-danger-pill" style="font-size:0.76rem; padding:0.34rem 0.72rem;">Clear All</button>
               </div>
             </div>
             <div id="monitoringTelemetryList" class="data-list"></div>
