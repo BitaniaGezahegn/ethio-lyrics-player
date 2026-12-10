@@ -21,6 +21,7 @@ export class AudioPlayer {
     this.isSynthetic = false;
     this.hasAudioSource = false;
     this.audioUrl = null;
+    this._pendingSeekTime = null;
 
     // Callbacks
     this.onTimeUpdate = null;
@@ -164,9 +165,27 @@ export class AudioPlayer {
       if (this.onStateChange) this.onStateChange('ended');
     });
 
+    const applyPendingSeek = () => {
+      if (this._pendingSeekTime === null || this.isSynthetic || !this.audioElement) return;
+      if (this.audioElement.readyState < 1) return;
+      const dur = (this.audioElement.duration && isFinite(this.audioElement.duration) && this.audioElement.duration > 0)
+        ? this.audioElement.duration
+        : (this.duration || this._pendingSeekTime);
+      const target = Math.max(0, Math.min(this._pendingSeekTime, dur));
+      this._pendingSeekTime = null;
+      this.currentTime = target;
+      this.audioElement.currentTime = target;
+      if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime, this.duration);
+      if (this.onSeeked) this.onSeeked();
+    };
+
     const handleDurationMeta = () => {
       if (!this.isSynthetic && this.audioElement.duration && isFinite(this.audioElement.duration) && this.audioElement.duration > 0) {
         this.duration = this.audioElement.duration;
+        if (this._pendingSeekTime !== null) {
+          applyPendingSeek();
+          return;
+        }
         if (this.onTimeUpdate) {
           this.onTimeUpdate(this.currentTime, this.duration);
         }
@@ -193,6 +212,7 @@ export class AudioPlayer {
     this.audioElement.addEventListener('progress', emitBuffered);
     this.audioElement.addEventListener('canplay', () => {
       this._setBuffering(false);
+      applyPendingSeek();
       emitBuffered();
     });
     this.audioElement.addEventListener('error', () => {
@@ -309,6 +329,7 @@ export class AudioPlayer {
 
   loadTrack(track) {
     this.pause();
+    this._pendingSeekTime = null;
     this.currentTime = 0;
     if (this.onBufferUpdate) this.onBufferUpdate(0);
 
@@ -482,8 +503,11 @@ export class AudioPlayer {
   }
 
   seek(seconds) {
-    this.currentTime = Math.max(0, Math.min(seconds, this.duration));
+    const safeSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    const maxDur = (this.duration && isFinite(this.duration) && this.duration > 0) ? this.duration : safeSec;
+    this.currentTime = Math.max(0, Math.min(safeSec, maxDur));
     if (this.isSynthetic) {
+      this._pendingSeekTime = null;
       this.synthStartTime = performance.now() - (this.currentTime * 1000);
       if (this.onTimeUpdate) {
         this.onTimeUpdate(this.currentTime, this.duration);
@@ -491,8 +515,13 @@ export class AudioPlayer {
       if (this.onSeeked) {
         this.onSeeked();
       }
-    } else {
-      this.audioElement.currentTime = this.currentTime;
+    } else if (this.audioElement) {
+      if (this.audioElement.readyState < 1) {
+        this._pendingSeekTime = this.currentTime;
+      } else {
+        this._pendingSeekTime = null;
+        this.audioElement.currentTime = this.currentTime;
+      }
       if (this.onTimeUpdate) {
         this.onTimeUpdate(this.currentTime, this.duration);
       }
@@ -505,7 +534,7 @@ export class AudioPlayer {
     const tick = (now) => {
       if (!this.isPlaying) return;
       if (!this.isSynthetic && this.audioElement && !this.audioElement.paused) {
-        if (!this._lastRafEmitMs || (now - this._lastRafEmitMs) >= this._rafIntervalMs) {
+        if (this._pendingSeekTime === null && (!this._lastRafEmitMs || (now - this._lastRafEmitMs) >= this._rafIntervalMs)) {
           this._lastRafEmitMs = now;
           this.currentTime = this.audioElement.currentTime;
           if (this.audioElement.duration && isFinite(this.audioElement.duration) && this.audioElement.duration > 0) {

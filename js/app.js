@@ -191,7 +191,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v116';
+    this.cacheVersion = 'v117';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -3930,7 +3930,9 @@ class LyricsApp {
           match_type: entry.matchType || 'track'
         });
         const jumpEl = e.target.closest('.command-lyric-hit');
-        const jumpTime = jumpEl ? parseFloat(jumpEl.dataset.jumpSec) : null;
+        const jumpTime = jumpEl
+          ? parseFloat(jumpEl.dataset.jumpSec)
+          : (entry.matchedLyric && Number.isFinite(entry.matchedLyric.time) ? entry.matchedLyric.time : null);
         if (this.globalSearchModal) this.globalSearchModal.classList.remove('active');
         this.setQueue(trackList, idx);
         await this.loadTrack(entry.track, true);
@@ -4401,14 +4403,20 @@ class LyricsApp {
       card.addEventListener('click', async (e) => {
         if (e.target.closest('.card-btn-more')) return;
         const activeNow = this.currentTrack && this.currentTrack.id === track.id;
-        if (activeNow) {
+        const hasLyricJump = lyricMatch && Number.isFinite(lyricMatch.time) && lyricMatch.time >= 0;
+        if (activeNow && !hasLyricJump) {
           this.player.togglePlay();
         } else {
-          this.setQueue(tracks, trackIdx);
-          await this.loadTrack(track, true);
-          if (lyricMatch && Number.isFinite(lyricMatch.time)) {
+          if (!activeNow) {
+            this.setQueue(tracks, trackIdx);
+            await this.loadTrack(track, true);
+          } else if (!this.player.isPlaying) {
+            this.player.play();
+          }
+          if (hasLyricJump) {
             this.player.seek(lyricMatch.time);
             this.syncLyrics(lyricMatch.time, true);
+            this.switchTab('lyrics');
           }
         }
         this.syncDynamicPlayButtons();
