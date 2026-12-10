@@ -191,7 +191,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v115';
+    this.cacheVersion = 'v116';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1084,6 +1084,7 @@ class LyricsApp {
     this.btnDetailToggleFavorite = document.getElementById('btnDetailToggleFavorite');
     this.detailFavLabel = document.getElementById('detailFavLabel');
     this.btnDetailSaveOffline = document.getElementById('btnDetailSaveOffline');
+    this.btnDetailShareQuoteCard = document.getElementById('btnDetailShareQuoteCard');
     this.detailSaveLabel = document.getElementById('detailSaveLabel');
     this.btnDetailExternalLink = document.getElementById('btnDetailExternalLink');
     this.detailExternalLinkLabel = document.getElementById('detailExternalLinkLabel');
@@ -2986,6 +2987,25 @@ class LyricsApp {
             setTimeout(() => { if (this.detailSaveLabel) this.detailSaveLabel.textContent = 'Download'; }, 2000);
           }
         }
+      });
+    }
+    if (this.btnDetailShareQuoteCard) {
+      this.btnDetailShareQuoteCard.addEventListener('click', () => {
+        const targetTrack = this._detailTrack || this._detailModalActiveTrack || this.currentTrack;
+        if (!targetTrack) return;
+        const parsed = LyricsParser.parse(targetTrack.lrc || targetTrack.lyrics || '');
+        if (!parsed.length) {
+          this.showToast('This mezmur does not have lyrics yet.');
+          return;
+        }
+        this.closeSongDetailsModal({ skipUrlSync: true });
+        LyricShareCard.open({
+          track: targetTrack,
+          parsedLyrics: parsed,
+          initialIndex: 0,
+          palette: this.currentPalette || null,
+          onToast: (msg) => this.showToast(msg)
+        });
       });
     }
     if (this.btnDetailEditSong) {
