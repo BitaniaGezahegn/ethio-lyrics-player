@@ -240,15 +240,15 @@ export class CatalogSchema {
   }
 
   /**
-   * Resolve effective cover art for a Mezmur using the 4-tier cascade:
-   * 1. Mezmur's own cover art
-   * 2. Collection artwork
-   * 3. Zemari's image
-   * 4. ELM default cover art
+   * Resolve effective cover art for a Mezmur:
+   * - Always use the Mezmur's own dedicated artwork if present.
+   * - In 'player' mode (Lyrics page & Player): Zemari image -> Collection artwork -> ELM default.
+   * - In 'card' mode (Home, Library, Search cards): ELM default (triggers Title ፊደላት typographic artwork).
    */
-  static resolveTrackCover(track, catalogIndex = null) {
+  static resolveTrackCover(track, catalogIndex = null, { mode = 'player' } = {}) {
     if (!track) return DEFAULT_COVER;
     if (isCustomCover(track.cover)) return track.cover;
+    if (mode === 'card') return DEFAULT_COVER;
 
     const artist = (track.artist || 'Unknown Zemari').trim();
     const artistEn = (track.artistEn || artist).trim();
@@ -256,17 +256,19 @@ export class CatalogSchema {
     const artistId = track.artistId || makeArtistId(artist, artistEn);
     const albumId = track.albumId || makeAlbumId(artistId, albumName);
 
-    if (isCustomCover(track.albumCover)) return track.albumCover;
-    const albumObj = catalogIndex?.getAlbum?.(albumId) || catalogIndex?.albumMap?.get?.(albumId) || null;
-    if (albumObj && isCustomCover(albumObj.cover) && (!albumObj.isSingle || albumObj.hasExplicitCover)) {
-      return albumObj.cover;
-    }
-
+    // 1. Zemari image
     if (isCustomCover(track.artistCover)) return track.artistCover;
     const artistObj = catalogIndex?.getArtist?.(artistId) || catalogIndex?.artistMap?.get?.(artistId) || null;
     if (artistObj) {
       if (isCustomCover(artistObj.explicitCover)) return artistObj.explicitCover;
       if (artistObj.hasExplicitCover && isCustomCover(artistObj.cover)) return artistObj.cover;
+    }
+
+    // 2. Collection artwork
+    if (isCustomCover(track.albumCover)) return track.albumCover;
+    const albumObj = catalogIndex?.getAlbum?.(albumId) || catalogIndex?.albumMap?.get?.(albumId) || null;
+    if (albumObj && isCustomCover(albumObj.cover) && (!albumObj.isSingle || albumObj.hasExplicitCover)) {
+      return albumObj.cover;
     }
 
     return DEFAULT_COVER;

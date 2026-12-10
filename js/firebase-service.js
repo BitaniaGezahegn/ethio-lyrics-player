@@ -916,12 +916,17 @@ export const FirebaseService = {
       updatedAt: serverTimestamp()
     };
 
-    const resolvedCover = fields.cover
-      ? this._sanitizeCloudUrlForFirestore(fields.cover, 'brand/elm-default-cover.svg')
-      : '';
-    if (resolvedCover) {
-      updateData.cover = resolvedCover;
-      updateData.discCenter = this._sanitizeCloudUrlForFirestore(fields.discCenter || resolvedCover, resolvedCover);
+    if (fields.resetCover || fields.cover === 'brand/elm-default-cover.svg') {
+      updateData.cover = 'brand/elm-default-cover.svg';
+      updateData.discCenter = 'brand/elm-default-cover.svg';
+    } else {
+      const resolvedCover = fields.cover
+        ? this._sanitizeCloudUrlForFirestore(fields.cover, 'brand/elm-default-cover.svg')
+        : '';
+      if (resolvedCover) {
+        updateData.cover = resolvedCover;
+        updateData.discCenter = this._sanitizeCloudUrlForFirestore(fields.discCenter || resolvedCover, resolvedCover);
+      }
     }
     if (fields.audioUrl) {
       updateData.audioUrl = fields.audioUrl;
@@ -1357,10 +1362,17 @@ export const FirebaseService = {
     // If this submission is an edit of an existing catalog track, update that track directly!
     const targetId = submission.targetTrackId || submission.originalTrackId;
     if (submission.type === 'metadata_edit' && targetId) {
+      const isExplicitReset = submission.cover === 'brand/elm-default-cover.svg' ||
+        (Boolean(submission.originalCover) && submission.originalCover !== 'brand/elm-default-cover.svg' && !submission.cover);
       const updated = await this.updatePublicTrackMetadata(targetId, {
         ...submission,
-        cover: (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : '',
-        discCenter: (resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : '',
+        resetCover: isExplicitReset,
+        cover: isExplicitReset
+          ? 'brand/elm-default-cover.svg'
+          : ((resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : ''),
+        discCenter: isExplicitReset
+          ? 'brand/elm-default-cover.svg'
+          : ((resolvedCover && resolvedCover !== 'brand/elm-default-cover.svg') ? resolvedCover : ''),
         audioUrl: customAudioUrl || (resolvedAudioUrl !== submission.audioUrl ? resolvedAudioUrl : '')
       });
       await deleteDoc(doc(db, 'submissions', submission.id));
@@ -1954,6 +1966,22 @@ export const FirebaseService = {
     const user = this.getCurrentUser();
     if (!this.isAdmin(user)) throw new Error('Admin privileges required.');
     const allowedTypes = new Set(['info', 'gold', 'warning']);
+    const clampWeight = (val, fallback = 1) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(0, Math.min(3, Math.round(n * 10) / 10)) : fallback;
+    };
+    const cleanIdList = (list, maxLen) => (Array.isArray(list) ? list : [])
+      .map(id => String(id || '').trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, maxLen);
+    const cleanSnapshot = (Array.isArray(config.trendingSnapshot) ? config.trendingSnapshot : [])
+      .map(item => ({
+        id: String(item?.id || '').trim().slice(0, 200),
+        plays: Math.max(0, Math.floor(Number(item?.plays) || 0))
+      }))
+      .filter(item => item.id)
+      .slice(0, 20);
+
     const payload = {
       announcementEnabled: Boolean(config.announcementEnabled),
       announcementText: String(config.announcementText || '').trim().slice(0, 500),
@@ -1965,6 +1993,24 @@ export const FirebaseService = {
       enablePartyMode: config.enablePartyMode !== false,
       enableStemSeparation: config.enableStemSeparation !== false,
       featuredTrackId: config.featuredTrackId ? String(config.featuredTrackId).trim().slice(0, 200) : null,
+      heroCustomBadge: String(config.heroCustomBadge || '').trim().slice(0, 120),
+      saintOverride: String(config.saintOverride || '').trim().slice(0, 120),
+      liturgicalSeasonOverride: String(config.liturgicalSeasonOverride || '').trim().slice(0, 120),
+      trendingCollection: String(config.trendingCollection || '').trim().slice(0, 120),
+      boostedTrackIds: cleanIdList(config.boostedTrackIds, 15),
+      pinnedSeasonalTrackIds: cleanIdList(config.pinnedSeasonalTrackIds, 10),
+      trendingSnapshot: cleanSnapshot,
+      seasonalWeight: clampWeight(config.seasonalWeight, 1),
+      trendingWeight: clampWeight(config.trendingWeight, 1),
+      personalWeight: clampWeight(config.personalWeight, 1),
+      diversityEnabled: config.diversityEnabled !== false,
+      showHeroSpotlight: config.showHeroSpotlight !== false,
+      showSeasonalShelf: config.showSeasonalShelf !== false,
+      showTrendingShelf: config.showTrendingShelf !== false,
+      showContinueListening: config.showContinueListening !== false,
+      showChosenForYou: config.showChosenForYou !== false,
+      showZemariyanRow: config.showZemariyanRow !== false,
+      showRecentlyAdded: config.showRecentlyAdded !== false,
       updatedBy: String(user?.email || ADMIN_EMAIL).slice(0, 200),
       updatedAt: serverTimestamp()
     };

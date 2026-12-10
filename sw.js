@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v121';
+const CACHE_NAME = 'ethio-lyrics-cache-v123';
 
 const STATIC_ASSETS = [
   './',
@@ -32,6 +32,7 @@ const STATIC_ASSETS = [
   './js/utils/audio-eq.js',
   './js/utils/media-compressor.js',
   './js/recommendation-engine.js',
+  './js/ethiopian-calendar.js',
   './js/party-sync.js',
   './js/local-sync-service.js',
   './js/webrtc-p2p.js',

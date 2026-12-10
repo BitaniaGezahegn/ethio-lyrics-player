@@ -193,6 +193,26 @@ class AdminDashboardApp {
     this.ctrlEnablePartyMode = document.getElementById('ctrlEnablePartyMode');
     this.ctrlEnableStemSeparation = document.getElementById('ctrlEnableStemSeparation');
     this.ctrlFeaturedTrackId = document.getElementById('ctrlFeaturedTrackId');
+    this.ctrlHeroCustomBadge = document.getElementById('ctrlHeroCustomBadge');
+    this.ctrlSaintOverride = document.getElementById('ctrlSaintOverride');
+    this.ctrlSeasonOverride = document.getElementById('ctrlSeasonOverride');
+    this.ctrlTrendingCollection = document.getElementById('ctrlTrendingCollection');
+    this.ctrlBoostedTrackIds = document.getElementById('ctrlBoostedTrackIds');
+    this.ctrlPinnedSeasonalTrackIds = document.getElementById('ctrlPinnedSeasonalTrackIds');
+    this.ctrlSeasonalWeight = document.getElementById('ctrlSeasonalWeight');
+    this.ctrlTrendingWeight = document.getElementById('ctrlTrendingWeight');
+    this.ctrlPersonalWeight = document.getElementById('ctrlPersonalWeight');
+    this.ctrlDiversityEnabled = document.getElementById('ctrlDiversityEnabled');
+    this.ctrlTrendingSnapshotStatus = document.getElementById('ctrlTrendingSnapshotStatus');
+    this.btnSyncTrendingSnapshot = document.getElementById('btnSyncTrendingSnapshot');
+    this.ctrlShowHeroSpotlight = document.getElementById('ctrlShowHeroSpotlight');
+    this.ctrlShowSeasonalShelf = document.getElementById('ctrlShowSeasonalShelf');
+    this.ctrlShowTrendingShelf = document.getElementById('ctrlShowTrendingShelf');
+    this.ctrlShowContinueListening = document.getElementById('ctrlShowContinueListening');
+    this.ctrlShowChosenForYou = document.getElementById('ctrlShowChosenForYou');
+    this.ctrlShowZemariyanRow = document.getElementById('ctrlShowZemariyanRow');
+    this.ctrlShowRecentlyAdded = document.getElementById('ctrlShowRecentlyAdded');
+    this._pendingTrendingSnapshot = null;
 
     // Catalog controls
     this.btnOpenNewArtistModal = document.getElementById('btnOpenNewArtistModal');
@@ -523,6 +543,7 @@ class AdminDashboardApp {
       e.preventDefault();
       this.saveSiteControls();
     });
+    this.btnSyncTrendingSnapshot?.addEventListener('click', () => this.syncTrendingSnapshotFromAnalytics());
 
     window.addEventListener('beforeunload', (e) => {
       const hasLocalRunning = Array.from(this.jobsMap.values()).some(
@@ -719,6 +740,41 @@ class AdminDashboardApp {
     if (this.ctrlFeaturedTrackId) {
       this.ctrlFeaturedTrackId.value = cfg.featuredTrackId || '';
       CustomDropdown.syncAll();
+    }
+    if (this.ctrlHeroCustomBadge) this.ctrlHeroCustomBadge.value = cfg.heroCustomBadge || '';
+    if (this.ctrlSaintOverride) this.ctrlSaintOverride.value = cfg.saintOverride || '';
+    if (this.ctrlSeasonOverride) this.ctrlSeasonOverride.value = cfg.liturgicalSeasonOverride || '';
+    if (this.ctrlTrendingCollection) this.ctrlTrendingCollection.value = cfg.trendingCollection || '';
+    if (this.ctrlSeasonalWeight) this.ctrlSeasonalWeight.value = cfg.seasonalWeight ?? 1;
+    if (this.ctrlTrendingWeight) this.ctrlTrendingWeight.value = cfg.trendingWeight ?? 1;
+    if (this.ctrlPersonalWeight) this.ctrlPersonalWeight.value = cfg.personalWeight ?? 1;
+    if (this.ctrlDiversityEnabled) this.ctrlDiversityEnabled.checked = cfg.diversityEnabled !== false;
+    if (this.ctrlShowHeroSpotlight) this.ctrlShowHeroSpotlight.checked = cfg.showHeroSpotlight !== false;
+    if (this.ctrlShowSeasonalShelf) this.ctrlShowSeasonalShelf.checked = cfg.showSeasonalShelf !== false;
+    if (this.ctrlShowTrendingShelf) this.ctrlShowTrendingShelf.checked = cfg.showTrendingShelf !== false;
+    if (this.ctrlShowContinueListening) this.ctrlShowContinueListening.checked = cfg.showContinueListening !== false;
+    if (this.ctrlShowChosenForYou) this.ctrlShowChosenForYou.checked = cfg.showChosenForYou !== false;
+    if (this.ctrlShowZemariyanRow) this.ctrlShowZemariyanRow.checked = cfg.showZemariyanRow !== false;
+    if (this.ctrlShowRecentlyAdded) this.ctrlShowRecentlyAdded.checked = cfg.showRecentlyAdded !== false;
+
+    const boostedSet = new Set(Array.isArray(cfg.boostedTrackIds) ? cfg.boostedTrackIds : []);
+    if (this.ctrlBoostedTrackIds) {
+      Array.from(this.ctrlBoostedTrackIds.options).forEach(opt => {
+        opt.selected = boostedSet.has(opt.value);
+      });
+    }
+    const seasonalSet = new Set(Array.isArray(cfg.pinnedSeasonalTrackIds) ? cfg.pinnedSeasonalTrackIds : []);
+    if (this.ctrlPinnedSeasonalTrackIds) {
+      Array.from(this.ctrlPinnedSeasonalTrackIds.options).forEach(opt => {
+        opt.selected = seasonalSet.has(opt.value);
+      });
+    }
+    this._pendingTrendingSnapshot = Array.isArray(cfg.trendingSnapshot) ? cfg.trendingSnapshot : [];
+    if (this.ctrlTrendingSnapshotStatus) {
+      const count = this._pendingTrendingSnapshot.length;
+      this.ctrlTrendingSnapshotStatus.textContent = count > 0
+        ? `${count} trending track(s) synced`
+        : 'No trending snapshot synced yet';
     }
   }
 
@@ -2938,18 +2994,57 @@ class AdminDashboardApp {
   }
 
   _populateFeaturedTrackOptions() {
-    if (!this.ctrlFeaturedTrackId) return;
-    const prev = this.ctrlFeaturedTrackId.value || this.siteConfig?.featuredTrackId || '';
     const list = [...(this.catalogIndex?.tracks || this.tracks || [])].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-    this.ctrlFeaturedTrackId.innerHTML = '<option value="">Auto (Recommendation Engine)</option>' +
-      list.map((t) => `<option value="${escapeHtml(t.id)}"${t.id === prev ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
-    CustomDropdown.syncAll();
+    if (this.ctrlFeaturedTrackId) {
+      const prev = this.ctrlFeaturedTrackId.value || this.siteConfig?.featuredTrackId || '';
+      this.ctrlFeaturedTrackId.innerHTML = '<option value="">Auto (Recommendation Engine)</option>' +
+        list.map((t) => `<option value="${escapeHtml(t.id)}"${t.id === prev ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
+      CustomDropdown.syncAll();
+    }
+    if (this.ctrlSeasonOverride) {
+      const prevSeason = this.ctrlSeasonOverride.value || this.siteConfig?.liturgicalSeasonOverride || '';
+      this.ctrlSeasonOverride.innerHTML = '<option value="">Auto (Ethiopian Liturgical Calendar)</option>' +
+        LITURGICAL_SEASONS.map((s) => `<option value="${escapeHtml(s)}"${s === prevSeason ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('');
+    }
+    if (this.ctrlBoostedTrackIds) {
+      const boostedSet = new Set(Array.isArray(this.siteConfig?.boostedTrackIds) ? this.siteConfig.boostedTrackIds : []);
+      this.ctrlBoostedTrackIds.innerHTML = list.map((t) => `<option value="${escapeHtml(t.id)}"${boostedSet.has(t.id) ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
+    }
+    if (this.ctrlPinnedSeasonalTrackIds) {
+      const seasonalSet = new Set(Array.isArray(this.siteConfig?.pinnedSeasonalTrackIds) ? this.siteConfig.pinnedSeasonalTrackIds : []);
+      this.ctrlPinnedSeasonalTrackIds.innerHTML = list.map((t) => `<option value="${escapeHtml(t.id)}"${seasonalSet.has(t.id) ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
+    }
+  }
+
+  async syncTrendingSnapshotFromAnalytics() {
+    if (this.btnSyncTrendingSnapshot) this.btnSyncTrendingSnapshot.disabled = true;
+    try {
+      const rows = await FirebaseService.getTopTrackAnalytics(20);
+      this._pendingTrendingSnapshot = rows
+        .map(r => ({ id: r.id, plays: Number(r.plays) || 0 }))
+        .filter(r => r.id && r.plays > 0);
+      if (this.ctrlTrendingSnapshotStatus) {
+        this.ctrlTrendingSnapshotStatus.textContent = `${this._pendingTrendingSnapshot.length} track(s) ready — click Save Settings`;
+      }
+      this.showToast(`Synced ${this._pendingTrendingSnapshot.length} top tracks from analytics.`);
+    } catch (err) {
+      await AppDialog.alert({ title: 'Analytics Sync Failed', message: err.message });
+    } finally {
+      if (this.btnSyncTrendingSnapshot) this.btnSyncTrendingSnapshot.disabled = false;
+    }
   }
 
   async saveSiteControls() {
     if (this.btnSaveSiteControls) this.btnSaveSiteControls.disabled = true;
     try {
-      await FirebaseService.saveSiteConfig({
+      const boostedTrackIds = this.ctrlBoostedTrackIds
+        ? Array.from(this.ctrlBoostedTrackIds.selectedOptions).map(o => o.value).slice(0, 15)
+        : [];
+      const pinnedSeasonalTrackIds = this.ctrlPinnedSeasonalTrackIds
+        ? Array.from(this.ctrlPinnedSeasonalTrackIds.selectedOptions).map(o => o.value).slice(0, 10)
+        : [];
+
+      const saved = await FirebaseService.saveSiteConfig({
         announcementEnabled: Boolean(this.ctrlAnnouncementEnabled?.checked),
         announcementType: this.ctrlAnnouncementType?.value || 'gold',
         announcementText: this.ctrlAnnouncementText?.value.trim() || '',
@@ -2959,8 +3054,27 @@ class AdminDashboardApp {
         enableSubmissions: Boolean(this.ctrlEnableSubmissions?.checked),
         enablePartyMode: Boolean(this.ctrlEnablePartyMode?.checked),
         enableStemSeparation: Boolean(this.ctrlEnableStemSeparation?.checked),
-        featuredTrackId: this.ctrlFeaturedTrackId?.value || ''
+        featuredTrackId: this.ctrlFeaturedTrackId?.value || '',
+        heroCustomBadge: this.ctrlHeroCustomBadge?.value.trim() || '',
+        saintOverride: this.ctrlSaintOverride?.value.trim() || '',
+        liturgicalSeasonOverride: this.ctrlSeasonOverride?.value || '',
+        trendingCollection: this.ctrlTrendingCollection?.value.trim() || '',
+        boostedTrackIds,
+        pinnedSeasonalTrackIds,
+        trendingSnapshot: Array.isArray(this._pendingTrendingSnapshot) ? this._pendingTrendingSnapshot : [],
+        seasonalWeight: Number(this.ctrlSeasonalWeight?.value ?? 1),
+        trendingWeight: Number(this.ctrlTrendingWeight?.value ?? 1),
+        personalWeight: Number(this.ctrlPersonalWeight?.value ?? 1),
+        diversityEnabled: Boolean(this.ctrlDiversityEnabled?.checked),
+        showHeroSpotlight: Boolean(this.ctrlShowHeroSpotlight?.checked),
+        showSeasonalShelf: Boolean(this.ctrlShowSeasonalShelf?.checked),
+        showTrendingShelf: Boolean(this.ctrlShowTrendingShelf?.checked),
+        showContinueListening: Boolean(this.ctrlShowContinueListening?.checked),
+        showChosenForYou: Boolean(this.ctrlShowChosenForYou?.checked),
+        showZemariyanRow: Boolean(this.ctrlShowZemariyanRow?.checked),
+        showRecentlyAdded: Boolean(this.ctrlShowRecentlyAdded?.checked)
       });
+      this.siteConfig = saved;
       this.showToast('Website controls saved & live!');
     } catch (err) {
       await AppDialog.alert({ title: 'Save Failed', message: err.message });

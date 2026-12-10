@@ -640,8 +640,13 @@ kbd {
 }
 
 @keyframes spinSlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .stage-song-title {
@@ -927,6 +932,7 @@ kbd {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -1445,6 +1451,7 @@ kbd {
    Responsive Breakpoints
    ========================================================================== */
 @media (max-width: 980px) {
+
   .hero-grid,
   .guides-layout,
   .problem-grid,

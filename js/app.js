@@ -13,6 +13,7 @@ import { FirebaseService } from './firebase-service.js';
 import { LocalSyncService } from './local-sync-service.js';
 import { GuestSyncEngine, HostBroadcaster, SYNC_CONFIG } from './party-sync.js';
 import { RecommendationEngine } from './recommendation-engine.js';
+import { EthiopianCalendar } from './ethiopian-calendar.js';
 import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId, isSingleAlbumName, isCustomCover, normalizeTags, normalizeExternalUrl } from './catalog-schema.js';
 import { escapeHtml, sanitizeUrl } from './utils/sanitize.js';
 import { AppDialog } from './components/app-dialog.js';
@@ -190,8 +191,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v121';
+    this.appVersion = 'v1.3.0';
+    this.cacheVersion = 'v123';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -526,8 +527,8 @@ class LyricsApp {
     return Boolean(cover && cover !== DEFAULT_COVER && !String(cover).endsWith('/elm-default-cover.svg'));
   }
 
-  resolveTrackCover(track) {
-    const resolved = CatalogSchema.resolveTrackCover(track, this.catalogIndex);
+  resolveTrackCover(track, mode = 'player') {
+    const resolved = CatalogSchema.resolveTrackCover(track, this.catalogIndex, { mode });
     return sanitizeUrl(resolved, DEFAULT_COVER);
   }
 
@@ -678,27 +679,40 @@ class LyricsApp {
     this.p2pHostAnswerInput = document.getElementById('p2pHostAnswerInput');
     this.btnP2pSubmitHostAnswer = document.getElementById('btnP2pSubmitHostAnswer');
 
-    // Decluttered Home Elements
+    // Home Ethio Context & Devotional Hero Spotlight
     this.appSplashScreen = document.getElementById('appSplashScreen');
-    this.heroCard = null;
-    this.heroArtworkBox = null;
-    this.heroArtworkImg = null;
-    this.btnHeroPlayBadge = null;
-    this.heroTitle = null;
-    this.heroArtist = null;
-    this.heroPlayLabel = null;
-    this.btnHeroPlay = null;
-    this.btnHeroOpenLyrics = null;
-    this.btnHeroDetails = null;
-    this.btnHeroFavorite = null;
+    this.homeEthioContextBar = document.getElementById('homeEthioContextBar');
+    this.homeEthioDateText = document.getElementById('homeEthioDateText');
+    this.homeEthioSaintText = document.getElementById('homeEthioSaintText');
+    this.homeGreetingLine = document.getElementById('homeGreetingLine');
+    this.sectionHeroSpotlight = document.getElementById('sectionHeroSpotlight');
+    this.heroSpotlightCard = document.getElementById('heroSpotlightCard');
+    this.heroArtworkBox = document.getElementById('heroArtworkBox');
+    this.heroArtworkImg = document.getElementById('heroArtworkImg');
+    this.heroContextBadge = document.getElementById('heroContextBadge');
+    this.heroDurationBadge = document.getElementById('heroDurationBadge');
+    this.heroTitle = document.getElementById('heroTitle');
+    this.heroArtist = document.getElementById('heroArtist');
+    this.heroLyricPreview = document.getElementById('heroLyricPreview');
+    this.btnHeroPlaySing = document.getElementById('btnHeroPlaySing');
+    this.heroPlayIcon = document.getElementById('heroPlayIcon');
+    this.heroPlayLabel = document.getElementById('heroPlayLabel');
+    this.btnHeroDetails = document.getElementById('btnHeroDetails');
+    this._heroSpotlightTrack = null;
 
     // Home Discovery Grids & Shelves
-    this.greetingDnaStats = document.getElementById('greetingDnaStats');
-    this.dnaStatTotal = document.getElementById('dnaStatTotal');
-    this.dnaStatLrc = document.getElementById('dnaStatLrc');
-    this.dnaStatFavs = document.getElementById('dnaStatFavs');
-    this.heroDurationBadge = null;
-    this.heroLrcBadge = null;
+    this.sectionSeasonal = document.getElementById('sectionSeasonal');
+    this.seasonalTitleText = document.getElementById('seasonalTitleText');
+    this.seasonalSubtitleText = document.getElementById('seasonalSubtitleText');
+    this.gridSeasonal = document.getElementById('gridSeasonal');
+    this.sectionTrending = document.getElementById('sectionTrending');
+    this.trendingSubtitleText = document.getElementById('trendingSubtitleText');
+    this.gridTrending = document.getElementById('gridTrending');
+    this.sectionCollections = document.getElementById('sectionCollections');
+    this.gridCollections = document.getElementById('gridCollections');
+    this.btnViewAllCollections = document.getElementById('btnViewAllCollections');
+    this.libraryCatalogStats = document.getElementById('libraryCatalogStats');
+    this.playerMiniLyric = document.getElementById('playerMiniLyric');
 
     this.selectHomeFilter = null;
     this.inputHomeSearch = null;
@@ -2034,6 +2048,40 @@ class LyricsApp {
     }
 
     // Shelf Actions: Shuffle Recommended Mezmurs
+    if (this.btnHeroPlaySing) {
+      this.btnHeroPlaySing.addEventListener('click', async () => {
+        const target = this._heroSpotlightTrack || this.currentTrack || this._getUniqueTrackPool()[0];
+        if (!target) return;
+        const isCurrent = this.currentTrack && this.currentTrack.id === target.id;
+        if (isCurrent && this.player.isPlaying) {
+          this.player.pause();
+          this.syncDynamicPlayButtons();
+          return;
+        }
+        if (!isCurrent) {
+          const pool = this._getUniqueTrackPool();
+          const idx = pool.findIndex(t => t.id === target.id);
+          this.setQueue(pool, idx >= 0 ? idx : 0);
+          await this.loadTrack(target, true);
+        } else if (!this.player.isPlaying) {
+          this.player.play();
+        }
+        this.switchTab('lyrics');
+        this.syncDynamicPlayButtons();
+      });
+    }
+    if (this.btnHeroDetails) {
+      this.btnHeroDetails.addEventListener('click', () => {
+        const target = this._heroSpotlightTrack || this.currentTrack;
+        if (target) this.openSongDetails(target);
+      });
+    }
+    if (this.btnViewAllCollections) {
+      this.btnViewAllCollections.addEventListener('click', () => {
+        this.navigateToLibrarySection('albums');
+      });
+    }
+
     if (this.btnShuffleRecommended) {
       this.btnShuffleRecommended.addEventListener('click', async () => {
         const allTracks = [...this.publicTracks, ...this.tracks];
@@ -2460,6 +2508,7 @@ class LyricsApp {
       }
       if (!isPlaying && this.currentTrack) {
         Storage.setLastPositionSec(this.player.currentTime);
+        Storage.saveTrackProgress(this.currentTrack.id, this.player.currentTime, this.player.duration);
       }
     };
 
@@ -2476,12 +2525,14 @@ class LyricsApp {
       if (this.currentView === 'stage' || this.currentView === 'lyrics') {
         this.syncLyrics(currentTime);
       }
+      this._updateLiveLyricSnippets(currentTime);
       if (this.currentTrack && this.player.isPlaying) {
         this.player.updateMediaSessionPosition(currentTime, duration, this.player.getEffectivePlaybackRate());
         const nowMs = performance.now();
         if (!this._lastSavedPosMs || (nowMs - this._lastSavedPosMs) > 2500) {
           this._lastSavedPosMs = nowMs;
           Storage.setLastPositionSec(currentTime);
+          Storage.saveTrackProgress(this.currentTrack.id, currentTime, duration);
         }
         if (this.appEl && !this.appEl.classList.contains('perf-lite') && this.currentView === 'lyrics') {
           const energy = this.player.getEqEnergy();
@@ -3761,37 +3812,217 @@ class LyricsApp {
   // --------------------------------------------------------------------------
   // Music Suggestion Engine & Home Page Rendering
   // --------------------------------------------------------------------------
-  updateHeroState() {
-    if (!this.heroCard) return;
-    const isPlaying = this.player.isPlaying;
-    const spotlightTrack = this.currentTrack || (this.publicTracks.length > 0 ? this.publicTracks[0] : (this.tracks.length > 0 ? this.tracks[0] : null));
-    if (this.heroPlayLabel) {
-      this.heroPlayLabel.textContent = isPlaying ? 'Pause Track' : 'Play Track';
+  _renderArtFallbackHtml(track, sizeClass = '') {
+    const title = String(track?.title || 'ELM').trim();
+    const artist = String(track?.artist || track?.artistName || 'Mezmur').trim();
+    const seedStr = `${title}|${artist}`;
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+      hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
+      hash |= 0;
     }
-    if (this.btnHeroPlayBadge) {
-      this.btnHeroPlayBadge.innerHTML = isPlaying
-        ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
-        : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+    const palettes = [
+      ['#3b1d2e', '#9f4f2f', '#e5b95a'],
+      ['#1b2a4a', '#2b5876', '#7dd3fc'],
+      ['#2d1f44', '#5b3a82', '#d8b4fe'],
+      ['#1a332b', '#2b614e', '#6ee7b7'],
+      ['#3f2318', '#7c4128', '#f4a261']
+    ];
+    const [c1, c2, accent] = palettes[Math.abs(hash) % palettes.length];
+    const logoSvg = `
+      <svg class="elm-art-fallback-logo" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+        <g fill="currentColor">
+          <rect x="66" y="24" width="7.5" height="34"/><rect x="81.125" y="16" width="7.5" height="42"/><rect x="96.25" y="4" width="7.5" height="54"/><rect x="111.375" y="16" width="7.5" height="42"/><rect x="126.5" y="24" width="7.5" height="34"/>
+          <rect x="66" y="142" width="7.5" height="34"/><rect x="81.125" y="142" width="7.5" height="42"/><rect x="96.25" y="142" width="7.5" height="54"/><rect x="111.375" y="142" width="7.5" height="42"/><rect x="126.5" y="142" width="7.5" height="34"/>
+          <rect x="19" y="66" width="39" height="7.5"/><rect x="4" y="86.17" width="54" height="7.5"/><rect x="4" y="106.33" width="54" height="7.5"/><rect x="19" y="126.5" width="39" height="7.5"/>
+          <rect x="142" y="66" width="39" height="7.5"/><rect x="142" y="86.17" width="54" height="7.5"/><rect x="142" y="106.33" width="54" height="7.5"/><rect x="142" y="126.5" width="39" height="7.5"/>
+        </g>
+        <g stroke="${accent}" stroke-width="8.5" stroke-linecap="butt" stroke-linejoin="miter">
+          <path d="M 66 70.25 H 92 L 113.5 91.75"/><path d="M 134 129.75 H 108 L 86.5 108.25"/>
+          <path d="M 129.75 66 V 92 L 108.25 113.5"/><path d="M 70.25 134 V 108 L 91.75 86.5"/>
+        </g>
+        <rect x="66" y="86.17" width="8.5" height="8.5" fill="${accent}"/>
+        <rect x="125.5" y="105.33" width="8.5" height="8.5" fill="${accent}"/>
+      </svg>
+    `;
+    const isCompact = sizeClass.includes('elm-art-fallback--jump');
+    if (isCompact) {
+      const monogram = escapeHtml(Array.from(title)[0] || 'መ');
+      return `
+        <div class="elm-art-fallback ${sizeClass}" style="--fallback-c1:${c1}; --fallback-c2:${c2}; --fallback-accent:${accent};" aria-hidden="true">
+          ${logoSvg}
+          <span class="elm-art-fallback-monogram">${monogram}</span>
+        </div>
+      `;
     }
-    if (spotlightTrack) {
-      this._setArtworkFallback(this.heroArtworkBox, this.heroArtworkImg, spotlightTrack.cover);
-      if (this.heroTitle) this.heroTitle.textContent = spotlightTrack.title;
-      if (this.heroArtist) this.heroArtist.textContent = spotlightTrack.artist;
-      if (this.heroLrcBadge) {
-        this.heroLrcBadge.textContent = spotlightTrack.lrc ? 'Synced LRC' : 'Audio';
+    const safeTitle = escapeHtml(title);
+    const safeArtist = escapeHtml(artist);
+    return `
+      <div class="elm-art-fallback ${sizeClass}" style="--fallback-c1:${c1}; --fallback-c2:${c2}; --fallback-accent:${accent};" aria-hidden="true">
+        ${logoSvg}
+        <div class="elm-art-fallback-typelock">
+          <span class="elm-art-fallback-title">${safeTitle}</span>
+          <span class="elm-art-fallback-sub">${safeArtist}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  _isTitleHeaderLyricLine(text, track = null, idx = 0) {
+    const clean = String(text || '').replace(/^[♪♫\s]+|[♪♫\s]+$/g, '').trim();
+    if (!clean) return true;
+    if (/^(intro|outro|instrumental|music)$/i.test(clean)) return true;
+    const hasMusicNotes = /[♪♫]/.test(text || '');
+    const hasDashSep = /\s[-–—|]\s/.test(clean);
+    if (idx <= 1 && hasDashSep && (hasMusicNotes || (track?.title && clean.toLowerCase().includes(String(track.title).trim().toLowerCase())))) {
+      return true;
+    }
+    if (idx === 0 && track?.title && track?.artist) {
+      const tLow = String(track.title).trim().toLowerCase();
+      const aLow = String(track.artist).trim().toLowerCase();
+      const cLow = clean.toLowerCase();
+      if (cLow.includes(tLow) && cLow.includes(aLow)) return true;
+    }
+    return false;
+  }
+
+  _extractLyricPreviewLines(track) {
+    if (!track || !track.lrc || typeof track.lrc !== 'string') return [];
+    const parsed = LyricsParser.parse(track.lrc);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    const lines = [];
+    for (let i = 0; i < parsed.length && lines.length < 2; i++) {
+      const raw = String(parsed[i]?.text || '').trim();
+      if (!raw || /^\[.*\]$/.test(raw)) continue;
+      if (this._isTitleHeaderLyricLine(raw, track, i)) continue;
+      lines.push(raw.replace(/^[♪♫\s]+|[♪♫\s]+$/g, '').trim());
+    }
+    return lines;
+  }
+
+  _updateLiveLyricSnippets(currentTime = 0) {
+    const activeLines = Array.isArray(this.parsedLyrics) ? this.parsedLyrics : [];
+    let idx = activeLines.length > 0 ? LyricsParser.getActiveIndex(activeLines, currentTime) : -1;
+
+    // Skip title-header line (e.g. "♪ Title - Zemari ♪") and show the first actual lyric line
+    if (idx >= 0 && this._isTitleHeaderLyricLine(activeLines[idx]?.text, this.currentTrack, idx)) {
+      let nextReal = -1;
+      for (let i = idx + 1; i < activeLines.length; i++) {
+        if (!this._isTitleHeaderLyricLine(activeLines[i]?.text, this.currentTrack, i)) {
+          nextReal = i;
+          break;
+        }
       }
+      idx = nextReal;
+    } else if (idx === -1 && activeLines.length > 0 && this.player.isPlaying) {
+      for (let i = 0; i < Math.min(3, activeLines.length); i++) {
+        if (!this._isTitleHeaderLyricLine(activeLines[i]?.text, this.currentTrack, i)) {
+          idx = i;
+          break;
+        }
+      }
+    }
+
+    const activeText = (idx >= 0 && activeLines[idx]?.text)
+      ? String(activeLines[idx].text).replace(/^[♪♫\s]+|[♪♫\s]+$/g, '').trim()
+      : '';
+    const nextText = (idx >= 0 && idx + 1 < activeLines.length && activeLines[idx + 1]?.text)
+      ? String(activeLines[idx + 1].text).replace(/^[♪♫\s]+|[♪♫\s]+$/g, '').trim()
+      : '';
+
+    if (this.playerMiniLyric) {
+      if (activeText && this.currentTrack) {
+        this.playerMiniLyric.textContent = `♪ ${activeText}`;
+        this.playerMiniLyric.style.display = 'block';
+      } else {
+        this.playerMiniLyric.textContent = '';
+        this.playerMiniLyric.style.display = 'none';
+      }
+    }
+
+    if (this.heroLyricPreview && this._heroSpotlightTrack && this.currentTrack && this._heroSpotlightTrack.id === this.currentTrack.id && activeText) {
+      this.heroLyricPreview.innerHTML = `
+        <span class="hero-lyric-line is-active">♪ ${escapeHtml(activeText)}</span>
+        ${nextText ? `<span class="hero-lyric-line">${escapeHtml(nextText)}</span>` : ''}
+      `;
+    }
+  }
+
+  updateHeroState(spotlight = null) {
+    if (!this.heroSpotlightCard) return;
+    const spotlightTrack = spotlight?.track || this._heroSpotlightTrack || this.currentTrack || this._getUniqueTrackPool()[0] || null;
+    if (spotlight?.track) {
+      this._heroSpotlightTrack = spotlight.track;
+    } else if (!this._heroSpotlightTrack && spotlightTrack) {
+      this._heroSpotlightTrack = spotlightTrack;
+    }
+
+    const isCurrent = Boolean(spotlightTrack && this.currentTrack && this.currentTrack.id === spotlightTrack.id);
+    const isPlaying = isCurrent && this.player.isPlaying;
+
+    if (this.heroPlayLabel) {
+      this.heroPlayLabel.textContent = isPlaying ? 'Pause' : 'Play & Sing';
+    }
+    if (this.heroPlayIcon) {
+      this.heroPlayIcon.innerHTML = isPlaying
+        ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
+        : '<polygon points="6 3 20 12 6 21 6 3"/>';
+    }
+
+    if (spotlightTrack) {
+      const coverUrl = this.resolveTrackCover(spotlightTrack, 'card');
+      const hasCustom = isCustomCover(coverUrl);
+      if (this.heroArtworkBox) {
+        const existingFallback = this.heroArtworkBox.querySelector('.elm-art-fallback');
+        if (existingFallback) existingFallback.remove();
+        this.heroArtworkBox.insertAdjacentHTML('afterbegin', this._renderArtFallbackHtml(spotlightTrack, 'elm-art-fallback--hero'));
+        if (hasCustom && this.heroArtworkImg) {
+          this.heroArtworkBox.classList.remove('has-fallback');
+          this.heroArtworkImg.onerror = () => { this.heroArtworkImg.style.display = 'none'; };
+          this.heroArtworkImg.src = coverUrl;
+          this.heroArtworkImg.style.display = 'block';
+        } else {
+          this.heroArtworkBox.classList.add('has-fallback');
+          if (this.heroArtworkImg) this.heroArtworkImg.style.display = 'none';
+        }
+      }
+
+      if (this.heroTitle) this.heroTitle.textContent = spotlightTrack.title || 'Untitled Mezmur';
+      if (this.heroArtist) this.heroArtist.textContent = spotlightTrack.artist || 'Mezmur Zemari';
+
+      if (this.heroContextBadge) {
+        if (this._siteConfig?.heroCustomBadge) {
+          this.heroContextBadge.textContent = this._siteConfig.heroCustomBadge;
+        } else if (spotlight?.reason === 'pinned') {
+          this.heroContextBadge.textContent = 'ልዩ ተመራጭ • Featured Mezmur';
+        } else if (spotlight?.commemoration?.am) {
+          this.heroContextBadge.textContent = `የዛሬው ዝማሬ • ${spotlight.commemoration.am}`;
+        } else {
+          this.heroContextBadge.textContent = 'የዛሬው መዝሙር';
+        }
+      }
+
       if (this.heroDurationBadge) {
         const dur = this.getTrackDuration(spotlightTrack);
-        this.heroDurationBadge.textContent = dur > 0 ? LyricsParser.formatTime(dur) : '3:45';
+        this.heroDurationBadge.textContent = dur > 0 ? LyricsParser.formatTime(dur) : (spotlightTrack.lrc ? 'Synced LRC' : '');
       }
-    } else {
-      this._setArtworkFallback(this.heroArtworkBox, this.heroArtworkImg, '');
+
+      if (this.heroLyricPreview && !(isCurrent && this.player.isPlaying)) {
+        const previewLines = this._extractLyricPreviewLines(spotlightTrack);
+        if (previewLines.length > 0) {
+          this.heroLyricPreview.innerHTML = previewLines
+            .map((line, i) => `<span class="hero-lyric-line ${i === 0 ? 'is-active' : ''}">♪ ${escapeHtml(line)}</span>`)
+            .join('');
+        } else {
+          this.heroLyricPreview.innerHTML = '<span class="hero-lyric-line">Listen and reflect on this Mezmur</span>';
+        }
+      }
     }
   }
 
   renderHomeSkeletons() {
-    if (this.greetingDnaStats) {
-      this.greetingDnaStats.classList.add('is-skeleton');
+    if (this.homeEthioContextBar) {
+      this.homeEthioContextBar.classList.add('is-skeleton');
     }
 
     const buildJumpCards = (count) => Array.from({ length: count }, () => `
@@ -3916,7 +4147,8 @@ class LyricsApp {
     parts.push('<div class="command-search-list">');
     results.forEach((entry, idx) => {
       const t = entry.track;
-      const cover = this.resolveTrackCover(t);
+      const cover = this.resolveTrackCover(t, 'card');
+      const hasCustom = isCustomCover(cover);
       const enTitle = t.titleEn && t.titleEn !== t.title ? ` (${t.titleEn})` : '';
       const enArtist = t.artistEn && t.artistEn !== t.artist ? ` (${t.artistEn})` : '';
       const lyricHitHtml = entry.matchedLyric
@@ -3925,7 +4157,10 @@ class LyricsApp {
 
       parts.push(`
         <div class="command-search-row" data-result-idx="${idx}">
-          <img class="command-search-thumb" src="${escapeHtml(cover)}" alt="" onerror="this.src='brand/elm-default-cover.svg'">
+          <div class="jump-card-art-wrap" style="width:42px; height:42px; border-radius:8px;">
+            ${this._renderArtFallbackHtml(t, 'elm-art-fallback--jump')}
+            ${hasCustom ? `<img class="command-search-thumb" src="${escapeHtml(cover)}" alt="" onerror="this.remove()" style="position:relative; z-index:2;">` : ''}
+          </div>
           <div class="command-search-info">
             <div class="command-search-title">${escapeHtml(t.title || 'Untitled')}${escapeHtml(enTitle)}</div>
             <div class="command-search-sub">${escapeHtml(t.artist || 'Unknown Artist')}${escapeHtml(enArtist)}${t.album ? ` • ${escapeHtml(t.album)}` : ''}</div>
@@ -4043,47 +4278,118 @@ class LyricsApp {
   renderHomePage() {
     if (!this.homeExploreView) return;
     this._homeDirty = false;
-    if (this.greetingDnaStats) {
-      this.greetingDnaStats.classList.remove('is-skeleton');
+    if (this.homeEthioContextBar) {
+      this.homeEthioContextBar.classList.remove('is-skeleton');
     }
 
     const index = this.catalogIndex || this.rebuildCatalogIndex();
     const uniquePool = this._getUniqueTrackPool();
+    const siteCfg = this._siteConfig || null;
+    const culturalCtx = EthiopianCalendar.getCulturalContext(new Date(), siteCfg);
+    const greetingData = RecommendationEngine.getGreetingData(this.currentUser?.displayName || '');
 
+    // 0. Subtle Ethiopian Date & Saint Context Header + Library Catalog Stats
+    if (this.homeEthioDateText) {
+      this.homeEthioDateText.textContent = `${culturalCtx.ethDate.formattedAm} (${culturalCtx.ethDate.formattedEn})`;
+    }
+    if (this.homeEthioSaintText) {
+      this.homeEthioSaintText.textContent = `${culturalCtx.primarySaint.am} • ${culturalCtx.season.nameAm}`;
+    }
+    if (this.homeGreetingLine) {
+      this.homeGreetingLine.textContent = `${greetingData.greetingAm} • ${greetingData.moodTagAm}`;
+    }
     const dnaStats = RecommendationEngine.getListeningStats(uniquePool, {
       favoriteIds: this.favorites || [],
       recentIds: this.recentlyPlayed || []
     });
-    if (this.dnaStatTotal) this.dnaStatTotal.textContent = dnaStats.totalTracks;
-    if (this.dnaStatLrc) this.dnaStatLrc.textContent = dnaStats.syncedLyricsCount;
-    if (this.dnaStatFavs) this.dnaStatFavs.textContent = dnaStats.favoriteCount;
+    if (this.libraryCatalogStats) {
+      this.libraryCatalogStats.textContent = `${dnaStats.totalTracks} Mezmurs • ${dnaStats.syncedLyricsCount} Synced LRC • ${dnaStats.favoriteCount} Favorites`;
+    }
 
     // 1b. Instant Search Results Section
     this.renderHomeSearchSection(uniquePool);
 
-    // 2. Update Featured Spotlight
-    this.updateHeroState();
+    // 2. Devotional Hero Spotlight (የዕለቱ ቅዱስና መዝሙር)
+    const showHero = siteCfg?.showHeroSpotlight !== false;
+    if (this.sectionHeroSpotlight) {
+      this.sectionHeroSpotlight.style.display = showHero && uniquePool.length > 0 ? 'flex' : 'none';
+    }
+    if (showHero && uniquePool.length > 0) {
+      const spotlight = RecommendationEngine.getDayCommemorationSpotlight(uniquePool, {
+        context: culturalCtx,
+        siteConfig: siteCfg,
+        recentlyPlayed: this.recentlyPlayed || [],
+        currentTrack: this.currentTrack,
+        catalogIndex: index
+      });
+      this.updateHeroState(spotlight);
+    }
 
-    // 3. Jump Back In Shelf
-    const jumpTracks = RecommendationEngine.getJumpBackIn(uniquePool, this.recentlyPlayed || [], this.favorites || []);
-    this.renderJumpBackInGrid(jumpTracks);
+    // 3. Seasonal & Liturgical Selections (የሰሞኑ ወቅታዊ)
+    const showSeasonal = siteCfg?.showSeasonalShelf !== false;
+    if (this.sectionSeasonal) {
+      this.sectionSeasonal.style.display = showSeasonal ? 'flex' : 'none';
+    }
+    if (showSeasonal) {
+      if (this.seasonalSubtitleText) {
+        this.seasonalSubtitleText.textContent = `${culturalCtx.season.nameEn} • ${culturalCtx.season.nameAm}`;
+      }
+      const seasonalTracks = RecommendationEngine.getSeasonalTracks(uniquePool, {
+        context: culturalCtx,
+        siteConfig: siteCfg,
+        limit: 8,
+        catalogIndex: index
+      });
+      this.renderMusicGrid(this.gridSeasonal, seasonalTracks, 'Seasonal Mezmurs will appear here.');
+    }
 
-    // 4. Iconic Artists Discovery Row (sourced from catalogIndex so IDs & Zemari photos stay exact)
-    const iconicArtists = (index && Array.isArray(index.artists) && index.artists.length > 0)
-      ? [...index.artists].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0)).slice(0, 12)
-      : RecommendationEngine.getIconicArtists(uniquePool);
-    this.renderIconicArtistsRow(iconicArtists);
+    // 4. Community Momentum & Trending Now (በሕዝብ ዘንድ ተወዳጅ)
+    const showTrending = siteCfg?.showTrendingShelf !== false;
+    if (this.sectionTrending) {
+      this.sectionTrending.style.display = showTrending ? 'flex' : 'none';
+    }
+    if (showTrending) {
+      if (this.trendingSubtitleText) {
+        this.trendingSubtitleText.textContent = siteCfg?.trendingCollection
+          ? `Featuring ${siteCfg.trendingCollection} & community favorites`
+          : 'Most listened Mezmurs and newly synced favorites';
+      }
+      const trendingTracks = RecommendationEngine.getTrendingTracks(uniquePool, {
+        siteConfig: siteCfg,
+        limit: 8,
+        catalogIndex: index
+      });
+      this.renderMusicGrid(this.gridTrending, trendingTracks, 'Trending Mezmurs will appear here.');
+    }
 
-    // 5. Personalized Chosen For You Shelf
-    const recs = RecommendationEngine.getPersonalizedRecommendations(uniquePool, {
-      currentTrack: this.currentTrack,
-      recentlyPlayed: this.recentlyPlayed || [],
-      favorites: this.favorites || [],
-      limit: 8
-    });
-    this.renderMusicGrid(this.gridSuggestions, recs, 'Play a Mezmur or mark favorites to personalize your picks.');
+    // 5. Continue Listening Shelf (እንደገና ያድምጡ)
+    const showContinue = siteCfg?.showContinueListening !== false;
+    if (showContinue) {
+      const jumpTracks = RecommendationEngine.getJumpBackIn(uniquePool, this.recentlyPlayed || [], this.favorites || []);
+      this.renderJumpBackInGrid(jumpTracks);
+    } else if (this.sectionJumpBackIn) {
+      this.sectionJumpBackIn.style.display = 'none';
+    }
 
-    // 6. Context-Aware "Because You Listened To" Shelf
+    // 6. Personalized Chosen For You Shelf (ለእርስዎ የተመረጡ)
+    const showChosen = siteCfg?.showChosenForYou !== false;
+    if (this.sectionRecommendations) {
+      this.sectionRecommendations.style.display = showChosen ? 'flex' : 'none';
+    }
+    if (showChosen) {
+      const recs = RecommendationEngine.getPersonalizedRecommendations(uniquePool, {
+        currentTrack: this.currentTrack,
+        recentlyPlayed: this.recentlyPlayed || [],
+        favorites: this.favorites || [],
+        siteConfig: siteCfg,
+        context: culturalCtx,
+        catalogIndex: index,
+        limit: 8
+      });
+      this.renderMusicGrid(this.gridSuggestions, recs, 'Play a Mezmur or mark favorites to personalize your picks.');
+    }
+
+    // 7. Context-Aware "Because You Listened To" Shelf
     const becauseShelf = RecommendationEngine.getBecauseYouListenedShelf(uniquePool, {
       recentlyPlayed: this.recentlyPlayed || [],
       favorites: this.favorites || [],
@@ -4100,10 +4406,36 @@ class LyricsApp {
       }
     }
 
+    // 8. Zemariyan & Choirs Discovery Row
+    const showZemariyan = siteCfg?.showZemariyanRow !== false;
+    if (showZemariyan) {
+      const iconicArtists = (index && Array.isArray(index.artists) && index.artists.length > 0)
+        ? [...index.artists].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0)).slice(0, 12)
+        : RecommendationEngine.getIconicArtists(uniquePool);
+      this.renderIconicArtistsRow(iconicArtists);
+    } else if (this.sectionIconicArtists) {
+      this.sectionIconicArtists.style.display = 'none';
+    }
+
+    // 8.5 Collections Shelf (Active Zemariyan & Related Collections, max 6 in 1 row)
+    const collections = RecommendationEngine.getRecommendedCollections(index, {
+      allTracks: uniquePool,
+      favorites: this.favorites || [],
+      recentlyPlayed: this.recentlyPlayed || [],
+      currentTrack: this.currentTrack,
+      limit: 6
+    });
+    this.renderCollectionsGrid(collections);
+
     // Dynamic Filter Chips reset cleanly
     this.renderHomeFilterChips(uniquePool);
 
-    // 7. Recently Added Shelf (curated preview on Home; full archive lives in Library -> Mezmurs)
+    // 9. Recently Added Shelf
+    const showRecentAdded = siteCfg?.showRecentlyAdded !== false;
+    if (this.sectionGlobalCatalog) {
+      this.sectionGlobalCatalog.style.display = showRecentAdded ? 'flex' : 'none';
+    }
+    if (!showRecentAdded) return;
     let catalogTracks = this.activeFilter === 'offline' ? [...this.tracks] : [...this.publicTracks];
 
     if (this.searchQuery) {
@@ -4220,12 +4552,22 @@ class LyricsApp {
       const safeId = escapeHtml(track.id || '');
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = this.resolveTrackCover(track);
+      const safeCover = this.resolveTrackCover(track, 'card');
+      const hasCustom = isCustomCover(safeCover);
+      const progressRatio = isCurrent && this.player.duration > 0
+        ? Math.min(0.98, (this.player.currentTime || 0) / this.player.duration)
+        : Storage.getTrackProgressRatio(track.id);
+      const progressPct = Math.round(progressRatio * 100);
       const card = document.createElement('div');
       card.className = `jump-card ${isCurrent ? 'playing' : ''}`;
       card.dataset.trackId = track.id || '';
       card.innerHTML = `
-        <img src="${safeCover}" alt="${safeTitle}" class="jump-card-art jump-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+        <div class="jump-card-art-wrap">
+          ${this._renderArtFallbackHtml(track, 'elm-art-fallback--jump')}
+          ${hasCustom
+          ? `<img src="${safeCover}" alt="" class="jump-card-art jump-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.remove()">`
+          : ''}
+        </div>
         <div class="jump-card-info jump-card-meta">
           <div class="jump-card-title" title="${safeTitle}">${safeTitle}</div>
           <div class="jump-card-artist" title="${safeArtist}">${safeArtist}</div>
@@ -4235,6 +4577,7 @@ class LyricsApp {
           ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
           : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>'}
         </button>
+        ${progressPct > 2 ? `<div class="jump-card-progress" aria-hidden="true"><div class="jump-card-progress-fill" style="width:${progressPct}%"></div></div>` : ''}
       `;
 
       card.addEventListener('click', async (e) => {
@@ -4245,9 +4588,13 @@ class LyricsApp {
         if (activeNow) {
           this.player.togglePlay();
         } else {
+          const savedPos = Storage.getTrackProgressMap()[track.id]?.pos || 0;
           const pool = [...this.publicTracks, ...this.tracks];
           this.setQueue(pool, pool.findIndex(t => t.id === track.id));
           await this.loadTrack(track, true);
+          if (savedPos > 2) {
+            this.player.seek(savedPos);
+          }
         }
         this.syncDynamicPlayButtons();
       });
@@ -4288,6 +4635,49 @@ class LyricsApp {
       frag.appendChild(card);
     });
     this.rowIconicArtists.appendChild(frag);
+  }
+
+  renderCollectionsGrid(collections) {
+    if (!this.sectionCollections || !this.gridCollections) return;
+    if (!collections || collections.length === 0) {
+      this.sectionCollections.style.display = 'none';
+      return;
+    }
+    this.sectionCollections.style.display = 'flex';
+    this.gridCollections.innerHTML = '';
+
+    const frag = document.createDocumentFragment();
+    collections.forEach(album => {
+      const safeTitle = escapeHtml(album.title || 'Collection');
+      const safeArtist = escapeHtml(album.artistName || 'Zemari');
+      const safeCover = sanitizeUrl(album.cover || '');
+      const hasCustom = isCustomCover(safeCover);
+      const count = album.tracks?.length || 0;
+      const card = document.createElement('div');
+      card.className = 'music-card collection-home-card';
+      card.innerHTML = `
+        <div class="card-art-wrap">
+          ${this._renderArtFallbackHtml({ title: album.title, artist: album.artistName }, 'elm-art-fallback--card')}
+          ${hasCustom
+          ? `<img src="${safeCover}" alt="" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.remove()">`
+          : ''}
+        </div>
+        <div class="card-meta">
+          <div class="card-meta-header">
+            <div class="card-meta-text">
+              <div class="card-title" title="${safeTitle}">${safeTitle}</div>
+              <div class="card-artist" title="${safeArtist}">${safeArtist}</div>
+            </div>
+          </div>
+          <div class="card-subtle-meta">${count} ${count === 1 ? 'Mezmur' : 'Mezmurs'}${album.year ? ` • ${escapeHtml(album.year)}` : ''}</div>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        this.navigateToLibrarySection('albums', { albumId: album.id });
+      });
+      frag.appendChild(card);
+    });
+    this.gridCollections.appendChild(frag);
   }
 
   getSmartSuggestions(tracksList) {
@@ -4389,17 +4779,20 @@ class LyricsApp {
       const lyricMatch = snippetMap ? snippetMap.get(track.id) : null;
 
       const metaBits = [];
-      if (track.lrc) metaBits.push('LRC');
+      if (track.lrc) metaBits.push('Synced');
       if (durFormatted) metaBits.push(durFormatted);
       else if (safeYear) metaBits.push(safeYear);
 
+      const hasCustom = isCustomCover(safeCover);
       const card = document.createElement('div');
       card.className = `music-card ${isCurrent ? 'playing' : ''}`;
       card.dataset.trackId = track.id || '';
       card.innerHTML = `
         <div class="card-art-wrap">
-          <img src="${safeCover}" alt="${safeTitle}" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-          ${track.lrc ? '<span class="card-lrc-corner" title="Synced Lyrics Available">LRC</span>' : ''}
+          ${this._renderArtFallbackHtml(track, 'elm-art-fallback--card')}
+          ${hasCustom
+          ? `<img src="${safeCover}" alt="" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.remove()">`
+          : ''}
           <div class="card-play-overlay">
             <div class="card-play-icon" data-play-track-id="${safeId}">${isPlaying ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>'}</div>
           </div>
@@ -6045,12 +6438,17 @@ class LyricsApp {
     tracks.forEach((song, idx) => {
       const isCurrent = this.currentTrack && this.currentTrack.id === song.id;
       const numPrefix = showTrackNumber ? `${song.trackNumber || (idx + 1)}. ` : '';
+      const safeCover = this.resolveTrackCover(song, 'card');
+      const hasCustom = isCustomCover(safeCover);
       const row = document.createElement('div');
       row.className = `theme-card-option ${isCurrent ? 'active' : ''}`;
       row.style.padding = '0.7rem 0.95rem';
       row.innerHTML = `
         <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
-          <img src="${this.resolveTrackCover(song)}" class="track-thumb-img" alt="${escapeHtml(song.title)}" loading="lazy" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          <div class="jump-card-art-wrap" style="width:42px; height:42px; border-radius:8px;">
+            ${this._renderArtFallbackHtml(song, 'elm-art-fallback--jump')}
+            ${hasCustom ? `<img src="${safeCover}" class="track-thumb-img" alt="" loading="lazy" crossorigin="anonymous" onerror="this.remove()" style="position:relative; z-index:2;">` : ''}
+          </div>
           <div style="overflow:hidden;">
             <div style="font-weight:600; font-size:0.9rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
               ${escapeHtml(numPrefix)}${escapeHtml(song.title)}
@@ -6106,7 +6504,8 @@ class LyricsApp {
     const safeArtist = escapeHtml(song.artist || 'Unknown Artist');
     const safeAlbum = escapeHtml(song.album || 'Single');
     const safeYear = escapeHtml(song.year || '2024');
-    const safeCover = this.resolveTrackCover(song);
+    const safeCover = this.resolveTrackCover(song, 'card');
+    const hasCustomCover = isCustomCover(safeCover);
     const safeId = escapeHtml(song.id);
     const playIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
     const pauseIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
@@ -6126,8 +6525,8 @@ class LyricsApp {
       el.dataset.trackId = song.id || '';
       el.innerHTML = `
         <div class="card-art-wrap">
-          <img src="${safeCover}" alt="${safeTitle}" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
-          ${song.lrc ? '<span class="card-lrc-corner" title="Synced Lyrics Available">LRC</span>' : ''}
+          ${this._renderArtFallbackHtml(song, 'elm-art-fallback--card')}
+          ${hasCustomCover ? `<img src="${safeCover}" alt="" class="card-art-img" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.remove()">` : ''}
           <div class="card-play-overlay">
             <div class="card-play-icon ${isSongPlaying ? 'is-playing' : ''}" data-play-track-id="${safeId}">${isSongPlaying ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>'}</div>
           </div>
@@ -6170,7 +6569,10 @@ class LyricsApp {
       el.style.padding = '0.75rem 1rem';
       el.innerHTML = `
         <div class="track-info-clickable" style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0; cursor:pointer;">
-          <img src="${safeCover}" class="track-thumb-img" alt="${safeTitle}" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+          <div class="jump-card-art-wrap" style="width:44px; height:44px; border-radius:9px;">
+            ${this._renderArtFallbackHtml(song, 'elm-art-fallback--jump')}
+            ${hasCustomCover ? `<img src="${safeCover}" class="track-thumb-img" alt="" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.remove()" style="position:relative; z-index:2;">` : ''}
+          </div>
           <div style="overflow:hidden;">
             <div style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
               ${safeTitle} - ${safeArtist}
@@ -10291,7 +10693,8 @@ class LyricsApp {
       const actualIdx = this.queueIndex + 1 + relIdx;
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = this.resolveTrackCover(track);
+      const safeCover = this.resolveTrackCover(track, 'card');
+      const hasCustom = isCustomCover(safeCover);
       const item = document.createElement('div');
       item.className = 'queue-track-item';
       item.dataset.queueIdx = String(actualIdx);
@@ -10308,7 +10711,10 @@ class LyricsApp {
             <circle cx="10.5" cy="12.5" r="1.25"></circle>
           </svg>
         </button>
-        <img src="${safeCover}" alt="${safeTitle}" class="queue-thumb-img" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+        <div class="jump-card-art-wrap" style="width:40px; height:40px; border-radius:8px;">
+          ${this._renderArtFallbackHtml(track, 'elm-art-fallback--jump')}
+          ${hasCustom ? `<img src="${safeCover}" alt="" class="queue-thumb-img" crossorigin="anonymous" onerror="this.remove()" style="position:relative; z-index:2;">` : ''}
+        </div>
         <div style="flex:1; min-width:0;">
           <div style="font-weight:600; font-size:0.88rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeTitle}</div>
           <div style="font-size:0.75rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeArtist}</div>
@@ -10927,10 +11333,14 @@ class LyricsApp {
       const trackDur = this.getTrackDuration(track);
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = this.resolveTrackCover(track);
+      const safeCover = this.resolveTrackCover(track, 'card');
+      const hasCustom = isCustomCover(safeCover);
       row.innerHTML = `
         <span class="playlist-track-idx">${idx + 1}</span>
-        <img src="${safeCover}" alt="${safeTitle}" class="playlist-track-thumb" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
+        <div class="jump-card-art-wrap" style="width:40px; height:40px; border-radius:8px;">
+          ${this._renderArtFallbackHtml(track, 'elm-art-fallback--jump')}
+          ${hasCustom ? `<img src="${safeCover}" alt="" class="playlist-track-thumb" crossorigin="anonymous" onerror="this.remove()" style="position:relative; z-index:2;">` : ''}
+        </div>
         <div style="flex:1; min-width:0;">
           <div class="playlist-track-title">${safeTitle}</div>
           <div class="playlist-track-artist">${safeArtist}</div>

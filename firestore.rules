@@ -550,7 +550,14 @@ service cloud.firestore {
                'announcementEnabled', 'announcementText', 'announcementType',
                'announcementLink', 'maintenanceMode', 'maintenanceMessage',
                'enableSubmissions', 'enablePartyMode', 'enableStemSeparation',
-               'featuredTrackId', 'updatedAt', 'updatedBy'
+               'featuredTrackId', 'heroCustomBadge', 'saintOverride',
+               'liturgicalSeasonOverride', 'trendingCollection',
+               'boostedTrackIds', 'pinnedSeasonalTrackIds', 'trendingSnapshot',
+               'seasonalWeight', 'trendingWeight', 'personalWeight',
+               'diversityEnabled', 'showHeroSpotlight', 'showSeasonalShelf',
+               'showTrendingShelf', 'showContinueListening', 'showChosenForYou',
+               'showZemariyanRow', 'showRecentlyAdded',
+               'updatedAt', 'updatedBy'
              ]) &&
              hasRequiredFields(data, ['updatedAt']) &&
              isOptionalBool(data, 'announcementEnabled') &&
@@ -558,11 +565,29 @@ service cloud.firestore {
              isOptionalBool(data, 'enableSubmissions') &&
              isOptionalBool(data, 'enablePartyMode') &&
              isOptionalBool(data, 'enableStemSeparation') &&
+             isOptionalBool(data, 'diversityEnabled') &&
+             isOptionalBool(data, 'showHeroSpotlight') &&
+             isOptionalBool(data, 'showSeasonalShelf') &&
+             isOptionalBool(data, 'showTrendingShelf') &&
+             isOptionalBool(data, 'showContinueListening') &&
+             isOptionalBool(data, 'showChosenForYou') &&
+             isOptionalBool(data, 'showZemariyanRow') &&
+             isOptionalBool(data, 'showRecentlyAdded') &&
              (!('announcementType' in data) || data.announcementType in ['info', 'gold', 'warning']) &&
              isOptionalString(data, 'announcementText', 500) &&
              isOptionalString(data, 'announcementLink', 500) &&
              isOptionalString(data, 'maintenanceMessage', 500) &&
              isOptionalNullableString(data, 'featuredTrackId', 200) &&
+             isOptionalString(data, 'heroCustomBadge', 120) &&
+             isOptionalString(data, 'saintOverride', 120) &&
+             isOptionalString(data, 'liturgicalSeasonOverride', 120) &&
+             isOptionalString(data, 'trendingCollection', 120) &&
+             isOptionalList(data, 'boostedTrackIds', 15) &&
+             isOptionalList(data, 'pinnedSeasonalTrackIds', 10) &&
+             isOptionalList(data, 'trendingSnapshot', 20) &&
+             (!('seasonalWeight' in data) || (data.seasonalWeight is number && data.seasonalWeight >= 0 && data.seasonalWeight <= 3)) &&
+             (!('trendingWeight' in data) || (data.trendingWeight is number && data.trendingWeight >= 0 && data.trendingWeight <= 3)) &&
+             (!('personalWeight' in data) || (data.personalWeight is number && data.personalWeight >= 0 && data.personalWeight <= 3)) &&
              isOptionalString(data, 'updatedBy', 200) &&
              data.updatedAt == request.time;
     }

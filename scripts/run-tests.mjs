@@ -8,6 +8,7 @@ import { escapeHtml, sanitizeUrl } from '../js/utils/sanitize.js';
 import { LyricsParser } from '../js/lyrics-parser.js';
 import { computeTarget, DriftController, GuestSyncEngine, HostBroadcaster } from '../js/party-sync.js';
 import { RecommendationEngine } from '../js/recommendation-engine.js';
+import { EthiopianCalendar } from '../js/ethiopian-calendar.js';
 import { CatalogSchema, makeArtistId, makeAlbumId } from '../js/catalog-schema.js';
 import { searchCatalog } from '../js/utils/search.js';
 import { PaletteExtractor } from '../js/palette.js';
@@ -526,10 +527,25 @@ async function run() {
   ], [
     { id: col1Id, title: 'Vol 1', artistId: z1Id, artistName: 'Zemari One', cover: 'https://example.com/col1.jpg' }
   ]);
+  // Verify artwork resolution rule:
+  // - 'player' mode: Mezmur cover -> Zemari image -> Collection artwork -> ELM default
+  // - 'card' mode: Mezmur cover -> ELM default (triggers Title ፊደላት typographic fallback)
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_own'), cascadeIdx), 'https://example.com/own.jpg');
-  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_col'), cascadeIdx), 'https://example.com/col1.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_col'), cascadeIdx), 'https://example.com/zemari1.jpg');
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_zem'), cascadeIdx), 'https://example.com/zemari1.jpg');
   assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_def'), cascadeIdx), 'brand/elm-default-cover.svg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_own'), cascadeIdx, { mode: 'card' }), 'https://example.com/own.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(cascadeIdx.tracks.find(t => t.id === 'c_col'), cascadeIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
+  // Collection-only fallback when Zemari has no image
+  const colOnlyArtistId = makeArtistId('Zemari NoImg');
+  const colOnlyAlbumId = makeAlbumId(colOnlyArtistId, 'Col Only');
+  const colOnlyIdx = CatalogSchema.buildCatalogIndex([
+    { id: 'c_col_only', title: 'Col Only Track', artist: 'Zemari NoImg', album: 'Col Only' }
+  ], [], [
+    { id: colOnlyAlbumId, title: 'Col Only', artistId: colOnlyArtistId, artistName: 'Zemari NoImg', cover: 'https://example.com/col_only.jpg' }
+  ]);
+  assert.equal(CatalogSchema.resolveTrackCover(colOnlyIdx.tracks[0], colOnlyIdx, { mode: 'player' }), 'https://example.com/col_only.jpg');
+  assert.equal(CatalogSchema.resolveTrackCover(colOnlyIdx.tracks[0], colOnlyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
 
   // Verify changing/setting a Collection cover never overwrites or changes its Zemari's artwork
   const colArtistId = makeArtistId('Zemari Three');
@@ -1608,6 +1624,77 @@ async function run() {
     adminVideoJs.includes('bgMedia: {'),
     'admin-video-studio.js must match render.js & local-gpu-renderer.js schemas'
   );
+  console.log('   OK');
+
+  console.log('24. Testing EthiopianCalendar, Cultural Recommendations, Visual Diversity & Home Redesign...');
+  // Ethiopian date conversion: Sept 11, 2026 is Meskerem 1, 2019 E.C.
+  const ethEnkutatash = EthiopianCalendar.toEthiopianDate(new Date(2026, 8, 11));
+  assert.equal(ethEnkutatash.year, 2019);
+  assert.equal(ethEnkutatash.month, 1);
+  assert.equal(ethEnkutatash.day, 1);
+
+  // Ethiopian Easter 2018 E.C. (Gregorian April 12, 2026 -> Miazia 4, 2018)
+  const easter2018 = EthiopianCalendar.getEthiopianEasterDate(2018);
+  assert.equal(easter2018.year, 2018);
+  assert.equal(easter2018.month, 8);
+  assert.equal(easter2018.day, 4);
+  const easterSeason = EthiopianCalendar.getLiturgicalSeason(new Date(2026, 3, 12));
+  assert.equal(easterSeason.id, 'tinsae');
+
+  // Annual feast priority & Genna leap-year rule
+  const hidar12 = EthiopianCalendar.getDailyCommemorations({ year: 2019, month: 3, day: 12 });
+  assert.ok(hidar12.some(c => c.isAnnualFeast && c.am.includes('ኅዳር ሚካኤል')));
+  const gennaLeap = EthiopianCalendar.getDailyCommemorations({ year: 2016, month: 4, day: 28 });
+  assert.ok(gennaLeap.some(c => c.isAnnualFeast && c.am.includes('ልደት')));
+
+  // Admin overrides in CulturalContext
+  const overrideCtx = EthiopianCalendar.getCulturalContext(new Date(2026, 8, 11), {
+    saintOverride: 'ቅዱስ ጊዮርጊስ',
+    liturgicalSeasonOverride: 'Abiy Tsom / Great Lent (ዐቢይ ጾም)'
+  });
+  assert.equal(overrideCtx.primarySaint.am, 'ቅዱስ ጊዮርጊስ');
+  assert.equal(overrideCtx.season.nameAm, 'Abiy Tsom / Great Lent (ዐቢይ ጾም)');
+
+  // Cultural Recommendations & Visual Diversity
+  const culturalPool = [
+    { id: 'c1', title: 'ቅዱስ ሚካኤል', artist: 'Zemari A', cover: 'https://cdn.example.com/same.jpg', lrc: '[00:05.00]ሊቀ መላእክት ሚካኤል', feastOrDedication: 'Kidus Michael' },
+    { id: 'c2', title: 'የአእላፋት ዝማሬ 1', artist: 'Zemari B', cover: 'https://cdn.example.com/same.jpg', lrc: '[00:05.00]የአእላፋት ዝማሬ', album: 'የአእላፋት ዝማሬ' },
+    { id: 'c3', title: 'ትንሣኤ ሆነ', artist: 'Zemari C', cover: 'https://cdn.example.com/other.jpg', lrc: '[00:05.00]ክርስቶስ ተንሥአ እሙታን', liturgicalSeason: 'Tinsae / Easter (ትንሣኤ)' }
+  ];
+  const diversified = RecommendationEngine._enforceVisualDiversity([culturalPool[0], culturalPool[1], culturalPool[2]]);
+  assert.equal(diversified[0].id, 'c1');
+  assert.equal(diversified[1].id, 'c3', 'Visual diversity should separate consecutive identical covers');
+
+  const spotlightPinned = RecommendationEngine.getDayCommemorationSpotlight(culturalPool, {
+    siteConfig: { featuredTrackId: 'c3' }
+  });
+  assert.equal(spotlightPinned?.track?.id, 'c3');
+  assert.equal(spotlightPinned?.reason, 'pinned');
+
+  const trending = RecommendationEngine.getTrendingTracks(culturalPool, {
+    siteConfig: { trendingCollection: 'የአእላፋት ዝማሬ', boostedTrackIds: ['c2'] }
+  });
+  assert.equal(trending[0].id, 'c2');
+
+  const seasonal = RecommendationEngine.getSeasonalTracks(culturalPool, {
+    context: { season: { nameAm: 'ትንሣኤ', nameEn: 'Tinsae', keywords: ['ትንሣኤ', 'tinsae'] }, primarySaint: { keywords: [] } }
+  });
+  assert.equal(seasonal[0].id, 'c3');
+
+  // Home & Admin DOM/CSS checks
+  assert.ok(htmlIds.has('homeEthioContextBar') && htmlIds.has('heroSpotlightCard') && htmlIds.has('gridSeasonal') && htmlIds.has('gridTrending') && htmlIds.has('gridCollections'));
+  assert.ok(css.includes('.hero-spotlight-card') && css.includes('.elm-art-fallback') && css.includes('.jump-card-progress') && css.includes('.home-collections-grid'));
+
+  // Collections recommendation check
+  const sampleCatalogIdx = {
+    albums: [
+      { id: 'a1', title: 'Single', artistName: 'Zemari A', isSingle: true, tracks: [culturalPool[0]] },
+      { id: 'a2', title: 'የአእላፋት ዝማሬ', artistName: 'Zemari B', isSingle: false, cover: 'https://cdn.example.com/alb.jpg', tracks: [culturalPool[1], culturalPool[2]] }
+    ]
+  };
+  const recCollections = RecommendationEngine.getRecommendedCollections(sampleCatalogIdx, { allTracks: culturalPool });
+  assert.equal(recCollections.length, 1);
+  assert.equal(recCollections[0].id, 'a2');
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

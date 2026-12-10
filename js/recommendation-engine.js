@@ -10,6 +10,9 @@
  * 6. Zemari & Choir discovery grouping
  */
 
+import { CatalogSchema, isCustomCover } from './catalog-schema.js';
+import { EthiopianCalendar } from './ethiopian-calendar.js';
+
 export class RecommendationEngine {
   static _metaCache = new WeakMap();
 
@@ -172,13 +175,23 @@ export class RecommendationEngine {
     recentlyPlayed = [],
     currentTrack = null,
     activeVibe = 'all',
-    limit = 10
+    limit = 10,
+    siteConfig = null,
+    context = null,
+    catalogIndex = null
   } = {}) {
     if (!allTracks || allTracks.length === 0) return [];
 
     const favSet = new Set(favorites || []);
     const recentSet = new Set(recentlyPlayed || []);
     const recentList = recentlyPlayed || [];
+    const personalWeight = Number.isFinite(Number(siteConfig?.personalWeight))
+      ? Math.max(0, Math.min(3, Number(siteConfig.personalWeight)))
+      : 1;
+    const seasonalWeight = Number.isFinite(Number(siteConfig?.seasonalWeight))
+      ? Math.max(0, Math.min(3, Number(siteConfig.seasonalWeight)))
+      : 1;
+    const culturalCtx = context || EthiopianCalendar.getCulturalContext(new Date(), siteConfig);
 
     const {
       artistScores,
@@ -206,17 +219,21 @@ export class RecommendationEngine {
 
       // 2. Zemari / Choir Affinity
       if (artistName && artistScores[artistName]) {
-        score += Math.min(20, artistScores[artistName]);
+        score += Math.min(20, artistScores[artistName]) * personalWeight;
       }
 
       // 3. Hymn Category, Liturgical Season, Zema Mode & Vocal Style Affinity
       const catKey = String(track.hymnCategory || track.genre || '').trim().toLowerCase();
       if (catKey && categoryScores[catKey]) {
-        score += Math.min(18, categoryScores[catKey] * 1.1);
+        score += Math.min(18, categoryScores[catKey] * 1.1) * personalWeight;
       }
       const seasonKey = String(track.liturgicalSeason || '').trim().toLowerCase();
       if (seasonKey && seasonScores[seasonKey] && !seasonKey.includes('year-round')) {
-        score += Math.min(14, seasonScores[seasonKey]);
+        score += Math.min(14, seasonScores[seasonKey]) * personalWeight;
+      }
+      // Subtle alignment with active liturgical season
+      if (culturalCtx?.season?.keywords?.length) {
+        score += Math.min(10, this._scoreKeywordMatch(track, culturalCtx.season.keywords) * 0.45) * seasonalWeight;
       }
       const zemaKey = String(track.zemaMode || '').trim().toLowerCase();
       if (zemaKey && zemaScores[zemaKey]) {
@@ -285,7 +302,331 @@ export class RecommendationEngine {
     }
 
     filtered.sort((a, b) => b.score - a.score);
-    return filtered.map(item => item.track).slice(0, limit);
+    const ranked = filtered.map(item => item.track);
+    const diversityEnabled = siteConfig?.diversityEnabled !== false;
+    const finalPool = diversityEnabled
+      ? this._enforceVisualDiversity(ranked, catalogIndex)
+      : ranked;
+    return finalPool.slice(0, limit);
+  }
+
+  /**
+   * Score how strongly a track matches a list of Amharic/English cultural keywords.
+   */
+  static _scoreKeywordMatch(track, keywords = []) {
+    if (!track || !Array.isArray(keywords) || keywords.length === 0) return 0;
+    const metaFields = [
+      track.feastOrDedication || '',
+      track.liturgicalSeason || '',
+      track.hymnCategory || track.genre || '',
+      Array.isArray(track.tags) ? track.tags.join(' ') : (track.tags || ''),
+      track.album || '',
+      track.title || '',
+      track.titleEn || ''
+    ].join(' ').toLowerCase();
+    const lrcText = String(track.lrc || '').slice(0, 1200).toLowerCase();
+
+    let hits = 0;
+    for (const rawKw of keywords) {
+      const kw = String(rawKw || '').trim().toLowerCase();
+      if (!kw || kw.length < 2) continue;
+      if (metaFields.includes(kw)) hits += 8;
+      else if (lrcText.includes(kw)) hits += 4;
+    }
+    return hits;
+  }
+
+  /**
+   * Post-process a ranked list so consecutive cards don't repeat the exact same
+   * custom cover art or same Zemari back-to-back when distinct alternatives exist.
+   */
+  static _enforceVisualDiversity(tracks = [], catalogIndex = null, lookahead = 6) {
+    if (!Array.isArray(tracks) || tracks.length <= 2) return tracks || [];
+    const pool = [...tracks];
+    const result = [];
+
+    while (pool.length > 0) {
+      if (result.length === 0) {
+        result.push(pool.shift());
+        continue;
+      }
+      const prev = result[result.length - 1];
+      const prevCover = CatalogSchema.resolveTrackCover(prev, catalogIndex);
+      const prevHasCustom = isCustomCover(prevCover);
+      const prevArtist = String(prev.artist || '').trim().toLowerCase();
+
+      let chosenIdx = 0;
+      const maxSearch = Math.min(pool.length, lookahead);
+      for (let i = 0; i < maxSearch; i++) {
+        const cand = pool[i];
+        const candCover = CatalogSchema.resolveTrackCover(cand, catalogIndex);
+        const candHasCustom = isCustomCover(candCover);
+        const candArtist = String(cand.artist || '').trim().toLowerCase();
+
+        const sameCover = prevHasCustom && candHasCustom && candCover === prevCover;
+        const sameArtist = prevArtist && candArtist && candArtist === prevArtist;
+        if (!sameCover && !sameArtist) {
+          chosenIdx = i;
+          break;
+        }
+      }
+      result.push(pool.splice(chosenIdx, 1)[0]);
+    }
+    return result;
+  }
+
+  /**
+   * Devotional Hero Spotlight (የዕለቱ ቅዱስና መዝሙር)
+   * Honors Admin featuredTrackId override, otherwise promotes annual feasts (2.0x)
+   * and 30-day monthly saint commemorations with synced LRC priority.
+   */
+  static getDayCommemorationSpotlight(allTracks, {
+    context = null,
+    siteConfig = null,
+    recentlyPlayed = [],
+    currentTrack = null,
+    catalogIndex = null
+  } = {}) {
+    if (!allTracks || allTracks.length === 0) return null;
+    const culturalCtx = context || EthiopianCalendar.getCulturalContext(new Date(), siteConfig);
+    const trackMap = this._buildTrackIndex(allTracks);
+
+    // 1. Admin pinned track override
+    if (siteConfig?.featuredTrackId && trackMap.has(siteConfig.featuredTrackId)) {
+      const pinned = trackMap.get(siteConfig.featuredTrackId);
+      return {
+        track: pinned,
+        reason: 'pinned',
+        commemoration: culturalCtx.primarySaint,
+        context: culturalCtx
+      };
+    }
+
+    const commemorations = culturalCtx.commemorations || [];
+    const seasonKws = culturalCtx.season?.keywords || [];
+    const recentFirst = Array.isArray(recentlyPlayed) && recentlyPlayed.length > 0 ? recentlyPlayed[0] : null;
+
+    let bestTrack = null;
+    let bestScore = -Infinity;
+    let matchedCommemoration = culturalCtx.primarySaint;
+
+    for (const track of allTracks) {
+      let score = 0;
+      let trackBestComm = culturalCtx.primarySaint;
+      let trackCommScore = 0;
+
+      for (const comm of commemorations) {
+        const rawMatch = this._scoreKeywordMatch(track, comm.keywords);
+        const weightedMatch = comm.isAnnualFeast ? rawMatch * 2.0 : rawMatch;
+        if (weightedMatch > trackCommScore) {
+          trackCommScore = weightedMatch;
+          trackBestComm = comm;
+        }
+      }
+      score += trackCommScore;
+
+      // Seasonal alignment bonus
+      score += this._scoreKeywordMatch(track, seasonKws) * 0.6;
+
+      // Synced LRC priority so Hero Spotlight always showcases live lyric preview
+      if (track.lrc && typeof track.lrc === 'string' && track.lrc.trim().length > 30) {
+        score += 18;
+      }
+
+      // Custom artwork bonus
+      const cover = CatalogSchema.resolveTrackCover(track, catalogIndex);
+      if (isCustomCover(cover)) score += 4;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestTrack = track;
+        matchedCommemoration = trackBestComm;
+      }
+    }
+
+    return bestTrack ? {
+      track: bestTrack,
+      reason: matchedCommemoration?.isAnnualFeast ? 'annual_feast' : 'daily_saint',
+      commemoration: matchedCommemoration,
+      context: culturalCtx
+    } : null;
+  }
+
+  /**
+   * Seasonal & Liturgical Selections (የሰሞኑ ወቅታዊ)
+   */
+  static getSeasonalTracks(allTracks, {
+    context = null,
+    siteConfig = null,
+    limit = 8,
+    catalogIndex = null
+  } = {}) {
+    if (!allTracks || allTracks.length === 0) return [];
+    const culturalCtx = context || EthiopianCalendar.getCulturalContext(new Date(), siteConfig);
+    const season = culturalCtx.season;
+    const seasonalWeight = Number.isFinite(Number(siteConfig?.seasonalWeight))
+      ? Math.max(0, Math.min(3, Number(siteConfig.seasonalWeight)))
+      : 1;
+    const pinnedSet = new Set(Array.isArray(siteConfig?.pinnedSeasonalTrackIds) ? siteConfig.pinnedSeasonalTrackIds : []);
+    const seasonKws = season?.keywords || [];
+    const saintKws = culturalCtx.primarySaint?.keywords || [];
+
+    const scored = allTracks.map(track => {
+      let score = 0;
+      if (pinnedSet.has(track.id)) score += 60;
+      score += this._scoreKeywordMatch(track, seasonKws) * 1.4 * seasonalWeight;
+      score += this._scoreKeywordMatch(track, saintKws) * 0.5;
+      if (track.lrc && typeof track.lrc === 'string' && track.lrc.length > 25) score += 6;
+      if (isCustomCover(CatalogSchema.resolveTrackCover(track, catalogIndex))) score += 2;
+      return { track, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const ranked = scored.map(s => s.track);
+    const diversityEnabled = siteConfig?.diversityEnabled !== false;
+    return (diversityEnabled ? this._enforceVisualDiversity(ranked, catalogIndex) : ranked).slice(0, limit);
+  }
+
+  /**
+   * Collections Shelf (የመዝሙር ስብስቦች)
+   * Surfaces active Zemariyan collections and related multi-track albums.
+   */
+  static getRecommendedCollections(catalogIndex, {
+    allTracks = [],
+    favorites = [],
+    recentlyPlayed = [],
+    currentTrack = null,
+    limit = 8
+  } = {}) {
+    const albums = Array.isArray(catalogIndex?.albums) ? catalogIndex.albums : [];
+    const realCollections = albums.filter(a => a && !a.isSingle && Array.isArray(a.tracks) && a.tracks.length > 0);
+    if (realCollections.length === 0) return [];
+
+    const { artistScores } = this._buildUserAffinityProfile(allTracks, { favorites, recentlyPlayed, currentTrack });
+    const activeArtistId = currentTrack?.artistId || '';
+
+    const scored = realCollections.map(album => {
+      let score = 0;
+      const artistKey = String(album.artistName || '').trim().toLowerCase();
+      if (artistKey && artistScores[artistKey]) {
+        score += Math.min(30, artistScores[artistKey]);
+      }
+      if (activeArtistId && album.artistId === activeArtistId) {
+        score += 18;
+      }
+      score += Math.min(12, (album.tracks?.length || 0) * 1.5);
+      if (isCustomCover(album.cover)) score += 6;
+      return { album, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.map(s => s.album).slice(0, limit);
+  }
+
+  /**
+   * Community Momentum & Trending Now (በሕዝብ ዘንድ ተወዳጅ)
+   * Combines Admin boostedTrackIds, trendingCollection (e.g. የአእላፋት ዝማሬ),
+   * published analytics trendingSnapshot, LRC richness, and recency.
+   */
+  static getTrendingTracks(allTracks, {
+    siteConfig = null,
+    limit = 8,
+    catalogIndex = null
+  } = {}) {
+    if (!allTracks || allTracks.length === 0) return [];
+    const boostedSet = new Set(Array.isArray(siteConfig?.boostedTrackIds) ? siteConfig.boostedTrackIds : []);
+    const trendingCollection = String(siteConfig?.trendingCollection || '').trim().toLowerCase();
+    const trendingWeight = Number.isFinite(Number(siteConfig?.trendingWeight))
+      ? Math.max(0, Math.min(3, Number(siteConfig.trendingWeight)))
+      : 1;
+
+    const playMap = new Map();
+    if (Array.isArray(siteConfig?.trendingSnapshot)) {
+      for (const item of siteConfig.trendingSnapshot) {
+        if (item && item.id) {
+          playMap.set(item.id, Number(item.plays) || 0);
+        }
+      }
+    }
+
+    const nowMs = Date.now();
+    const scored = allTracks.map(track => {
+      let score = 0;
+
+      // 1. Admin Boosted Track
+      if (boostedSet.has(track.id)) score += 50 * trendingWeight;
+
+      // 2. Admin Trending Collection / Tag match (e.g., የአእላፋት ዝማሬ)
+      if (trendingCollection) {
+        const hay = `${track.album || ''} ${track.title || ''} ${track.titleEn || ''} ${Array.isArray(track.tags) ? track.tags.join(' ') : (track.tags || '')}`.toLowerCase();
+        if (hay.includes(trendingCollection)) score += 32 * trendingWeight;
+      }
+
+      // 3. Community play count momentum from published snapshot
+      const plays = playMap.get(track.id) || Number(track.playCount) || 0;
+      if (plays > 0) {
+        score += Math.min(35, Math.log10(plays + 1) * 14) * trendingWeight;
+      }
+
+      // 4. Newly synced LRC richness
+      if (track.lrc && typeof track.lrc === 'string' && track.lrc.length > 40) {
+        score += 10;
+        if (track.lrc.length > 200) score += 4;
+      }
+
+      // 5. Recent catalog freshness (within last 30 days)
+      const ts = track.updatedAt?.seconds
+        ? track.updatedAt.seconds * 1000
+        : (track.createdAt?.seconds ? track.createdAt.seconds * 1000 : 0);
+      if (ts > 0) {
+        const ageDays = Math.max(0, (nowMs - ts) / 86400000);
+        if (ageDays < 30) score += (30 - ageDays) * 0.3;
+      }
+
+      if (isCustomCover(CatalogSchema.resolveTrackCover(track, catalogIndex))) score += 2;
+      return { track, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const ranked = scored.map(s => s.track);
+    const diversityEnabled = siteConfig?.diversityEnabled !== false;
+    return (diversityEnabled ? this._enforceVisualDiversity(ranked, catalogIndex) : ranked).slice(0, limit);
+  }
+
+  /**
+   * Collections Shelf (የመዝሙር ስብስቦች)
+   * Surfaces active Zemariyan collections and related multi-track albums.
+   */
+  static getRecommendedCollections(catalogIndex, {
+    allTracks = [],
+    favorites = [],
+    recentlyPlayed = [],
+    currentTrack = null,
+    limit = 8
+  } = {}) {
+    const albums = Array.isArray(catalogIndex?.albums) ? catalogIndex.albums : [];
+    const realCollections = albums.filter(a => a && !a.isSingle && Array.isArray(a.tracks) && a.tracks.length > 0);
+    if (realCollections.length === 0) return [];
+
+    const { artistScores } = this._buildUserAffinityProfile(allTracks, { favorites, recentlyPlayed, currentTrack });
+    const activeArtistId = currentTrack?.artistId || '';
+
+    const scored = realCollections.map(album => {
+      let score = 0;
+      const artistKey = String(album.artistName || '').trim().toLowerCase();
+      if (artistKey && artistScores[artistKey]) {
+        score += Math.min(30, artistScores[artistKey]);
+      }
+      if (activeArtistId && album.artistId === activeArtistId) {
+        score += 18;
+      }
+      score += Math.min(12, (album.tracks?.length || 0) * 1.5);
+      if (isCustomCover(album.cover)) score += 6;
+      return { album, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.map(s => s.album).slice(0, limit);
   }
 
   /**

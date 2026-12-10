@@ -249,6 +249,49 @@ export const Storage = {
     } catch {}
   },
 
+  getTrackProgressMap() {
+    try {
+      const raw = localStorage.getItem('elm_track_progress_v1');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+
+  saveTrackProgress(trackId, positionSec, durationSec = 0) {
+    if (!trackId) return;
+    try {
+      const pos = Math.max(0, Number(positionSec) || 0);
+      const dur = Math.max(0, Number(durationSec) || 0);
+      const map = this.getTrackProgressMap();
+
+      if (dur > 0 && pos >= dur - 3) {
+        delete map[trackId];
+      } else if (pos >= 2) {
+        map[trackId] = {
+          pos: Math.floor(pos),
+          dur: Math.floor(dur),
+          updatedAt: Date.now()
+        };
+      }
+
+      const entries = Object.entries(map)
+        .sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0))
+        .slice(0, 40);
+      localStorage.setItem('elm_track_progress_v1', JSON.stringify(Object.fromEntries(entries)));
+    } catch {}
+  },
+
+  getTrackProgressRatio(trackId) {
+    if (!trackId) return 0;
+    const entry = this.getTrackProgressMap()[trackId];
+    if (!entry || !entry.dur || entry.dur <= 0 || !entry.pos) return 0;
+    const ratio = entry.pos / entry.dur;
+    if (!Number.isFinite(ratio) || ratio <= 0.01) return 0;
+    return Math.min(0.98, ratio);
+  },
+
   getLastQueueIds() {
     try {
       const raw = localStorage.getItem('ethio_lyrics_last_queue_ids');

@@ -871,11 +871,94 @@
                   <span>Enable AI Stem Separation</span>
                 </label>
                 <div class="video-studio-field">
-                  <label for="ctrlFeaturedTrackId">Featured Track Override (Optional)</label>
+                  <label for="ctrlFeaturedTrackId">Featured Track Override (Hero Spotlight)</label>
                   <select id="ctrlFeaturedTrackId" class="form-select">
                     <option value="">Auto (Recommendation Engine)</option>
                   </select>
                 </div>
+              </div>
+
+              <div class="video-studio-option-group">
+                <div class="video-studio-group-title">Cultural &amp; Hero Spotlight Controls</div>
+                <div class="video-studio-field">
+                  <label for="ctrlHeroCustomBadge">Hero Spotlight Badge Override (Optional)</label>
+                  <input id="ctrlHeroCustomBadge" type="text" class="form-input" maxlength="120" placeholder="e.g. የዕለቱ ልዩ መዝሙር">
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlSaintOverride">Daily Saint / Commemoration Override</label>
+                  <input id="ctrlSaintOverride" type="text" class="form-input" maxlength="120" placeholder="Auto (Ethiopian Calendar 30-day cycle)">
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlSeasonOverride">Liturgical Season Override</label>
+                  <select id="ctrlSeasonOverride" class="form-select">
+                    <option value="">Auto (Ethiopian Liturgical Calendar)</option>
+                  </select>
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlTrendingCollection">Trending Collection / Tag Spotlight</label>
+                  <input id="ctrlTrendingCollection" type="text" class="form-input" maxlength="120" placeholder="e.g. የአእላፋት ዝማሬ">
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlBoostedTrackIds">Boosted Trending Mezmurs (Hold Ctrl/Cmd to multi-select, max 15)</label>
+                  <select id="ctrlBoostedTrackIds" class="form-select" multiple size="5"></select>
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlPinnedSeasonalTrackIds">Pinned Seasonal Mezmurs (Hold Ctrl/Cmd to multi-select, max 10)</label>
+                  <select id="ctrlPinnedSeasonalTrackIds" class="form-select" multiple size="4"></select>
+                </div>
+              </div>
+
+              <div class="video-studio-option-group">
+                <div class="video-studio-group-title">Recommendation Weights &amp; Home Shelves</div>
+                <div class="video-studio-field">
+                  <label for="ctrlSeasonalWeight">Seasonal Weight (0.0 – 3.0)</label>
+                  <input id="ctrlSeasonalWeight" type="number" class="form-input" min="0" max="3" step="0.1" value="1">
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlTrendingWeight">Trending Weight (0.0 – 3.0)</label>
+                  <input id="ctrlTrendingWeight" type="number" class="form-input" min="0" max="3" step="0.1" value="1">
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlPersonalWeight">Personal Affinity Weight (0.0 – 3.0)</label>
+                  <input id="ctrlPersonalWeight" type="number" class="form-input" min="0" max="3" step="0.1" value="1">
+                </div>
+                <label class="video-studio-check-row">
+                  <input id="ctrlDiversityEnabled" type="checkbox" checked>
+                  <span>Enforce Visual Cover &amp; Zemari Diversity</span>
+                </label>
+                <div class="video-studio-field" style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+                  <span id="ctrlTrendingSnapshotStatus" style="font-size:0.78rem; opacity:0.8;">No trending snapshot synced yet</span>
+                  <button id="btnSyncTrendingSnapshot" type="button" class="btn-secondary btn-xs">Sync Trending from Analytics</button>
+                </div>
+                <hr style="border-color:rgba(255,255,255,0.08); margin:0.4rem 0;">
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowHeroSpotlight" type="checkbox" checked>
+                  <span>Show Hero Spotlight</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowSeasonalShelf" type="checkbox" checked>
+                  <span>Show Seasonal &amp; Liturgical Shelf</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowTrendingShelf" type="checkbox" checked>
+                  <span>Show Trending Now Shelf</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowContinueListening" type="checkbox" checked>
+                  <span>Show Continue Listening Shelf</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowChosenForYou" type="checkbox" checked>
+                  <span>Show Chosen For You Shelf</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowZemariyanRow" type="checkbox" checked>
+                  <span>Show Zemariyan &amp; Choirs Row</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlShowRecentlyAdded" type="checkbox" checked>
+                  <span>Show Recently Added Shelf</span>
+                </label>
               </div>
             </div>
           </form>
