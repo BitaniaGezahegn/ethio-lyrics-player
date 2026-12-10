@@ -1196,6 +1196,9 @@ export const FirebaseService = {
     if (!db) throw new Error('Firestore not initialized');
     const colRef = collection(db, 'submissions');
     const user = this.getCurrentUser();
+    if (!user) {
+      throw new Error('Please sign in with Google to submit edits or mezmurs.');
+    }
 
     const artist = String(submission.artist || 'Unknown Zemari').trim().slice(0, 200) || 'Unknown Zemari';
     const artistEn = String(submission.artistEn || artist).trim().slice(0, 200) || artist;
@@ -1253,8 +1256,8 @@ export const FirebaseService = {
       audioFileName: String(submission.audioFileName || '').slice(0, 300),
       localSourceTrackId: submission.localSourceTrackId || null,
       contributorNote: String(submission.contributorNote || '').slice(0, 2000),
-      submittedByEmail: (user && user.email) ? user.email : 'Anonymous Visitor',
-      submittedByName: user ? String(user.displayName || 'Visitor').slice(0, 200) : 'Visitor',
+      submittedByEmail: user.email || user.uid,
+      submittedByName: String(user.displayName || 'Contributor').slice(0, 200),
       submittedAt: serverTimestamp(),
       status: 'pending' // pending | approved | rejected
     };

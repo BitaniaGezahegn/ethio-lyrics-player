@@ -191,7 +191,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v120';
+    this.cacheVersion = 'v121';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -5616,8 +5616,29 @@ class LyricsApp {
     return true;
   }
 
+  async _promptSignInForEdits(message = 'Please sign in with Google to suggest edits or submit to the community archive.') {
+    const ok = await AppDialog.confirm({
+      title: 'Sign In Required',
+      message,
+      confirmText: 'Sign In with Google',
+      cancelText: 'Cancel'
+    });
+    if (ok) {
+      try {
+        await FirebaseService.loginWithGoogle();
+      } catch (err) {
+        this.showToast(err?.message || 'Sign-in cancelled.');
+      }
+    }
+  }
+
   openEditEntityModal(kind, entity) {
     if (!this.editEntityModal || !entity) return;
+    const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
+    if (hasCloudTracks && !this.currentUser) {
+      this._promptSignInForEdits('Please sign in with Google to suggest edits for public Zemariyan or Collections.');
+      return;
+    }
     this._editingEntityKind = kind;
     this._editingEntityTarget = entity;
     this._editEntityCoverFile = null;
@@ -5634,10 +5655,9 @@ class LyricsApp {
       this.inputEntityCoverUrl.value = isHttp ? entity.cover : '';
     }
 
-    const hasCloudTracks = (entity.tracks || []).some(t => this.publicTracks.some(p => p.id === t.id));
     const needsAdminReview = hasCloudTracks;
     this._editEntityBtnLabel = needsAdminReview
-      ? (this.currentUser ? 'Submit for Admin Review' : 'Save Locally')
+      ? 'Submit for Admin Review'
       : 'Save Changes';
     if (this.btnSaveEntityEdit) {
       this.btnSaveEntityEdit.textContent = this._editEntityBtnLabel;
@@ -8477,6 +8497,10 @@ class LyricsApp {
 
   openEditSongReviewModal(track) {
     if (!track || !this.editSongReviewModal) return;
+    if (!this.currentUser) {
+      this._promptSignInForEdits('Please sign in with Google to suggest edits or add lyrics to a Mezmur.');
+      return;
+    }
     this._editingReviewTrack = track;
     this._clearEditReviewCoverSelection();
 
@@ -8688,6 +8712,10 @@ class LyricsApp {
     let resolvedCover = urlCover || 'brand/elm-default-cover.svg';
 
     try {
+      if (!this.currentUser) {
+        await this._promptSignInForEdits('Please sign in with Google to submit your suggested edits.');
+        return;
+      }
       if (this._siteConfig?.enableSubmissions === false) {
         throw new Error('Community submissions are temporarily paused.');
       }

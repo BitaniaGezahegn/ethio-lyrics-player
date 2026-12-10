@@ -33,20 +33,20 @@ rules_version = '2';
 //       hymnCategory, liturgicalSeason, feastOrDedication, zemaMode,
 //       vocalStyle, language, devotionalMood, era, composer,
 //       scriptureReference, churchDebir, externalUrl, tags, trackNumber,
-//       year, cover, discCenter, duration, lrc, audioUrl,
+//       year, cover, discCenter, duration, lrc, lrcEn, audioUrl,
 //       localSourceTrackId, publishedBy, artistBio, artistCover,
 //       createdAt (immutable after create), updatedAt (== request.time)
 //
 // Collection: submissions/{submissionId}
 //   Contains PII (submittedByEmail, submittedByName).
-//   Admin-only read, update, delete; Community create (auth or anon).
+//   Admin-only read, update, delete; Authenticated community create.
 //   Fields:
 //     - type: string in ['new_song', 'metadata_edit', 'artist_edit', 'album_edit']
 //     - status: 'pending' on create ('pending' | 'approved' | 'rejected' on admin update)
 //     - submittedAt: timestamp (== request.time on create, immutable)
-//     - submittedByEmail: auth token email (if signed in) or 'Anonymous Visitor'
-//     - title (1..200), artist (1..200), lrc (<= 60000), contributorNote (<= 2000),
-//       and catalog metadata fields
+//     - submittedByEmail: auth token email (or non-empty string if token has no email)
+//     - title (1..200), artist (1..200), lrc (<= 60000), lrcEn (optional, <= 60000),
+//       contributorNote (<= 2000), and catalog metadata fields
 //
 // Collection: user_sync/{userId}
 //   Private per-user sync document (favorites, history, playlists, prefs).
@@ -183,7 +183,7 @@ service cloud.firestore {
                'feastOrDedication', 'zemaMode', 'vocalStyle', 'language',
                'devotionalMood', 'era', 'composer', 'scriptureReference',
                'churchDebir', 'externalUrl', 'tags', 'trackNumber', 'year',
-               'cover', 'discCenter', 'duration', 'lrc', 'audioUrl',
+               'cover', 'discCenter', 'duration', 'lrc', 'lrcEn', 'audioUrl',
                'localSourceTrackId', 'publishedBy', 'artistBio', 'artistCover',
                'artistPrefixes', 'createdAt', 'updatedAt'
              ]) &&
@@ -215,6 +215,7 @@ service cloud.firestore {
              isOptionalString(data, 'discCenter', 1000) &&
              (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 86400)) &&
              isOptionalString(data, 'lrc', 60000) &&
+             isOptionalString(data, 'lrcEn', 60000) &&
              isOptionalString(data, 'audioUrl', 1000) &&
              isOptionalNullableString(data, 'localSourceTrackId', 200) &&
              isOptionalString(data, 'publishedBy', 200) &&
@@ -294,7 +295,7 @@ service cloud.firestore {
                'liturgicalSeason', 'feastOrDedication', 'zemaMode', 'vocalStyle',
                'language', 'devotionalMood', 'era', 'composer',
                'scriptureReference', 'churchDebir', 'externalUrl', 'tags',
-               'trackNumber', 'year', 'cover', 'lrc', 'audioUrl', 'audioFileName',
+               'trackNumber', 'year', 'cover', 'lrc', 'lrcEn', 'audioUrl', 'audioFileName',
                'localSourceTrackId', 'contributorNote', 'submittedByEmail',
                'submittedByName', 'submittedAt', 'status'
              ]) &&
@@ -320,25 +321,26 @@ service cloud.firestore {
              isOptionalList(data, 'tags', 30) &&
              (tn == null || tn is number) &&
              data.lrc is string && data.lrc.size() <= 60000 &&
+             isOptionalString(data, 'lrcEn', 60000) &&
              data.contributorNote is string && data.contributorNote.size() <= 2000 &&
              isValidString(data.submittedByEmail, 1, 320) &&
              data.submittedByName is string && data.submittedByName.size() <= 200;
     }
 
     function isValidSubmissionCreate(data) {
-      return 'status' in data &&
+      return isAuthenticated() &&
+             'status' in data &&
              data.status == 'pending' &&
              'submittedAt' in data &&
              data.submittedAt == request.time &&
              'submittedByEmail' in data &&
              data.submittedByEmail is string &&
+             data.submittedByEmail.size() >= 1 &&
              (
-               (isAuthenticated() &&
-                'email' in request.auth.token &&
-                request.auth.token.email is string &&
-                data.submittedByEmail.lower() == request.auth.token.email.lower()) ||
-               (!isAuthenticated() &&
-                data.submittedByEmail == 'Anonymous Visitor')
+               !('email' in request.auth.token) ||
+               !(request.auth.token.email is string) ||
+               request.auth.token.email.size() == 0 ||
+               data.submittedByEmail.lower() == request.auth.token.email.lower()
              ) &&
              isValidSubmissionBase(data);
     }
@@ -713,7 +715,7 @@ service cloud.firestore {
     // Community Submissions Queue (contains submitter PII)
     match /submissions/{submissionId} {
       allow read: if isAdmin();
-      allow create: if isValidSubmissionCreate(request.resource.data);
+      allow create: if isAuthenticated() && isValidSubmissionCreate(request.resource.data);
       allow update: if isAdmin() && isValidSubmissionUpdate(request.resource.data, resource.data);
       allow delete: if isAdmin();
     }
