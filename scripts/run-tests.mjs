@@ -565,6 +565,15 @@ async function run() {
       artistEn: 'Aster Aweke',
       album: 'Hagere',
       lyrics: '[00:08.00]Memories flow through the night'
+    },
+    {
+      id: 'q3',
+      title: 'አምንሀለሁ',
+      titleEn: 'Amnihalehu',
+      artist: 'ዘማሪ',
+      artistEn: 'Zemari',
+      album: 'Single',
+      lrc: '[00:42.50]በምሕረትህ ብዛት ቆሜአለሁ'
     }
   ];
   const enSearch = searchCatalog(searchPool, 'weleta');
@@ -577,6 +586,11 @@ async function run() {
   assert.equal(lrcSearch.results.length, 1);
   assert.equal(lrcSearch.results[0].matchType, 'lyrics');
   assert.equal(lrcSearch.results[0].matchedLyric.time, 8);
+  const lrcFieldSearch = searchCatalog(searchPool, 'በምሕረትህ ብዛት');
+  assert.equal(lrcFieldSearch.results.length, 1);
+  assert.equal(lrcFieldSearch.results[0].track.id, 'q3');
+  assert.equal(lrcFieldSearch.results[0].matchType, 'lyrics');
+  assert.equal(lrcFieldSearch.results[0].matchedLyric.time, 42.5);
   const amSearch = searchCatalog(searchPool, 'ተረጋጋ');
   assert.equal(amSearch.results[0].track.id, 'q1');
   assert.equal(amSearch.results[0].matchedLyric.time, 12);

@@ -23,11 +23,14 @@ export function normalizeSearchText(value) {
  * @returns {{ text: string, time: number, lineIndex: number } | null}
  */
 export function findMatchingLyricSnippet(track, normalizedQuery) {
-  if (!track || !normalizedQuery || typeof track.lyrics !== 'string' || !track.lyrics.trim()) {
+  const rawLyrics = (typeof track?.lrc === 'string' && track.lrc.trim())
+    ? track.lrc
+    : (typeof track?.lyrics === 'string' ? track.lyrics : '');
+  if (!track || !normalizedQuery || !rawLyrics.trim()) {
     return null;
   }
 
-  const parsed = LyricsParser.parse(track.lyrics);
+  const parsed = LyricsParser.parse(rawLyrics);
   if (parsed.length > 0) {
     for (let i = 0; i < parsed.length; i++) {
       const line = parsed[i];
@@ -43,7 +46,7 @@ export function findMatchingLyricSnippet(track, normalizedQuery) {
     return null;
   }
 
-  const rawLines = track.lyrics.split(/\r?\n/);
+  const rawLines = rawLyrics.split(/\r?\n/);
   for (let i = 0; i < rawLines.length; i++) {
     const clean = rawLines[i].replace(/\[[^\]]*\]/g, '').trim();
     if (!clean) continue;
