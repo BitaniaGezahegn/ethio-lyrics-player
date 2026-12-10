@@ -3140,12 +3140,12 @@ class AdminDashboardApp {
       this.adminHeroTopRecsList.innerHTML = ranked.map(({ track, score }) => {
         const isSelected = previewConfig.featuredTrackId === track.id || (!previewConfig.featuredTrackId && spotlight?.track?.id === track.id);
         return `
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.35rem 0.5rem; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
-            <div style="min-width:0; flex:1;">
-              <div style="font-size:0.82rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(track.title)}</div>
-              <div style="font-size:0.72rem; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(track.artist)} • Score ${Math.round(score)}${track.lrc ? ' • Synced' : ''}</div>
+          <div class="admin-hero-rec-item">
+            <div class="admin-hero-rec-info">
+              <div class="admin-hero-rec-title">${escapeHtml(track.title)}</div>
+              <div class="admin-hero-rec-meta">${escapeHtml(track.artist)} • Score ${Math.round(score)}${track.lrc ? ' • Synced LRC' : ''}</div>
             </div>
-            <button type="button" class="btn-secondary btn-xs btn-pin-hero-rec" data-track-id="${escapeHtml(track.id)}" ${isSelected ? 'disabled' : ''}>
+            <button type="button" class="btn-secondary btn-xs btn-pin-hero-rec admin-hero-rec-button" data-track-id="${escapeHtml(track.id)}" ${isSelected ? 'disabled' : ''}>
               ${isSelected ? 'Featured' : 'Feature'}
             </button>
           </div>
@@ -3162,7 +3162,87 @@ class AdminDashboardApp {
           }
         });
       });
+
+      // Setup search functionality
+      if (this.adminHeroSearchInput) {
+        this.adminHeroSearchInput.addEventListener('input', (e) => {
+          const query = e.target.value.trim().toLowerCase();
+          this._filterHeroRecsList(query, ranked, previewConfig, spotlight);
+        });
+      }
     }
+  }
+
+  _filterHeroRecsList(query, ranked, previewConfig, spotlight) {
+    if (!this.adminHeroTopRecsList) return;
+    
+    // If query is empty, show top 5 recommendations
+    if (!query) {
+      this.adminHeroTopRecsList.innerHTML = ranked.map(({ track, score }) => {
+        const isSelected = previewConfig.featuredTrackId === track.id || (!previewConfig.featuredTrackId && spotlight?.track?.id === track.id);
+        return `
+          <div class="admin-hero-rec-item">
+            <div class="admin-hero-rec-info">
+              <div class="admin-hero-rec-title">${escapeHtml(track.title)}</div>
+              <div class="admin-hero-rec-meta">${escapeHtml(track.artist)} • Score ${Math.round(ranked.find(r => r.track.id === track.id)?.score || 0)}${track.lrc ? ' • Synced LRC' : ''}</div>
+            </div>
+            <button type="button" class="btn-secondary btn-xs btn-pin-hero-rec admin-hero-rec-button" data-track-id="${escapeHtml(track.id)}" ${isSelected ? 'disabled' : ''}>
+              ${isSelected ? 'Featured' : 'Feature'}
+            </button>
+          </div>
+        `;
+      }).join('');
+      this._attachHeroRecListeners();
+      return;
+    }
+
+    // Search catalog for matching mezmurs
+    const allTracks = [...(this.catalogIndex?.tracks || this.tracks || [])];
+    const filtered = allTracks
+      .filter(track => {
+        const titleMatch = (track.title || '').toLowerCase().includes(query);
+        const artistMatch = (track.artist || '').toLowerCase().includes(query);
+        return titleMatch || artistMatch;
+      })
+      .slice(0, 10);
+
+    if (filtered.length === 0) {
+      this.adminHeroTopRecsList.innerHTML = '<div style="padding: 1rem; text-align: center; opacity: 0.65; font-size: 0.84rem;">No mezmurs found matching your search.</div>';
+      return;
+    }
+
+    this.adminHeroTopRecsList.innerHTML = filtered.map((track) => {
+      const isSelected = previewConfig.featuredTrackId === track.id || (!previewConfig.featuredTrackId && spotlight?.track?.id === track.id);
+      return `
+        <div class="admin-hero-rec-item">
+          <div class="admin-hero-rec-info">
+            <div class="admin-hero-rec-title">${escapeHtml(track.title)}</div>
+            <div class="admin-hero-rec-meta">${escapeHtml(track.artist)}${track.lrc ? ' • Synced LRC' : ''}</div>
+          </div>
+          <button type="button" class="btn-secondary btn-xs btn-pin-hero-rec admin-hero-rec-button" data-track-id="${escapeHtml(track.id)}" ${isSelected ? 'disabled' : ''}>
+            ${isSelected ? 'Featured' : 'Feature'}
+          </button>
+        </div>
+      `;
+    }).join('');
+    
+    this._attachHeroRecListeners();
+  }
+
+  _attachHeroRecListeners() {
+    if (!this.adminHeroTopRecsList) return;
+    this.adminHeroTopRecsList.querySelectorAll('.btn-pin-hero-rec').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tid = btn.getAttribute('data-track-id') || '';
+        if (this.ctrlFeaturedTrackId) {
+          this.ctrlFeaturedTrackId.value = tid;
+          CustomDropdown.syncAll();
+          // Clear search after selection
+          if (this.adminHeroSearchInput) this.adminHeroSearchInput.value = '';
+          this._renderHeroSpotlightAdminPreview();
+        }
+      });
+    });
   }
 
   async syncTrendingSnapshotFromAnalytics() {

@@ -2085,6 +2085,136 @@ a {
   font-weight: 700;
 }
 
+/* Admin Hero Spotlight Panel */
+.admin-hero-spotlight-preview {
+  margin-top: 0.5rem;
+  padding: 1rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-hero-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-gold);
+}
+
+.admin-hero-title {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--color-text);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.admin-hero-meta {
+  font-size: 0.82rem;
+  opacity: 0.75;
+  color: var(--color-text-dim);
+}
+
+.admin-hero-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.admin-hero-controls .form-input {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.admin-hero-buttons {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.admin-hero-buttons .btn-primary,
+.admin-hero-buttons .btn-pill {
+  flex: 1;
+  min-width: 150px;
+  padding: 0.5rem 1rem;
+  font-size: 0.82rem;
+}
+
+.admin-hero-label-section {
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.85;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-dim);
+  margin-top: 0.25rem;
+}
+
+.admin-hero-recs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.admin-hero-rec-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.18s ease;
+}
+
+.admin-hero-rec-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.admin-hero-rec-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-hero-rec-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text);
+}
+
+.admin-hero-rec-meta {
+  font-size: 0.74rem;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-dim);
+}
+
+.admin-hero-rec-button {
+  min-width: fit-content;
+  white-space: nowrap;
+}
+
 .elm-dropdown-option-label {
   flex: 1;
   min-width: 0;

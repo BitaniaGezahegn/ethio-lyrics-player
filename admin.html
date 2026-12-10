@@ -877,26 +877,24 @@
                   </select>
                 </div>
 
-                <div id="adminHeroSpotlightPreview" class="video-studio-subpanel" style="margin-top:0.5rem; padding:0.75rem; border-radius:12px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
-                  <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.4rem;">
-                    <span style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#e5b95a;">Current Big Banner Mezmur</span>
+                <div id="adminHeroSpotlightPreview" class="admin-hero-spotlight-preview">
+                  <div class="admin-hero-header">
+                    <span class="admin-hero-label">Current Big Banner Mezmur</span>
                     <button id="btnClearHeroOverride" type="button" class="btn-secondary btn-xs" style="display:none;">Use Auto</button>
                   </div>
-                  <div id="adminHeroCurrentTitle" style="font-weight:700; font-size:0.95rem;">Loading...</div>
-                  <div id="adminHeroCurrentMeta" style="font-size:0.78rem; opacity:0.78; margin-bottom:0.65rem;">—</div>
-                  <div style="font-size:0.75rem; font-weight:600; opacity:0.85; margin-bottom:0.35rem;">Top Hero Recommendations for Today</div>
-                  <div id="adminHeroTopRecsList" style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">
-                  <input type="text" id="adminHeroSearchInput" class="form-input" placeholder="Search mezmur title..." style="flex:1; padding:0.4rem 0.65rem; font-size:0.82rem;" />
-                </div>
-                <div style="display:flex; gap:0.5rem; margin-bottom:0.5rem;">
-                  <button id="adminFeatureHighestBtn" type="button" class="btn-primary" style="min-width:180px; padding:0.45rem 1rem; font-size:0.82rem;">
-                    Feature Highest Scored Mezmur
-                  </button>
-                  <button id="adminFeatureResetBtn" type="button" class="btn-pill" style="min-width:140px; padding:0.45rem 1rem; font-size:0.82rem;">
-                    Reset to Auto
-                  </button>
-                </div>
-                <div id="adminHeroTopRecsList" style="display:flex; flex-direction:column; gap:0.35rem;"></div>
+                  <div id="adminHeroCurrentTitle" class="admin-hero-title">Loading...</div>
+                  <div id="adminHeroCurrentMeta" class="admin-hero-meta">—</div>
+                  
+                  <div class="admin-hero-controls">
+                    <input type="text" id="adminHeroSearchInput" class="form-input" placeholder="Search catalog by title or Zemari..." />
+                    <div class="admin-hero-buttons">
+                      <button id="adminFeatureHighestBtn" type="button" class="btn-primary">Feature Highest Scored</button>
+                      <button id="adminFeatureResetBtn" type="button" class="btn-pill">Reset to Auto</button>
+                    </div>
+                  </div>
+
+                  <div class="admin-hero-label-section">Top Recommendations for Today</div>
+                  <div id="adminHeroTopRecsList" class="admin-hero-recs-list"></div>
                 </div>
               </div>
 
