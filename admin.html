@@ -1072,6 +1072,15 @@
           <textarea id="trkLrc" class="form-textarea" rows="6" placeholder="[00:10.00] ..."></textarea>
         </div>
 
+        <div class="video-studio-field">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label for="trkLrcEn">English Transliteration Lyrics (Optional)</label>
+            <button id="btnTrkUploadLrcEn" type="button" class="btn-pill" style="font-size:0.72rem; padding:0.2rem 0.55rem;">Load .lrc / .txt</button>
+            <input id="trkLrcEnFile" type="file" accept=".lrc,.txt" hidden>
+          </div>
+          <textarea id="trkLrcEn" class="form-textarea" rows="5" placeholder="[00:10.00] English transliteration line-by-line (or plain lines matching LRC above)"></textarea>
+        </div>
+
         <div id="trkModalStatus" class="data-sub" style="display:none; color:var(--color-gold);"></div>
 
         <div style="display:flex; justify-content:flex-end; gap:0.6rem;">

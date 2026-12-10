@@ -245,6 +245,9 @@ class AdminDashboardApp {
     this.btnTrkUploadLrc = document.getElementById('btnTrkUploadLrc');
     this.trkLrcFile = document.getElementById('trkLrcFile');
     this.trkLrc = document.getElementById('trkLrc');
+    this.btnTrkUploadLrcEn = document.getElementById('btnTrkUploadLrcEn');
+    this.trkLrcEnFile = document.getElementById('trkLrcEnFile');
+    this.trkLrcEn = document.getElementById('trkLrcEn');
     this.trkModalStatus = document.getElementById('trkModalStatus');
     this.btnSaveAdminTrack = document.getElementById('btnSaveAdminTrack');
 
@@ -412,6 +415,8 @@ class AdminDashboardApp {
     this.trkCoverFile?.addEventListener('change', (e) => this._handleTrackCoverUpload(e));
     this.btnTrkUploadLrc?.addEventListener('click', () => this.trkLrcFile?.click());
     this.trkLrcFile?.addEventListener('change', (e) => this._handleTrackLrcFile(e));
+    this.btnTrkUploadLrcEn?.addEventListener('click', () => this.trkLrcEnFile?.click());
+    this.trkLrcEnFile?.addEventListener('change', (e) => this._handleTrackLrcEnFile(e));
     this.trkFeastTrigger?.addEventListener('click', (e) => {
       e.stopPropagation();
       const isOpen = this.trkFeastDropdown?.style.display === 'block';
@@ -1330,6 +1335,7 @@ class AdminDashboardApp {
       ['Mood', 'devotionalMood', baseline?.devotionalMood || ''],
       ['Era', 'era', baseline?.era || ''],
       ['Feast', 'feastOrDedication', baseline?.feastOrDedication || ''],
+      ['Lyrics (EN)', 'lrcEn', baseline?.lrcEn || ''],
       ['Composer', 'composer', baseline?.composer || ''],
       ['Scripture', 'scriptureReference', baseline?.scriptureReference || ''],
       ['Debir', 'churchDebir', baseline?.churchDebir || ''],
@@ -1885,6 +1891,7 @@ class AdminDashboardApp {
     if (this.trkCoverUrl) this.trkCoverUrl.value = track?.cover || '';
     if (this.trkDiscCenterUrl) this.trkDiscCenterUrl.value = track?.discCenter || '';
     if (this.trkLrc) this.trkLrc.value = track?.lrc || track?.lyrics || '';
+    if (this.trkLrcEn) this.trkLrcEn.value = track?.lrcEn || '';
     if (this.trkModalStatus) this.trkModalStatus.style.display = 'none';
     CustomDropdown.syncAll();
     this.adminTrackModal?.classList.add('open');
@@ -1914,6 +1921,14 @@ class AdminDashboardApp {
     e.target.value = '';
     const text = await file.text();
     if (this.trkLrc) this.trkLrc.value = text;
+  }
+
+  async _handleTrackLrcEnFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    const text = await file.text();
+    if (this.trkLrcEn) this.trkLrcEn.value = text;
   }
 
   _setTrackModalStatus(msg) {
@@ -1973,7 +1988,8 @@ class AdminDashboardApp {
       audioUrl: this.trkAudioUrl?.value.trim() || '',
       cover: coverVal,
       discCenter: discVal,
-      lrc: lrcText
+      lrc: lrcText,
+      lrcEn: this.trkLrcEn?.value.trim() || ''
     };
     if (pickedArtist?.prefixes?.length) {
       payload.artistPrefixes = pickedArtist.prefixes;

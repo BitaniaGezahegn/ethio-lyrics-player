@@ -1066,6 +1066,17 @@
                 placeholder="[00:08.00] ይትባረክ እግዚአብሔር | ዘማሪ ይልማ&#10;[00:14.00] ለዘለዓለም ምሕረቱ ነውና&#10;..."></textarea>
             </div>
 
+            <!-- Optional Field: English Transliteration Lyrics -->
+            <div class="form-group">
+              <label for="inputCustomLrcEn">English Transliteration Lyrics <span class="optional-badge">(Optional)</span></label>
+              <div style="display:flex; gap:0.5rem; margin-bottom:0.4rem;">
+                <button type="button" id="btnUploadLrcEn" class="btn-pill" style="font-size:0.75rem;">Upload .lrc / .txt</button>
+                <input type="file" id="lrcEnFileInput" accept=".lrc,.txt" style="display:none;">
+              </div>
+              <textarea id="inputCustomLrcEn" class="form-textarea"
+                placeholder="[00:08.00] Yitbarek Egziabher&#10;[00:14.00] Lezelealem mihretu newna&#10;(Or paste one line per row matching the LRC above)"></textarea>
+            </div>
+
             <!-- Public Submission Card -->
             <div class="public-submit-card" id="publicSubmissionGroup">
               <label class="checkbox-container">
@@ -1586,7 +1597,7 @@
                 style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <div style="font-weight:600; font-size:0.86rem;">Service Worker Cache</div>
-                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v118
+                  <div style="font-size:0.75rem; color:var(--color-text-dim);" id="swCacheStatusLabel">Cache v119
                     (Active)</div>
                 </div>
                 <button id="btnCheckForAppUpdate" class="btn-pill" style="font-size:0.8rem;" type="button">
@@ -2920,6 +2931,27 @@
               </div>
               <textarea id="inputEditReviewLrc" class="form-input" rows="7"
                 placeholder="[00:12.50]የመዝሙሩ ግጥም እዚህ ይፃፋል...&#10;[00:18.20]ሁለተኛ ስንኝ በጊዜ ማስተካከያ...&#10;Paste .lrc format lyrics with [mm:ss.xx] timestamps"
+                style="font-family:ui-monospace, monospace; font-size:0.8rem; line-height:1.5; resize:vertical;"></textarea>
+            </div>
+
+            <!-- English Transliteration Lyrics -->
+            <div class="form-group" style="margin:0;">
+              <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.35rem;">
+                <label for="inputEditReviewLrcEn"
+                  style="font-size:0.78rem; font-weight:600; color:var(--color-text-dim); display:flex; align-items:center; gap:0.4rem;">
+                  <span>English Transliteration Lyrics</span>
+                  <span class="optional-badge">(Optional)</span>
+                </label>
+                <div style="display:flex; gap:0.4rem;">
+                  <label for="inputEditReviewLrcEnFile" class="btn-pill btn-xs"
+                    style="font-size:0.72rem; padding:0.2rem 0.55rem; cursor:pointer;">
+                    Upload .lrc / .txt
+                  </label>
+                  <input type="file" id="inputEditReviewLrcEnFile" accept=".lrc,.txt" style="display:none;">
+                </div>
+              </div>
+              <textarea id="inputEditReviewLrcEn" class="form-input" rows="5"
+                placeholder="[00:12.50] English transliteration line-by-line (or plain lines matching LRC above)"
                 style="font-family:ui-monospace, monospace; font-size:0.8rem; line-height:1.5; resize:vertical;"></textarea>
             </div>
 

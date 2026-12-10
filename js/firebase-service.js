@@ -859,6 +859,7 @@ export const FirebaseService = {
       discCenter: trackData.discCenter || trackData.cover || 'brand/elm-default-cover.svg',
       duration: trackData.duration || 180,
       lrc: trackData.lrc || '',
+      lrcEn: trackData.lrcEn || '',
       audioUrl: trackData.audioUrl || '',
       localSourceTrackId: trackData.localSourceTrackId || null,
       publishedBy: trackData.publishedBy || ADMIN_EMAIL,
@@ -911,6 +912,7 @@ export const FirebaseService = {
       trackNumber: fields.trackNumber ? Number(fields.trackNumber) : null,
       year: fields.year || '2024',
       lrc: fields.lrc || '',
+      lrcEn: fields.lrcEn || '',
       updatedAt: serverTimestamp()
     };
 
@@ -1246,6 +1248,7 @@ export const FirebaseService = {
       year: String(submission.year || new Date().getFullYear().toString()).slice(0, 20),
       cover: safeCover,
       lrc: String(submission.lrc || '').slice(0, 60000),
+      lrcEn: String(submission.lrcEn || '').slice(0, 60000),
       audioUrl: this._sanitizeCloudUrlForFirestore(submission.audioUrl, ''),
       audioFileName: String(submission.audioFileName || '').slice(0, 300),
       localSourceTrackId: submission.localSourceTrackId || null,
@@ -1390,6 +1393,7 @@ export const FirebaseService = {
       discCenter: (submission.discCenter && !submission.discCenter.includes('pending/')) ? submission.discCenter : resolvedCover,
       duration: submission.duration || 180,
       lrc: submission.lrc || '',
+      lrcEn: submission.lrcEn || '',
       audioUrl: resolvedAudioUrl,
       localSourceTrackId: submission.localSourceTrackId || null,
       publishedBy: `Approved from ${submission.submittedByEmail || 'Community'}`

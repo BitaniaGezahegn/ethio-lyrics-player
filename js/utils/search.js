@@ -54,6 +54,33 @@ export function findMatchingLyricSnippet(track, normalizedQuery) {
       return { text: clean, time: 0, lineIndex: i };
     }
   }
+
+  // Fallback: search English transliteration lyrics (track.lrcEn)
+  const rawLrcEn = typeof track?.lrcEn === 'string' ? track.lrcEn.trim() : '';
+  if (rawLrcEn) {
+    const parsedEn = LyricsParser.parse(rawLrcEn);
+    if (parsedEn.length > 0) {
+      for (let i = 0; i < parsedEn.length; i++) {
+        const line = parsedEn[i];
+        if (!line.text) continue;
+        if (normalizeSearchText(line.text).includes(normalizedQuery)) {
+          return {
+            text: line.text.trim(),
+            time: Number.isFinite(line.time) ? line.time : 0,
+            lineIndex: i
+          };
+        }
+      }
+    } else {
+      const enLines = rawLrcEn.split(/\r?\n/).map((l) => l.replace(/\[[^\]]*\]/g, '').trim()).filter(Boolean);
+      for (let i = 0; i < enLines.length; i++) {
+        if (normalizeSearchText(enLines[i]).includes(normalizedQuery)) {
+          const matchedTime = parsed[i] && Number.isFinite(parsed[i].time) ? parsed[i].time : 0;
+          return { text: enLines[i], time: matchedTime, lineIndex: i };
+        }
+      }
+    }
+  }
   return null;
 }
 

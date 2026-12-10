@@ -191,7 +191,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v118';
+    this.cacheVersion = 'v119';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -1044,6 +1044,9 @@ class LyricsApp {
     this.inputCustomExternalUrl = document.getElementById('inputCustomExternalUrl');
     this.inputCustomTags = document.getElementById('inputCustomTags');
     this.inputCustomLrc = document.getElementById('inputCustomLrc');
+    this.btnUploadLrcEn = document.getElementById('btnUploadLrcEn');
+    this.lrcEnFileInput = document.getElementById('lrcEnFileInput');
+    this.inputCustomLrcEn = document.getElementById('inputCustomLrcEn');
     this.btnApplyCustomTrack = document.getElementById('btnApplyCustomTrack');
 
     // Public Submission Elements (Automatic Cloudflare R2 Upload)
@@ -1125,6 +1128,8 @@ class LyricsApp {
     this.inputEditReviewCover = document.getElementById('inputEditReviewCover');
     this.inputEditReviewLrc = document.getElementById('inputEditReviewLrc');
     this.inputEditReviewLrcFile = document.getElementById('inputEditReviewLrcFile');
+    this.inputEditReviewLrcEn = document.getElementById('inputEditReviewLrcEn');
+    this.inputEditReviewLrcEnFile = document.getElementById('inputEditReviewLrcEnFile');
     this.inputEditReviewNote = document.getElementById('inputEditReviewNote');
     this.btnCancelEditReview = document.getElementById('btnCancelEditReview');
     this.btnSubmitEditReview = document.getElementById('btnSubmitEditReview');
@@ -3090,6 +3095,20 @@ class LyricsApp {
         reader.readAsText(file);
       });
     }
+    if (this.inputEditReviewLrcEnFile) {
+      this.inputEditReviewLrcEnFile.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          if (this.inputEditReviewLrcEn) {
+            this.inputEditReviewLrcEn.value = evt.target.result;
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+    }
 
     if (this.btnSubmitEditReview) {
       this.btnSubmitEditReview.addEventListener('click', () => this.handleSubmitEditSongReview());
@@ -3629,6 +3648,21 @@ class LyricsApp {
           const reader = new FileReader();
           reader.onload = (evt) => {
             if (this.inputCustomLrc) this.inputCustomLrc.value = evt.target.result;
+          };
+          reader.readAsText(file);
+        }
+      });
+    }
+    if (this.btnUploadLrcEn && this.lrcEnFileInput) {
+      this.btnUploadLrcEn.addEventListener('click', () => this.lrcEnFileInput.click());
+    }
+    if (this.lrcEnFileInput) {
+      this.lrcEnFileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (evt) => {
+            if (this.inputCustomLrcEn) this.inputCustomLrcEn.value = evt.target.result;
           };
           reader.readAsText(file);
         }
@@ -4771,6 +4805,7 @@ class LyricsApp {
       return;
     }
 
+    const translitList = this._resolveLineTransliterations(this.currentTrack, this.parsedLyrics);
     const frag = document.createDocumentFragment();
     this.parsedLyrics.forEach((line, index) => {
       const lineEl = document.createElement('div');
@@ -4785,6 +4820,14 @@ class LyricsApp {
       textWrap.className = 'lyric-line-text';
       textWrap.textContent = cleanText;
       lineEl.appendChild(textWrap);
+
+      const enText = translitList[index];
+      if (enText) {
+        const enWrap = document.createElement('span');
+        enWrap.className = 'lyric-line-en';
+        enWrap.textContent = enText;
+        lineEl.appendChild(enWrap);
+      }
 
       lineEl.addEventListener('click', () => {
         this.player.seek(line.time);
@@ -4803,6 +4846,42 @@ class LyricsApp {
     this.lyricsScrollWrap.appendChild(frag);
     this._lyricPositions = [];
     this._measureLyricPositions();
+  }
+
+  _resolveLineTransliterations(track, parsedLyrics) {
+    const out = new Array(parsedLyrics.length).fill('');
+    const rawLrcEn = typeof track?.lrcEn === 'string' ? track.lrcEn.trim() : '';
+    if (!rawLrcEn) return out;
+
+    const parsedEn = LyricsParser.parse(rawLrcEn);
+    if (parsedEn.length > 0) {
+      if (parsedEn.length === parsedLyrics.length) {
+        for (let i = 0; i < parsedLyrics.length; i++) {
+          out[i] = String(parsedEn[i].text || '').trim();
+        }
+        return out;
+      }
+      for (let i = 0; i < parsedLyrics.length; i++) {
+        const targetT = parsedLyrics[i].time;
+        let best = null;
+        let bestDiff = 1.6;
+        for (const enLine of parsedEn) {
+          const diff = Math.abs(enLine.time - targetT);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = enLine.text;
+          }
+        }
+        if (best) out[i] = String(best).trim();
+      }
+      return out;
+    }
+
+    const plainLines = rawLrcEn.split(/\r?\n/).map((l) => l.replace(/\[[^\]]*\]/g, '').trim()).filter(Boolean);
+    for (let i = 0; i < Math.min(plainLines.length, parsedLyrics.length); i++) {
+      out[i] = plainLines[i];
+    }
+    return out;
   }
 
   _measureLyricPositions() {
@@ -6385,6 +6464,7 @@ class LyricsApp {
         this.inputCustomTags.value = Array.isArray(trackToEdit.tags) ? trackToEdit.tags.join(', ') : (trackToEdit.tags || '');
       }
       this.inputCustomLrc.value = trackToEdit.lrc || '';
+      if (this.inputCustomLrcEn) this.inputCustomLrcEn.value = trackToEdit.lrcEn || '';
 
       this.selectedAudioFile = null;
       this.uploadedR2AudioUrl = trackToEdit.publicAudioUrl || trackToEdit.audioUrl || null;
@@ -6432,6 +6512,7 @@ class LyricsApp {
       if (this.inputCustomExternalUrl) this.inputCustomExternalUrl.value = '';
       if (this.inputCustomTags) this.inputCustomTags.value = '';
       this.inputCustomLrc.value = '';
+      if (this.inputCustomLrcEn) this.inputCustomLrcEn.value = '';
 
       this.selectedAudioFile = null;
       this.uploadedR2AudioUrl = null;
@@ -6635,6 +6716,7 @@ class LyricsApp {
     if (this.inputCustomExternalUrl) this.inputCustomExternalUrl.value = '';
     if (this.inputCustomTags) this.inputCustomTags.value = '';
     if (this.inputCustomLrc) this.inputCustomLrc.value = '';
+    if (this.inputCustomLrcEn) this.inputCustomLrcEn.value = '';
     this.selectedAudioFile = null;
     this.selectedCoverDataUrl = null;
     this.selectedCoverFile = null;
@@ -6750,6 +6832,7 @@ class LyricsApp {
     const title = this.inputCustomTitle.value.trim();
     const year = this.inputCustomYear.value.trim() || new Date().getFullYear().toString();
     const lrc = this.inputCustomLrc.value.trim() || '';
+    const lrcEn = this.inputCustomLrcEn ? this.inputCustomLrcEn.value.trim() : '';
     const submitToPublic = this.checkSubmitToPublic ? this.checkSubmitToPublic.checked : false;
 
     let hasError = false;
@@ -6842,6 +6925,7 @@ class LyricsApp {
           trackNumber,
           year,
           lrc,
+          lrcEn,
           cover: this.selectedCoverDataUrl || existingTrack.cover || 'brand/elm-default-cover.svg',
           discCenter: this.selectedCoverDataUrl || existingTrack.discCenter || 'brand/elm-default-cover.svg',
           audioBlob: this.selectedAudioFile || existingTrack.audioBlob || null,
@@ -6864,6 +6948,7 @@ class LyricsApp {
           discCenter: this.selectedCoverDataUrl || 'brand/elm-default-cover.svg',
           duration: 180,
           lrc,
+          lrcEn,
           audioBlob: this.selectedAudioFile,
           publicAudioUrl,
           submissionStatus: 'pending'
@@ -6885,6 +6970,7 @@ class LyricsApp {
           year,
           cover: publicCoverUrl,
           lrc,
+          lrcEn,
           audioUrl: publicAudioUrl,
           audioFileName: (this.selectedAudioFile && this.selectedAudioFile.name) || `${title}.mp3`,
           localSourceTrackId: localTrackId
@@ -6940,6 +7026,7 @@ class LyricsApp {
       existingTrack.trackNumber = trackNumber;
       existingTrack.year = year;
       existingTrack.lrc = lrc;
+      existingTrack.lrcEn = lrcEn;
 
       if (this.selectedCoverDataUrl !== null) {
         existingTrack.cover = this.selectedCoverDataUrl || 'brand/elm-default-cover.svg';
@@ -8441,6 +8528,7 @@ class LyricsApp {
     }
     if (this.inputEditReviewCover) this.inputEditReviewCover.value = track.cover || '';
     if (this.inputEditReviewLrc) this.inputEditReviewLrc.value = track.lrc || '';
+    if (this.inputEditReviewLrcEn) this.inputEditReviewLrcEn.value = track.lrcEn || '';
     if (this.inputEditReviewNote) this.inputEditReviewNote.value = '';
     if (this.editReviewErrorMsg) {
       this.editReviewErrorMsg.style.display = 'none';
@@ -8652,7 +8740,8 @@ class LyricsApp {
         year: this.inputEditReviewYear ? this.inputEditReviewYear.value.trim() : '2024',
         cover: resolvedCover,
         discCenter: resolvedCover,
-        lrc: this.inputEditReviewLrc ? this.inputEditReviewLrc.value.trim() : ''
+        lrc: this.inputEditReviewLrc ? this.inputEditReviewLrc.value.trim() : '',
+        lrcEn: this.inputEditReviewLrcEn ? this.inputEditReviewLrcEn.value.trim() : ''
       };
 
       const payload = {

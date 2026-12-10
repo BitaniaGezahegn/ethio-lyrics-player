@@ -216,6 +216,7 @@ export class CatalogSchema {
       genre,
       hymnCategory,
       liturgicalSeason: (track.liturgicalSeason || '').trim(),
+      lrcEn: typeof track.lrcEn === 'string' ? track.lrcEn.trim() : '',
       feastOrDedication: (track.feastOrDedication || '').trim(),
       zemaMode: (track.zemaMode || '').trim(),
       vocalStyle: (track.vocalStyle || '').trim(),

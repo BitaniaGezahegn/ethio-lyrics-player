@@ -527,6 +527,20 @@ body {
   opacity: 1;
 }
 
+.lyric-line-en {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.62em;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgba(248, 245, 240, 0.58);
+  line-height: 1.35;
+}
+
+.lyric-line.active .lyric-line-en {
+  color: rgba(252, 231, 178, 0.88);
+}
+
 
 
 /* Empty State: Lyrics Unavailable / No Tracks */
