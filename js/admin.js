@@ -4,6 +4,8 @@
  * submissions moderation, catalog CRUD, Video Studio delegation, R2 cleaner, and site controls.
  */
 import { FirebaseService } from './firebase-service.js';
+import { EthiopianCalendar } from './ethiopian-calendar.js';
+import { RecommendationEngine } from './recommendation-engine.js';
 import {
   CatalogSchema,
   DEFAULT_COVER,
@@ -193,6 +195,11 @@ class AdminDashboardApp {
     this.ctrlEnablePartyMode = document.getElementById('ctrlEnablePartyMode');
     this.ctrlEnableStemSeparation = document.getElementById('ctrlEnableStemSeparation');
     this.ctrlFeaturedTrackId = document.getElementById('ctrlFeaturedTrackId');
+    this.adminHeroSpotlightPreview = document.getElementById('adminHeroSpotlightPreview');
+    this.adminHeroCurrentTitle = document.getElementById('adminHeroCurrentTitle');
+    this.adminHeroCurrentMeta = document.getElementById('adminHeroCurrentMeta');
+    this.btnClearHeroOverride = document.getElementById('btnClearHeroOverride');
+    this.adminHeroTopRecsList = document.getElementById('adminHeroTopRecsList');
     this.ctrlHeroCustomBadge = document.getElementById('ctrlHeroCustomBadge');
     this.ctrlSaintOverride = document.getElementById('ctrlSaintOverride');
     this.ctrlSeasonOverride = document.getElementById('ctrlSeasonOverride');
@@ -544,6 +551,16 @@ class AdminDashboardApp {
       this.saveSiteControls();
     });
     this.btnSyncTrendingSnapshot?.addEventListener('click', () => this.syncTrendingSnapshotFromAnalytics());
+    this.ctrlFeaturedTrackId?.addEventListener('change', () => this._renderHeroSpotlightAdminPreview());
+    this.ctrlSaintOverride?.addEventListener('input', () => this._renderHeroSpotlightAdminPreview());
+    this.ctrlSeasonOverride?.addEventListener('change', () => this._renderHeroSpotlightAdminPreview());
+    this.btnClearHeroOverride?.addEventListener('click', () => {
+      if (this.ctrlFeaturedTrackId) {
+        this.ctrlFeaturedTrackId.value = '';
+        CustomDropdown.syncAll();
+        this._renderHeroSpotlightAdminPreview();
+      }
+    });
 
     window.addEventListener('beforeunload', (e) => {
       const hasLocalRunning = Array.from(this.jobsMap.values()).some(
@@ -776,6 +793,7 @@ class AdminDashboardApp {
         ? `${count} trending track(s) synced`
         : 'No trending snapshot synced yet';
     }
+    this._renderHeroSpotlightAdminPreview();
   }
 
   async refreshR2Stats() {
@@ -3013,6 +3031,89 @@ class AdminDashboardApp {
     if (this.ctrlPinnedSeasonalTrackIds) {
       const seasonalSet = new Set(Array.isArray(this.siteConfig?.pinnedSeasonalTrackIds) ? this.siteConfig.pinnedSeasonalTrackIds : []);
       this.ctrlPinnedSeasonalTrackIds.innerHTML = list.map((t) => `<option value="${escapeHtml(t.id)}"${seasonalSet.has(t.id) ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
+    }
+    this._renderHeroSpotlightAdminPreview();
+  }
+
+  _renderHeroSpotlightAdminPreview() {
+    if (!this.adminHeroSpotlightPreview) return;
+    const allTracks = [...(this.catalogIndex?.tracks || this.tracks || [])];
+    if (allTracks.length === 0) {
+      if (this.adminHeroCurrentTitle) this.adminHeroCurrentTitle.textContent = 'No tracks loaded yet';
+      if (this.adminHeroCurrentMeta) this.adminHeroCurrentMeta.textContent = '—';
+      if (this.adminHeroTopRecsList) this.adminHeroTopRecsList.innerHTML = '';
+      return;
+    }
+
+    const previewConfig = {
+      ...(this.siteConfig || {}),
+      featuredTrackId: this.ctrlFeaturedTrackId?.value || '',
+      saintOverride: this.ctrlSaintOverride?.value.trim() || '',
+      liturgicalSeasonOverride: this.ctrlSeasonOverride?.value || ''
+    };
+    const culturalCtx = EthiopianCalendar.getCulturalContext(new Date(), previewConfig);
+    const spotlight = RecommendationEngine.getDayCommemorationSpotlight(allTracks, {
+      context: culturalCtx,
+      siteConfig: previewConfig,
+      catalogIndex: this.catalogIndex
+    });
+
+    const isPinned = spotlight?.reason === 'pinned';
+    if (this.btnClearHeroOverride) {
+      this.btnClearHeroOverride.style.display = isPinned ? 'inline-flex' : 'none';
+    }
+    if (this.adminHeroCurrentTitle) {
+      this.adminHeroCurrentTitle.textContent = spotlight?.track
+        ? `${spotlight.track.title} — ${spotlight.track.artist}`
+        : 'None';
+    }
+    if (this.adminHeroCurrentMeta) {
+      const modeLabel = isPinned ? 'Pinned Override' : `Auto (${culturalCtx.primarySaint.am})`;
+      this.adminHeroCurrentMeta.textContent = `${modeLabel} • ${culturalCtx.ethDate.formattedAm} • ${culturalCtx.season.nameAm}`;
+    }
+
+    if (this.adminHeroTopRecsList) {
+      const commem = culturalCtx.commemorations || [];
+      const seasonKws = culturalCtx.season?.keywords || [];
+      const ranked = allTracks
+        .map(track => {
+          let score = 0;
+          for (const c of commem) {
+            const raw = RecommendationEngine._scoreKeywordMatch(track, c.keywords);
+            score = Math.max(score, c.isAnnualFeast ? raw * 2.0 : raw);
+          }
+          score += RecommendationEngine._scoreKeywordMatch(track, seasonKws) * 0.6;
+          if (track.lrc && track.lrc.length > 30) score += 18;
+          return { track, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5);
+
+      this.adminHeroTopRecsList.innerHTML = ranked.map(({ track, score }) => {
+        const isSelected = previewConfig.featuredTrackId === track.id || (!previewConfig.featuredTrackId && spotlight?.track?.id === track.id);
+        return `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.35rem 0.5rem; border-radius:8px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
+            <div style="min-width:0; flex:1;">
+              <div style="font-size:0.82rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(track.title)}</div>
+              <div style="font-size:0.72rem; opacity:0.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(track.artist)} • Score ${Math.round(score)}${track.lrc ? ' • Synced' : ''}</div>
+            </div>
+            <button type="button" class="btn-secondary btn-xs btn-pin-hero-rec" data-track-id="${escapeHtml(track.id)}" ${isSelected ? 'disabled' : ''}>
+              ${isSelected ? 'Featured' : 'Feature'}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      this.adminHeroTopRecsList.querySelectorAll('.btn-pin-hero-rec').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tid = btn.getAttribute('data-track-id') || '';
+          if (this.ctrlFeaturedTrackId) {
+            this.ctrlFeaturedTrackId.value = tid;
+            CustomDropdown.syncAll();
+            this._renderHeroSpotlightAdminPreview();
+          }
+        });
+      });
     }
   }
 
