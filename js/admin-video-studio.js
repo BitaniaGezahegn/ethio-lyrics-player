@@ -209,7 +209,15 @@ export class AdminVideoStudioController {
   }
 
   setCatalogTracks(tracks = []) {
-    this.tracks = Array.isArray(tracks) ? [...tracks] : [];
+    this.tracks = Array.isArray(tracks)
+      ? tracks.map((t) => ({
+        ...t,
+        audio: t.audioUrl || t.audio || '',
+        audioUrl: t.audioUrl || t.audio || '',
+        lyrics: t.lrc || t.lyrics || '',
+        lrc: t.lrc || t.lyrics || ''
+      }))
+      : [];
     this.tracks.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
     const currentId = this.track?.id || '';
     this._renderTrackOptions(this.trackSearch?.value || '', currentId);

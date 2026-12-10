@@ -997,7 +997,8 @@ a {
   z-index: 2000;
 }
 
-.modal-overlay.active {
+.modal-overlay.active,
+.modal-overlay.open {
   display: flex;
 }
 

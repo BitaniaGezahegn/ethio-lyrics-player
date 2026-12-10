@@ -436,7 +436,13 @@ class AdminDashboardApp {
       FirebaseService.getArtists(),
       FirebaseService.getAlbums()
     ]);
-    this.tracks = tracks || [];
+    this.tracks = (tracks || []).map((t) => ({
+      ...t,
+      audio: t.audioUrl || t.audio || '',
+      audioUrl: t.audioUrl || t.audio || '',
+      lyrics: t.lrc || t.lyrics || '',
+      lrc: t.lrc || t.lyrics || ''
+    }));
     this.artists = artists || [];
     this.albums = albums || [];
     this.catalogIndex = CatalogSchema.buildCatalogIndex(this.tracks, this.artists, this.albums);
@@ -444,6 +450,8 @@ class AdminDashboardApp {
     this._populateFeaturedTrackOptions();
     this.renderCatalogList();
     this.renderCatalogAnalytics();
+    this._computeR2Orphans();
+    this._renderR2Summary();
     this.renderOverview();
   }
 
@@ -545,7 +553,7 @@ class AdminDashboardApp {
   renderOverview() {
     const tracks = this.catalogIndex?.tracks || this.tracks || [];
     const totalTracks = tracks.length;
-    const withLrc = tracks.filter((t) => t.lyrics && t.lyrics.trim()).length;
+    const withLrc = tracks.filter((t) => Boolean((t.lrc || t.lyrics || '').trim())).length;
     const lrcPct = totalTracks ? Math.round((withLrc / totalTracks) * 100) : 0;
 
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -960,7 +968,7 @@ class AdminDashboardApp {
       if (q) {
         list = list.filter((t) => `${t.title} ${t.titleEn} ${t.artist} ${t.album}`.toLowerCase().includes(q));
       }
-      if (health === 'no-lrc') list = list.filter((t) => !t.lyrics || !t.lyrics.trim());
+      if (health === 'no-lrc') list = list.filter((t) => !(t.lrc || t.lyrics || '').trim());
       if (health === 'no-cover') list = list.filter((t) => !t.cover || t.cover === DEFAULT_COVER || t.cover.endsWith('elm-default-cover.svg'));
 
       if (!list.length) {
@@ -971,7 +979,7 @@ class AdminDashboardApp {
         <div class="data-row">
           <div class="data-row-main">
             <div class="data-title">${escapeHtml(t.title)}</div>
-            <div class="data-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || 'Single')} · ${t.lyrics?.trim() ? 'Synced LRC' : 'No LRC'}</div>
+            <div class="data-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || 'Single')} · ${(t.lrc || t.lyrics || '').trim() ? 'Synced LRC' : 'No LRC'}</div>
           </div>
           <div class="data-row-actions">
             <button type="button" class="btn-pill" data-cat-action="video" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Video</button>
@@ -1102,9 +1110,9 @@ class AdminDashboardApp {
     if (this.trkZema) this.trkZema.value = track?.zemaMode || '';
     if (this.trkLanguage) this.trkLanguage.value = track?.language || '';
     if (this.trkYear) this.trkYear.value = track?.year || '';
-    if (this.trkAudioUrl) this.trkAudioUrl.value = track?.audio || '';
+    if (this.trkAudioUrl) this.trkAudioUrl.value = track?.audioUrl || track?.audio || '';
     if (this.trkCoverUrl) this.trkCoverUrl.value = track?.cover || '';
-    if (this.trkLrc) this.trkLrc.value = track?.lyrics || '';
+    if (this.trkLrc) this.trkLrc.value = track?.lrc || track?.lyrics || '';
     if (this.trkModalStatus) this.trkModalStatus.style.display = 'none';
     this.adminTrackModal?.classList.add('open');
   }
@@ -1188,9 +1196,9 @@ class AdminDashboardApp {
       zemaMode: this.trkZema?.value.trim() || '',
       language: this.trkLanguage?.value.trim() || '',
       year: this.trkYear?.value.trim() || '',
-      audio: this.trkAudioUrl?.value.trim() || '',
+      audioUrl: this.trkAudioUrl?.value.trim() || '',
       cover: this.trkCoverUrl?.value.trim() || DEFAULT_COVER,
-      lyrics: this.trkLrc?.value || ''
+      lrc: this.trkLrc?.value || ''
     };
 
     if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = true;
@@ -1277,30 +1285,74 @@ class AdminDashboardApp {
   }
 
   _computeR2Orphans() {
-    if (!this.r2Data?.objects) {
+    if (!this.r2Data?.objects || !Array.isArray(this.tracks) || this.tracks.length === 0) {
       this.r2Orphans = [];
       return;
     }
     const referencedUrls = new Set();
-    const pushUrl = (u) => {
-      if (u && typeof u === 'string') referencedUrls.add(u.trim());
+    const referencedKeys = new Set();
+    const trackIds = new Set();
+
+    const extractR2Key = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      if (/^(tracks|covers|pending|renders|render-jobs|render-bg|stems)\//i.test(s)) return s;
+      try {
+        const u = new URL(s);
+        return u.pathname.replace(/^\/+/, '');
+      } catch {
+        return '';
+      }
     };
+
+    const pushRef = (u) => {
+      if (!u || typeof u !== 'string') return;
+      const trimmed = u.trim();
+      if (!trimmed) return;
+      referencedUrls.add(trimmed);
+      try { referencedUrls.add(decodeURI(trimmed)); } catch {}
+      const key = extractR2Key(trimmed);
+      if (key) {
+        referencedKeys.add(key);
+        try { referencedKeys.add(decodeURIComponent(key)); } catch {}
+      }
+    };
+
     this.tracks.forEach((t) => {
-      pushUrl(t.audio);
-      pushUrl(t.cover);
-      pushUrl(t.albumCover);
-      pushUrl(t.artistCover);
+      if (t.id) trackIds.add(String(t.id));
+      pushRef(t.audioUrl);
+      pushRef(t.audio);
+      pushRef(t.cover);
+      pushRef(t.coverUrl);
+      pushRef(t.discCenter);
+      pushRef(t.albumCover);
+      pushRef(t.artistCover);
     });
-    this.artists.forEach((a) => pushUrl(a.cover));
-    this.albums.forEach((a) => pushUrl(a.cover));
+    this.artists.forEach((a) => {
+      pushRef(a.cover);
+      pushRef(a.explicitCover);
+    });
+    this.albums.forEach((a) => pushRef(a.cover));
     this.submissions.forEach((s) => {
-      pushUrl(s.audio);
-      pushUrl(s.audioUrl);
-      pushUrl(s.cover);
-      pushUrl(s.coverUrl);
+      pushRef(s.audio);
+      pushRef(s.audioUrl);
+      pushRef(s.cover);
+      pushRef(s.coverUrl);
     });
 
-    this.r2Orphans = this.r2Data.objects.filter((obj) => !referencedUrls.has(obj.url));
+    this.r2Orphans = this.r2Data.objects.filter((obj) => {
+      const key = String(obj.key || '');
+      const url = String(obj.url || '');
+      if (referencedUrls.has(url) || referencedKeys.has(key)) return false;
+      try {
+        if (referencedUrls.has(decodeURI(url)) || referencedKeys.has(decodeURIComponent(key))) return false;
+      } catch {}
+      if (key.startsWith('stems/')) {
+        const parts = key.split('/');
+        if (parts[1] && trackIds.has(parts[1])) return false;
+      }
+      return true;
+    });
   }
 
   _renderR2Summary() {
@@ -1435,9 +1487,11 @@ class AdminDashboardApp {
 
   async cleanAllR2Orphans() {
     if (!this.r2Orphans.length) return;
+    const previewList = this.r2Orphans.slice(0, 8).map((o) => `• ${o.key}`).join('\n');
+    const extra = this.r2Orphans.length > 8 ? `\n...and ${this.r2Orphans.length - 8} more` : '';
     const ok = await AppDialog.confirm({
-      title: 'Clean All Unreferenced Orphans?',
-      message: `Delete ${this.r2Orphans.length} orphan file(s) from Cloudflare R2?`,
+      title: 'Clean Unreferenced Orphans?',
+      message: `Delete ${this.r2Orphans.length} unreferenced file(s) from Cloudflare R2?\n\n${previewList}${extra}`,
       confirmText: 'Clean Orphans',
       danger: true
     });

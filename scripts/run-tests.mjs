@@ -1539,8 +1539,15 @@ async function run() {
   assert.ok(
     adminCss.includes('.elm-native-select-hidden') &&
     adminCss.includes('.elm-dropdown-menu') &&
-    adminCss.includes('.app-global-toast.visible'),
-    'admin.css must hide enhanced native selects and style CustomDropdown & Admin toasts'
+    adminCss.includes('.app-global-toast.visible') &&
+    adminCss.includes('.modal-overlay.open'),
+    'admin.css must hide enhanced native selects and style CustomDropdown, open modals, and Admin toasts'
+  );
+  assert.ok(
+    adminJs.includes('pushRef(t.audioUrl)') &&
+    adminJs.includes('t.lrc || t.lyrics') &&
+    adminJs.includes('extractR2Key'),
+    'admin.js must normalize lrc/audioUrl fields and check both URLs and keys in R2 orphan detection'
   );
   assert.ok(
     adminVideoJs.includes('rangeValid:') &&
