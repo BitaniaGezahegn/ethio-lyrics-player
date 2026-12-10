@@ -1690,11 +1690,15 @@ class AdminDashboardApp {
       const res = await FirebaseService.uploadMediaToR2(comp.blob, {
         kind: 'audio',
         fileName: comp.fileName,
-        scope: 'public',
-        onProgress: (p) => this._setTrackModalStatus(`Uploading audio: ${Math.round(p * 100)}%`)
+        scope: 'live',
+        onProgress: (p) => this._setTrackModalStatus(`Uploading audio: ${Math.round(p)}%`)
       });
-      if (this.trkAudioUrl) this.trkAudioUrl.value = res.url || '';
-      this._setTrackModalStatus('Audio uploaded to R2!');
+      const uploadedUrl = typeof res === 'string' ? res : (res?.url || '');
+      if (this.trkAudioUrl && uploadedUrl) this.trkAudioUrl.value = uploadedUrl;
+      if (this.trkDuration && !this.trkDuration.value && comp.durationSec) {
+        this.trkDuration.value = String(Math.round(comp.durationSec));
+      }
+      this._setTrackModalStatus(uploadedUrl ? 'Audio uploaded to R2! Click Save to Catalog to apply.' : 'Upload finished, but no URL returned.');
     } catch (err) {
       this._setTrackModalStatus(`Upload error: ${err.message}`);
     }
@@ -1710,10 +1714,14 @@ class AdminDashboardApp {
       const res = await FirebaseService.uploadMediaToR2(comp.blob, {
         kind: 'cover',
         fileName: comp.fileName,
-        scope: 'public'
+        scope: 'live'
       });
-      if (this.trkCoverUrl) this.trkCoverUrl.value = res.url || '';
-      this._setTrackModalStatus('Cover uploaded to R2!');
+      const uploadedUrl = typeof res === 'string' ? res : (res?.url || '');
+      if (this.trkCoverUrl && uploadedUrl) this.trkCoverUrl.value = uploadedUrl;
+      if (this.trkDiscCenterUrl && !this.trkDiscCenterUrl.value && uploadedUrl) {
+        this.trkDiscCenterUrl.value = uploadedUrl;
+      }
+      this._setTrackModalStatus(uploadedUrl ? 'Cover uploaded to R2!' : 'Cover upload returned no URL.');
     } catch (err) {
       this._setTrackModalStatus(`Cover upload error: ${err.message}`);
     }
@@ -1867,10 +1875,11 @@ class AdminDashboardApp {
       const res = await FirebaseService.uploadMediaToR2(comp.blob, {
         kind: 'cover',
         fileName: comp.fileName,
-        scope: 'public'
+        scope: 'live'
       });
-      if (this.entCoverUrl) this.entCoverUrl.value = res.url || '';
-      this.showToast('Photo uploaded to R2');
+      const uploadedUrl = typeof res === 'string' ? res : (res?.url || '');
+      if (this.entCoverUrl && uploadedUrl) this.entCoverUrl.value = uploadedUrl;
+      this.showToast(uploadedUrl ? 'Photo uploaded to R2' : 'Photo upload returned no URL');
     } catch (err) {
       this.showToast(`Photo upload error: ${err.message}`);
     }

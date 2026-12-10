@@ -213,7 +213,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v108';
+    this.cacheVersion = 'v109';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -278,7 +278,7 @@ class LyricsApp {
   }
 
   _computeCatalogSignature(tracks = [], artists = [], albums = []) {
-    const tSig = (tracks || []).map((t) => `${t?.id || ''}:${t?.cover || ''}:${t?.artist || ''}:${t?.album || ''}:${t?.lrc ? t.lrc.length : 0}`).join('|');
+    const tSig = (tracks || []).map((t) => `${t?.id || ''}:${t?.audioUrl || t?.audio || ''}:${t?.cover || ''}:${t?.artist || ''}:${t?.album || ''}:${t?.lrc ? t.lrc.length : 0}`).join('|');
     const aSig = (artists || []).map((a) => `${a?.id || ''}:${a?.cover || ''}:${a?.name || ''}`).join('|');
     const alSig = (albums || []).map((al) => `${al?.id || ''}:${al?.cover || ''}:${al?.title || ''}`).join('|');
     return `${tSig}#${aSig}#${alSig}`;

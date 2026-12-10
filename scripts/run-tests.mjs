@@ -1555,8 +1555,9 @@ async function run() {
     adminIds.has('btnEndAllActiveRooms') &&
     adminIds.has('btnClearAllTelemetryLogs') &&
     adminJs.includes('_buildMergedSubmissions(') &&
-    adminJs.includes('_computeLineDiff('),
-    'admin.js must normalize lrc/audioUrl, support full CRUD & prefixes, bulk monitoring, and merged submission diffs'
+    adminJs.includes('_computeLineDiff(') &&
+    adminJs.includes("typeof res === 'string' ? res : (res?.url || '')"),
+    'admin.js must normalize lrc/audioUrl, support full CRUD & prefixes, bulk monitoring, merged diffs, and handle string return from uploadMediaToR2'
   );
   assert.ok(
     !appJs.includes('entity-card-edit-btn') &&
