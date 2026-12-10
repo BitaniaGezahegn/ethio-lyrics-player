@@ -471,8 +471,8 @@ class AdminDashboardApp {
       this.healthData = {
         ok: false,
         error: healthRes.reason?.message || 'Health API unreachable (cross-origin or offline)',
-        services: {
-          pagesApi: { status: 'error', detail: healthRes.reason?.message || 'Request failed' }
+        checks: {
+          pagesFunctions: { status: 'error', error: healthRes.reason?.message || 'Request failed' }
         }
       };
     }
@@ -549,12 +549,9 @@ class AdminDashboardApp {
     const lrcPct = totalTracks ? Math.round((withLrc / totalTracks) * 100) : 0;
 
     const todayKey = new Date().toISOString().slice(0, 10);
-    const todayDoc = this.dailyAnalytics.find((d) => (d.dateKey || d.id) === todayKey) || {};
-    const activeRooms = this.listenRooms.filter((r) => r.active !== false);
-    const listeners = activeRooms.reduce((acc, r) => {
-      const m = r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0;
-      return acc + Math.max(1, m);
-    }, 0);
+    const todayDoc = this.dailyAnalytics.find((d) => (d.date || d.id) === todayKey) || {};
+    const activeRooms = this.listenRooms.filter((r) => r.isActive !== false);
+    const listeners = activeRooms.reduce((acc, r) => acc + Math.max(1, Number(r.participantCount || 0)), 0);
 
     if (this.kpiTotalTracks) this.kpiTotalTracks.textContent = String(totalTracks);
     if (this.kpiLrcCoverage) this.kpiLrcCoverage.textContent = `${lrcPct}% (${withLrc}/${totalTracks}) synced LRC`;
@@ -570,18 +567,17 @@ class AdminDashboardApp {
     }
 
     if (this.overviewHealthSummary) {
-      const services = this.healthData?.services || {};
-      const entries = Object.entries(services);
+      const entries = this._getHealthEntries();
       if (!entries.length) {
         this.overviewHealthSummary.innerHTML = `<div class="data-sub">${escapeHtml(this.healthData?.error || 'Waiting for health probe...')}</div>`;
       } else {
-        this.overviewHealthSummary.innerHTML = entries.map(([k, v]) => `
+        this.overviewHealthSummary.innerHTML = entries.map((item) => `
           <div class="data-row">
             <div class="data-row-main">
-              <div class="data-title">${escapeHtml(k)}</div>
-              <div class="data-sub">${escapeHtml(v.detail || '')}</div>
+              <div class="data-title">${escapeHtml(item.label)}</div>
+              <div class="data-sub">${escapeHtml(item.detail)}</div>
             </div>
-            <span class="status-pill ${v.status === 'ok' ? 'ok' : (v.status === 'warn' || v.status === 'unconfigured' ? 'warn' : 'error')}">${escapeHtml(v.status || 'unknown')}</span>
+            <span class="status-pill ${item.pillClass}">${escapeHtml(item.status)}</span>
           </div>
         `).join('');
       }
@@ -616,33 +612,56 @@ class AdminDashboardApp {
     }
   }
 
+  _getHealthEntries() {
+    const checks = this.healthData?.checks || this.healthData?.services || {};
+    const labels = {
+      pagesFunctions: 'Cloudflare Pages Functions',
+      r2: 'Cloudflare R2 Storage',
+      github: 'GitHub Actions Renderer',
+      modal: 'Modal AI Stem Separator'
+    };
+    return Object.entries(checks).map(([key, info]) => {
+      const status = info?.status || 'unknown';
+      const pillClass = status === 'ok' ? 'ok' : (status === 'warn' || status === 'degraded' || status === 'unconfigured' ? 'warn' : 'error');
+      const parts = [];
+      if (info?.detail) parts.push(info.detail);
+      if (info?.error) parts.push(info.error);
+      if (typeof info?.rateRemaining === 'number') parts.push(`Rate ${info.rateRemaining}/${info.rateLimit || 5000}`);
+      if (typeof info?.activeRuns === 'number' && info.activeRuns > 0) parts.push(`${info.activeRuns} running`);
+      if (typeof info?.sampleCount === 'number') parts.push(`Sample OK (${info.sampleCount})`);
+      if (typeof info?.latencyMs === 'number') parts.push(`${info.latencyMs}ms`);
+      return {
+        key,
+        label: labels[key] || key,
+        status,
+        pillClass,
+        detail: parts.join(' • ') || 'Operational'
+      };
+    });
+  }
+
   renderHealthProbes() {
     if (!this.monitoringHealthGrid) return;
-    const services = this.healthData?.services || {};
-    const entries = Object.entries(services);
+    const entries = this._getHealthEntries();
     if (!entries.length) {
       this.monitoringHealthGrid.innerHTML = `<div class="health-card"><div class="health-card-title">Pages API</div><div class="data-sub">${escapeHtml(this.healthData?.error || 'Unavailable')}</div></div>`;
       return;
     }
-    this.monitoringHealthGrid.innerHTML = entries.map(([name, info]) => {
-      const st = info.status === 'ok' ? 'ok' : (info.status === 'warn' || info.status === 'unconfigured' ? 'warn' : 'error');
-      const lat = typeof info.latencyMs === 'number' ? ` • ${info.latencyMs}ms` : '';
-      return `
-        <div class="health-card">
-          <div class="health-card-head">
-            <span class="health-card-title">${escapeHtml(name)}</span>
-            <span class="status-pill ${st}">${escapeHtml(info.status || 'unknown')}</span>
-          </div>
-          <div class="data-sub">${escapeHtml((info.detail || '') + lat)}</div>
+    this.monitoringHealthGrid.innerHTML = entries.map((item) => `
+      <div class="health-card">
+        <div class="health-card-head">
+          <span class="health-card-title">${escapeHtml(item.label)}</span>
+          <span class="status-pill ${item.pillClass}">${escapeHtml(item.status)}</span>
         </div>
-      `;
-    }).join('');
+        <div class="data-sub">${escapeHtml(item.detail)}</div>
+      </div>
+    `).join('');
   }
 
   renderListenRooms() {
     if (!this.monitoringRoomsList) return;
     if (this.monitoringRoomsCount) {
-      const activeCount = this.listenRooms.filter((r) => r.active !== false).length;
+      const activeCount = this.listenRooms.filter((r) => r.isActive !== false).length;
       this.monitoringRoomsCount.textContent = `${activeCount} active / ${this.listenRooms.length} total`;
     }
     if (!this.listenRooms.length) {
@@ -650,19 +669,19 @@ class AdminDashboardApp {
       return;
     }
     this.monitoringRoomsList.innerHTML = this.listenRooms.map((r) => {
-      const code = r.code || r.id;
-      const members = r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0;
-      const stateLabel = r.active === false ? 'Ended' : 'Live';
-      const stateClass = r.active === false ? 'warn' : 'ok';
+      const code = r.roomCode || r.id;
+      const members = Number(r.participantCount ?? (r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0));
+      const isLive = r.isActive !== false;
+      const playState = r.playback?.state === 'playing' ? 'Playing' : 'Paused';
       return `
         <div class="data-row">
           <div class="data-row-main">
             <div class="data-title">Room ${escapeHtml(code)} · ${escapeHtml(r.currentTrack?.title || 'Idle')}</div>
-            <div class="data-sub">Host: ${escapeHtml(r.hostName || 'Unknown')} • ${members} member(s) • ${escapeHtml(r.isPlaying ? 'Playing' : 'Paused')}</div>
+            <div class="data-sub">Host: ${escapeHtml(r.hostName || 'Unknown')} • ${members} listener(s) • ${escapeHtml(playState)}</div>
           </div>
           <div class="data-row-actions">
-            <span class="status-pill ${stateClass}">${stateLabel}</span>
-            ${r.active !== false ? `<button type="button" class="btn-pill" data-room-action="end" data-room-code="${escapeHtml(code)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Force End</button>` : ''}
+            <span class="status-pill ${isLive ? 'ok' : 'warn'}">${isLive ? 'Live' : 'Ended'}</span>
+            ${isLive ? `<button type="button" class="btn-pill" data-room-action="end" data-room-code="${escapeHtml(code)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Force End</button>` : ''}
             <button type="button" class="btn-pill btn-danger-pill" data-room-action="delete" data-room-code="${escapeHtml(code)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
           </div>
         </div>
@@ -689,9 +708,10 @@ class AdminDashboardApp {
     if (!this.monitoringTelemetryList) return;
     const filter = this.monitoringTelemetryFilter?.value || 'open';
     const filtered = this.telemetryLogs.filter((l) => {
+      const kind = l.kind || l.type || 'js_error';
       if (filter === 'open') return !l.resolved;
       if (filter === 'all') return true;
-      return l.type === filter;
+      return kind === filter;
     });
     if (!filtered.length) {
       this.monitoringTelemetryList.innerHTML = '<div class="data-sub">No matching error telemetry logs.</div>';
@@ -699,11 +719,13 @@ class AdminDashboardApp {
     }
     this.monitoringTelemetryList.innerHTML = filtered.map((l) => {
       const timeStr = l.createdAt?.toDate ? l.createdAt.toDate().toLocaleString() : 'Recent';
+      const kind = l.kind || l.type || 'error';
+      const route = l.path || l.route || '/';
       return `
         <div class="data-row">
           <div class="data-row-main">
             <div class="data-title">${escapeHtml(l.message || 'Unknown error')}</div>
-            <div class="data-sub">${escapeHtml(l.type || 'error')} • ${escapeHtml(timeStr)} • ${escapeHtml(l.route || '/')}</div>
+            <div class="data-sub">${escapeHtml(kind)} • ${escapeHtml(timeStr)} • ${escapeHtml(route)}</div>
           </div>
           <div class="data-row-actions">
             <span class="status-pill ${l.resolved ? 'ok' : 'error'}">${l.resolved ? 'Resolved' : 'Open'}</span>
@@ -758,14 +780,14 @@ class AdminDashboardApp {
     let totalReactions = 0;
     const searchMap = new Map();
 
-    const ordered = [...this.dailyAnalytics].sort((a, b) => (a.dateKey || a.id).localeCompare(b.dateKey || b.id));
+    const ordered = [...this.dailyAnalytics].sort((a, b) => (a.date || a.id).localeCompare(b.date || b.id));
     for (const d of ordered) {
       totalPlays += Number(d.plays || 0);
       totalViews += Number(d.pageViews || 0);
       totalSearches += Number(d.searches || 0);
-      totalZeroSearches += Number(d.zeroSearches || 0);
+      totalZeroSearches += Number(d.zeroResultSearches ?? d.zeroSearches ?? 0);
       totalRooms += Number(d.roomsCreated || 0);
-      totalJoins += Number(d.roomsJoined || 0);
+      totalJoins += Number(d.roomJoins ?? d.roomsJoined ?? 0);
       totalReactions += Number(d.reactions || 0);
       if (d.searchTerms && typeof d.searchTerms === 'object') {
         for (const [term, cnt] of Object.entries(d.searchTerms)) {
@@ -796,9 +818,10 @@ class AdminDashboardApp {
         this.analyticsDailyChart.innerHTML = ordered.map((d) => {
           const val = Number(d.plays || 0);
           const pct = Math.max(4, Math.round((val / maxPlay) * 100));
-          const label = String(d.dateKey || d.id || '').slice(5);
+          const key = String(d.date || d.id || '');
+          const label = key.slice(5);
           return `
-            <div class="chart-bar-col" title="${escapeHtml(d.dateKey || d.id)}: ${val} plays">
+            <div class="chart-bar-col" title="${escapeHtml(key)}: ${val} plays">
               <div class="chart-bar-fill" style="height:${pct}%;"></div>
               <div class="chart-bar-label">${escapeHtml(label)}</div>
             </div>

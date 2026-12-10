@@ -1525,8 +1525,23 @@ async function run() {
   );
   assert.ok(
     appJs.includes("AUDIO_FX_PRESETS") && appJs.includes("normalizeAudioFxOptions") &&
-    appJs.includes("from './utils/video-audio-fx.js'"),
-    'js/app.js must import AUDIO_FX_PRESETS and normalizeAudioFxOptions for Settings Live Audio FX'
+    appJs.includes("from './utils/video-audio-fx.js'") &&
+    !appJs.includes('renderQueueView('),
+    'js/app.js must import AUDIO_FX_PRESETS/normalizeAudioFxOptions and avoid missing renderQueueView()'
+  );
+  assert.ok(
+    adminJs.includes('this.healthData?.checks') &&
+    adminJs.includes('r.isActive !== false') &&
+    adminJs.includes('d.zeroResultSearches') &&
+    adminJs.includes('l.kind || l.type'),
+    'admin.js must align with /api/admin/health checks, listen_rooms.isActive, analytics_daily fields, and telemetry kind'
+  );
+  assert.ok(
+    adminVideoJs.includes('rangeValid:') &&
+    adminVideoJs.includes('data.r2Files') &&
+    adminVideoJs.includes("'is-landscape'") &&
+    adminVideoJs.includes('bgMedia: {'),
+    'admin-video-studio.js must match render.js & local-gpu-renderer.js schemas'
   );
   console.log('   OK');
 

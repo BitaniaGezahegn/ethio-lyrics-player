@@ -130,7 +130,10 @@ export class AdminVideoStudioController {
     this.btnPresetTikTokShort = document.getElementById('btnPresetTikTokShort');
     this.btnPresetYouTubeFull = document.getElementById('btnPresetYouTubeFull');
 
+    this.previewSection = document.getElementById('videoStudioPreviewSection');
     this.previewStage = document.getElementById('videoStudioPreviewStage');
+    this._previewSceneCache = null;
+    this._previewSceneKey = '';
     this.previewCanvas = document.getElementById('videoStudioPreviewCanvas');
     this.previewSizeLabel = document.getElementById('videoStudioPreviewSizeLabel');
     this.btnPlayPreview = document.getElementById('btnVideoStudioPlayPreview');
@@ -765,7 +768,7 @@ export class AdminVideoStudioController {
 
     if (this.previewStage) {
       this.previewStage.classList.toggle('is-vertical', isVertical);
-      this.previewStage.classList.toggle('is-horizontal', !isVertical);
+      this.previewStage.classList.toggle('is-landscape', !isVertical);
     }
     if (this.previewSizeLabel) {
       this.previewSizeLabel.textContent = isVertical ? '1080 × 1920 • 9:16' : '1920 × 1080 • 16:9';
@@ -1094,6 +1097,10 @@ export class AdminVideoStudioController {
     const bounds = this.getClipBounds();
     const formatVal = this.format?.value === '16x9' ? '16x9' : '9x16';
     const isVert = formatVal === '9x16';
+    const audioFx = {
+      ...this.audioFxOptions,
+      preset: AUDIO_FX_PRESETS[this.audioFxPreset] ? this.audioFxPreset : 'original'
+    };
     return {
       format: formatVal,
       width: isVert ? 1080 : 1920,
@@ -1101,16 +1108,22 @@ export class AdminVideoStudioController {
       fps: Number(this.fps?.value || 60),
       theme: this.theme?.value || 'theme-apple-kinetic',
       rangeMode: this.rangeMode?.value || 'full',
+      rangeValid: bounds.endSec > bounds.audioStartSec,
       startSec: bounds.audioStartSec,
+      audioStartSec: bounds.audioStartSec,
       lyricStartSec: bounds.lyricStartSec,
       endSec: bounds.endSec,
+      preRollSec: bounds.preRollSec || 0,
       outputDurationSec: bounds.outputDurationSec,
-      playbackSpeed: this.audioFxOptions.speedRate || 1,
+      playbackSpeed: audioFx.speedRate || 1,
       onlyClipLyrics: this.onlyClipLyrics ? this.onlyClipLyrics.checked : true,
+      clipIntroFx: bounds.introMode,
+      audioFx,
+      stemMix: this.stemMix,
       renderOptions: {
         hookText: this.hookText?.value || '',
         showWatermark: this.showWatermark ? this.showWatermark.checked : true,
-        showEndCard: this.endCard ? this.endCard.checked : true,
+        endCard: this.endCard ? this.endCard.checked : true,
         showAlbumPill: this.showAlbumPill ? this.showAlbumPill.checked : true,
         fontStyle: this.fontStyle?.value || 'poster-black',
         lyricSize: this.lyricSize?.value || 'auto',
@@ -1118,20 +1131,19 @@ export class AdminVideoStudioController {
         preRollStar: this.preRollStar ? this.preRollStar.checked : true,
         twoToneLyrics: this.twoToneLyrics ? this.twoToneLyrics.checked : true,
         lineSweep: this.lineSweep ? this.lineSweep.checked : true,
-        highContrast: this.highContrast ? this.highContrast.checked : true,
+        highContrastLyrics: this.highContrast ? this.highContrast.checked : true,
         textPosition: this.textPosition?.value || 'auto',
         scrimLevel: this.scrimLevel?.value || 'balanced',
-        progressBar: this.progressBar?.value || 'auto',
+        progressBarMode: this.progressBar?.value || 'auto',
         kenBurns: this.kenBurns ? this.kenBurns.checked : true,
         audioReactive: this.audioReactive ? this.audioReactive.checked : true,
         spectrumRing: this.spectrumRing ? this.spectrumRing.checked : true,
         classicBroadcast: this.classicBroadcast ? this.classicBroadcast.checked : true,
-        particles: this.particles ? this.particles.checked : true,
+        particlesEnabled: this.particles ? this.particles.checked : true,
         filmGrain: this.filmGrain ? this.filmGrain.checked : true,
-        bgPreset: this.videoBgPreset || 'auto',
-        clipIntroFx: bounds.introMode,
-        audioFx: this.audioFxOptions,
-        stemMix: this.stemMix
+        normalizeAudio: this.normalizeAudio ? this.normalizeAudio.checked : true,
+        smoothFades: this.smoothFades ? this.smoothFades.checked : true,
+        bgPreset: this.videoBgCustom?.r2Url || this.videoBgCustom?.previewUrl ? 'custom' : (this.videoBgPreset || 'auto')
       }
     };
   }
@@ -1139,13 +1151,6 @@ export class AdminVideoStudioController {
   renderPreviewFrame() {
     if (!this.previewCanvas || !this.track) return;
     const cfg = this._buildSceneConfig();
-    const previewW = cfg.format === '9x16' ? 360 : 640;
-    const previewH = cfg.format === '9x16' ? 640 : 360;
-    if (this.previewCanvas.width !== previewW || this.previewCanvas.height !== previewH) {
-      this.previewCanvas.width = previewW;
-      this.previewCanvas.height = previewH;
-    }
-
     const bounds = this.getClipBounds();
     const t = Math.max(bounds.audioStartSec, Math.min(bounds.endSec, this.videoPreviewSourceTime || bounds.audioStartSec));
     const ratio = (t - bounds.audioStartSec) / Math.max(0.5, bounds.endSec - bounds.audioStartSec);
@@ -1153,30 +1158,52 @@ export class AdminVideoStudioController {
     if (this.previewTimeLabel) this.previewTimeLabel.textContent = this.formatTime(t);
 
     try {
-      const scene = createVideoScene({
-        createCanvas: (w, h) => {
-          const c = document.createElement('canvas');
-          c.width = w;
-          c.height = h;
-          return c;
-        },
-        targetCanvas: this.previewCanvas,
-        track: this.track,
-        coverImg: this.videoPreviewCoverImg,
-        bgMedia: this.videoPreviewBgVideo || this.videoPreviewBgImg,
-        elmIconImg: this.videoPreviewElmLogo,
+      const bgMedia = this.videoPreviewBgVideo || this.videoPreviewBgImg;
+      const sceneKey = JSON.stringify({
+        id: this.track.id,
         format: cfg.format,
         theme: cfg.theme,
         startSec: cfg.startSec,
         lyricStartSec: cfg.lyricStartSec,
         endSec: cfg.endSec,
-        outputDurationSec: cfg.outputDurationSec,
         playbackSpeed: cfg.playbackSpeed,
         onlyClipLyrics: cfg.onlyClipLyrics,
+        bgKey: this.videoPreviewBgKey,
+        hasCover: Boolean(this.videoPreviewCoverImg),
+        hasBg: Boolean(bgMedia),
         renderOptions: cfg.renderOptions
       });
-      scene.renderFrame(t, 16, false, null, (t - bounds.audioStartSec) / Math.max(0.25, cfg.playbackSpeed));
+
+      if (!this._previewSceneCache || this._previewSceneKey !== sceneKey) {
+        this._previewSceneKey = sceneKey;
+        this._previewSceneCache = createVideoScene({
+          createCanvas: (w, h) => {
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            return c;
+          },
+          targetCanvas: this.previewCanvas,
+          track: this.track,
+          coverImg: this.videoPreviewCoverImg,
+          bgMedia,
+          elmIconImg: this.videoPreviewElmLogo,
+          format: cfg.format,
+          theme: cfg.theme,
+          startSec: cfg.startSec,
+          lyricStartSec: cfg.lyricStartSec,
+          endSec: cfg.endSec,
+          outputDurationSec: cfg.outputDurationSec,
+          playbackSpeed: cfg.playbackSpeed,
+          onlyClipLyrics: cfg.onlyClipLyrics,
+          renderOptions: cfg.renderOptions
+        });
+      }
+
+      const elapsedOutSec = (t - bounds.audioStartSec) / Math.max(0.25, cfg.playbackSpeed);
+      this._previewSceneCache.renderFrame(t, 16, this.videoPreviewPlaying, null, elapsedOutSec);
     } catch (err) {
+      this._previewSceneCache = null;
       console.warn('[AdminVideoStudio] Preview render fallback:', err);
     }
   }
@@ -1259,12 +1286,18 @@ export class AdminVideoStudioController {
   }
 
   togglePreviewFullscreen() {
-    const el = this.previewStage;
+    const el = this.previewSection || this.previewStage;
     if (!el) return;
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
+    } else if (el.classList.contains('is-lightbox-fullscreen')) {
+      el.classList.remove('is-lightbox-fullscreen');
     } else if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {});
+      el.requestFullscreen().catch(() => {
+        el.classList.add('is-lightbox-fullscreen');
+      });
+    } else {
+      el.classList.add('is-lightbox-fullscreen');
     }
   }
 
@@ -1336,17 +1369,21 @@ export class AdminVideoStudioController {
         const result = await renderVideoLocallyGpu({
           track: this.track,
           coverUrl: this.track.cover || DEFAULT_VIDEO_COVER,
+          elmIconUrl: 'brand/elm-icon.svg',
           bgMedia: this.videoPreviewBgVideo || this.videoPreviewBgImg,
           config: runCfg,
-          cachedStems,
+          cachedStems: null,
           resolution: this.localResolution?.value || '1080p',
           previewCanvas: this.previewCanvas,
           abortSignal: this.localRenderAbort.signal,
           onProgress: (p) => {
-            const pct = Math.round((p?.progress || 0) * 100);
+            const pct = typeof p?.pct === 'number'
+              ? Math.round(p.pct)
+              : (p?.totalFrames ? Math.round(((p.frame || 0) / p.totalFrames) * 100) : Math.round((p?.progress || 0) * 100));
             this.setStatus(`Rendering ${fmt} on GPU (${i + 1}/${targets.length}): ${pct}%${p?.message ? ` — ${p.message}` : ''}`);
           }
         });
+        this._previewSceneCache = null;
         const objUrl = URL.createObjectURL(result.blob);
         this.localRenderOutputs.unshift({
           url: objUrl,
@@ -1424,28 +1461,30 @@ export class AdminVideoStudioController {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          track: {
-            id: this.track.id,
-            title: this.track.title || '',
-            titleEn: this.track.titleEn || '',
-            artist: this.track.artist || '',
-            album: this.track.album || '',
-            year: this.track.year || '',
-            audio: this.track.audio || '',
-            cover: this.track.cover || DEFAULT_VIDEO_COVER,
-            lyrics: this.track.lyrics || '',
-            duration: this.track.duration || 0
-          },
+          trackId: this.track.id || '',
+          title: this.track.title || 'Untitled Mezmur',
+          artist: this.track.artist || '',
+          artistEn: this.track.artistEn || '',
+          album: this.track.album || '',
+          year: this.track.year || '',
+          audioUrl: this.track.audio || this.track.audioUrl || '',
+          coverUrl: this.track.cover || DEFAULT_VIDEO_COVER,
+          lrc: this.track.lyrics || '',
+          duration: Number(this.track.duration) || this.estimateDurationFromTrack(this.track) || 180,
           format: this.format?.value || '9x16',
           fps: cfg.fps,
           theme: cfg.theme,
-          rangeMode: cfg.rangeMode,
           startSec: cfg.startSec,
-          lyricStartSec: cfg.lyricStartSec,
+          lyricStartSec: cfg.rangeMode === 'clip' ? cfg.lyricStartSec : null,
           endSec: cfg.endSec,
+          clipIntroFx: cfg.clipIntroFx,
           onlyClipLyrics: cfg.onlyClipLyrics,
-          customBgUrl: this.videoBgCustom?.r2Url || '',
-          customBgType: this.videoBgCustom?.type || '',
+          audioFx: cfg.audioFx,
+          stemMix: cfg.stemMix,
+          bgMedia: {
+            bgMediaUrl: this.videoBgCustom?.r2Url || '',
+            bgMediaType: this.videoBgCustom?.type || 'none'
+          },
           renderOptions: cfg.renderOptions
         })
       });
@@ -1478,23 +1517,27 @@ export class AdminVideoStudioController {
       }
 
       const runs = Array.isArray(data.runs) ? data.runs : [];
-      const r2Objects = Array.isArray(data.r2Objects) ? data.r2Objects : [];
+      const r2Files = Array.isArray(data.r2Files) ? data.r2Files : (Array.isArray(data.r2Objects) ? data.r2Objects : []);
       const activeRuns = runs.filter((r) => r.status !== 'completed');
 
       if (this.ongoingSection && this.ongoingList) {
         this.ongoingSection.style.display = activeRuns.length ? 'flex' : 'none';
         this.ongoingList.innerHTML = activeRuns.map((r) => {
           const pct = Math.max(0, Math.min(100, Math.round(Number(r.liveProgress?.pct ?? 0))));
-          const stageLabel = r.liveProgress?.stage || r.status || 'queued';
+          const stageLabel = r.liveProgress?.stage || r.currentStep || r.status || 'queued';
+          const title = r.trackTitle || r.display_title || r.name || 'Cloud Render';
+          const created = r.createdAt || r.created_at;
+          const timeText = created ? new Date(created).toLocaleTimeString() : 'just now';
+          const ghUrl = r.htmlUrl || r.html_url || '';
           return `
             <div class="render-job-row" data-live-pct="${pct}">
               <div class="render-job-meta">
-                <div class="render-job-title">${escapeHtml(r.display_title || r.name || 'Cloud Render')}</div>
-                <div class="render-job-sub">Started ${new Date(r.created_at).toLocaleTimeString()} • ${escapeHtml(stageLabel)}${pct > 0 ? ` (${pct}%)` : ''}</div>
+                <div class="render-job-title">${escapeHtml(title)}${r.format ? ` (${escapeHtml(r.format)})` : ''}</div>
+                <div class="render-job-sub">Started ${escapeHtml(timeText)} • ${escapeHtml(stageLabel)}${pct > 0 ? ` (${pct}%)` : ''}</div>
               </div>
               <div class="render-job-actions">
                 <span class="render-status-pill ${r.status === 'in_progress' ? 'running' : 'queued'}">${escapeHtml(r.status)}</span>
-                ${r.html_url ? `<a href="${escapeHtml(r.html_url)}" target="_blank" rel="noopener" class="btn-pill" style="font-size:0.74rem; padding:0.28rem 0.65rem;">Logs</a>` : ''}
+                ${ghUrl ? `<a href="${escapeHtml(ghUrl)}" target="_blank" rel="noopener" class="btn-pill" style="font-size:0.74rem; padding:0.28rem 0.65rem;">Logs</a>` : ''}
               </div>
             </div>
           `;
@@ -1502,13 +1545,13 @@ export class AdminVideoStudioController {
       }
 
       if (this.readyList) {
-        if (!r2Objects.length) {
+        if (!r2Files.length) {
           this.readyList.innerHTML = '<div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.35rem 0;">No cloud MP4 exports found in R2 renders/ yet.</div>';
         } else {
-          this.readyList.innerHTML = r2Objects.map((obj) => `
+          this.readyList.innerHTML = r2Files.map((obj) => `
             <div class="render-job-row">
               <div class="render-job-meta">
-                <div class="render-job-title">${escapeHtml(obj.fileName || obj.key)}</div>
+                <div class="render-job-title">${escapeHtml(obj.name || obj.fileName || obj.key)}</div>
                 <div class="render-job-sub">${(Number(obj.size || 0) / (1024 * 1024)).toFixed(2)} MB • ${obj.uploaded ? new Date(obj.uploaded).toLocaleString() : ''}</div>
               </div>
               <div class="render-job-actions">
@@ -1524,18 +1567,24 @@ export class AdminVideoStudioController {
       if (this.historySummary && this.historyList) {
         const archives = runs.filter((r) => r.status === 'completed');
         this.historySummary.textContent = `Workflow Runs & ZIP Archives (${archives.length})`;
-        this.historyList.innerHTML = archives.slice(0, 12).map((r) => `
-          <div class="render-job-row">
-            <div class="render-job-meta">
-              <div class="render-job-title">${escapeHtml(r.display_title || r.name || 'Render Run')}</div>
-              <div class="render-job-sub">${new Date(r.created_at).toLocaleString()} • ${escapeHtml(r.conclusion || r.status)}</div>
+        this.historyList.innerHTML = archives.slice(0, 12).map((r) => {
+          const title = r.trackTitle || r.display_title || r.name || 'Render Run';
+          const created = r.createdAt || r.created_at;
+          const timeText = created ? new Date(created).toLocaleString() : '';
+          const firstArt = Array.isArray(r.artifacts) && r.artifacts.length > 0 ? r.artifacts[0] : (r.artifact || null);
+          return `
+            <div class="render-job-row">
+              <div class="render-job-meta">
+                <div class="render-job-title">${escapeHtml(title)}${r.format ? ` (${escapeHtml(r.format)})` : ''}</div>
+                <div class="render-job-sub">${escapeHtml(timeText)} • ${escapeHtml(r.conclusion || r.status)}</div>
+              </div>
+              <div class="render-job-actions">
+                <span class="render-status-pill ${r.conclusion === 'success' ? 'completed' : 'failed'}">${escapeHtml(r.conclusion || 'done')}</span>
+                ${firstArt?.id ? `<button type="button" class="btn-pill" data-download-artifact-url="${escapeHtml(String(firstArt.id))}" data-download-name="render-${escapeHtml(String(r.id))}.zip" style="font-size:0.74rem; padding:0.28rem 0.65rem;">ZIP</button>` : ''}
+              </div>
             </div>
-            <div class="render-job-actions">
-              <span class="render-status-pill ${r.conclusion === 'success' ? 'completed' : 'failed'}">${escapeHtml(r.conclusion || 'done')}</span>
-              ${r.artifact?.archive_download_url ? `<button type="button" class="btn-pill" data-download-artifact-url="${escapeHtml(r.artifact.id)}" data-download-Name="render-${escapeHtml(r.id)}.zip" style="font-size:0.74rem; padding:0.28rem 0.65rem;">ZIP</button>` : ''}
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       }
 
       if (activeRuns.length > 0) {

@@ -5314,7 +5314,8 @@ class LyricsApp {
     const list = shuffle ? [...tracks].sort(() => Math.random() - 0.5) : [...tracks];
     this.queue = list.slice(1);
     this.loadTrack(list[0], true);
-    this.renderQueueView();
+    this.updateQueueCountUI();
+    this.renderQueueDrawer();
   }
 
   renderArtistsDirectory(filterText = '') {
