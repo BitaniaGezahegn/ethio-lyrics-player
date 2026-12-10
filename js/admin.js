@@ -200,6 +200,9 @@ class AdminDashboardApp {
     this.adminHeroCurrentMeta = document.getElementById('adminHeroCurrentMeta');
     this.btnClearHeroOverride = document.getElementById('btnClearHeroOverride');
     this.adminHeroTopRecsList = document.getElementById('adminHeroTopRecsList');
+    this.adminHeroSearchInput = document.getElementById('adminHeroSearchInput');
+    this.adminFeatureHighestBtn = document.getElementById('adminFeatureHighestBtn');
+    this.adminFeatureResetBtn = document.getElementById('adminFeatureResetBtn');
     this.ctrlHeroCustomBadge = document.getElementById('ctrlHeroCustomBadge');
     this.ctrlSaintOverride = document.getElementById('ctrlSaintOverride');
     this.ctrlSeasonOverride = document.getElementById('ctrlSeasonOverride');
@@ -559,6 +562,51 @@ class AdminDashboardApp {
         this.ctrlFeaturedTrackId.value = '';
         CustomDropdown.syncAll();
         this._renderHeroSpotlightAdminPreview();
+      }
+    });
+
+    // Feature Highest Scored button
+    this.adminFeatureHighestBtn?.addEventListener('click', () => {
+      const allTracks = [...(this.catalogIndex?.tracks || this.tracks || [])];
+      if (allTracks.length === 0) return this.showToast('No tracks in catalogue.');
+      
+      // Use RecommendationEngine to find the highest scored track
+      const culturalCtx = EthiopianCalendar.getCulturalContext(new Date(), {
+        featuredTrackId: '',
+        saintOverride: '',
+        liturgicalSeasonOverride: ''
+      });
+      
+      const scored = allTracks.map(track => {
+        let score = 0;
+        // Score based on keyword matches (similar to _renderHeroSpotlightAdminPreview)
+        const commem = culturalCtx.commemorations || [];
+        const seasonKws = culturalCtx.season?.keywords || [];
+        for (const c of commem) {
+          const raw = RecommendationEngine._scoreKeywordMatch(track, c.keywords);
+          score = Math.max(score, c.isAnnualFeast ? raw * 2.0 : raw);
+        }
+        score += RecommendationEngine._scoreKeywordMatch(track, seasonKws) * 0.6;
+        if (track.lrc && track.lrc.length > 30) score += 18;
+        return { track, score };
+      }).sort((a, b) => b.score - a.score);
+      
+      const bestTrack = scored[0];
+      if (this.ctrlFeaturedTrackId) {
+        this.ctrlFeaturedTrackId.value = bestTrack.track.id;
+        CustomDropdown.syncAll();
+        this._renderHeroSpotlightAdminPreview();
+        this.showToast(`Featured highest scored: ${bestTrack.track.title} — ${bestTrack.track.artist}`);
+      }
+    });
+
+    // Reset to Auto button
+    this.adminFeatureResetBtn?.addEventListener('click', () => {
+      if (this.ctrlFeaturedTrackId) {
+        this.ctrlFeaturedTrackId.value = '';
+        CustomDropdown.syncAll();
+        this._renderHeroSpotlightAdminPreview();
+        this.showToast('Reset to auto recommendation engine');
       }
     });
 
