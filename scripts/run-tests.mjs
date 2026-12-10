@@ -1546,8 +1546,21 @@ async function run() {
   assert.ok(
     adminJs.includes('pushRef(t.audioUrl)') &&
     adminJs.includes('t.lrc || t.lyrics') &&
-    adminJs.includes('extractR2Key'),
-    'admin.js must normalize lrc/audioUrl fields and check both URLs and keys in R2 orphan detection'
+    adminJs.includes('extractR2Key') &&
+    adminIds.has('trkArtistSelect') &&
+    adminIds.has('trkAlbumSelect') &&
+    adminIds.has('btnOpenNewArtistModal') &&
+    adminIds.has('btnOpenNewAlbumModal') &&
+    adminIds.has('entPrefixes'),
+    'admin.js must normalize lrc/audioUrl, support full Zemari/Collection/Mezmur CRUD & prefixes, and check R2 keys'
+  );
+  assert.ok(
+    !appJs.includes('entity-card-edit-btn') &&
+    !htmlIds.has('btnEditArtist') &&
+    !htmlIds.has('btnEditAlbum') &&
+    appJs.includes('artist.prefixes') &&
+    css.includes('has-announcement'),
+    'Main WebApp must hide entity card edit buttons, show Zemari prefixes, and offset announcement banner'
   );
   assert.ok(
     adminVideoJs.includes('rangeValid:') &&

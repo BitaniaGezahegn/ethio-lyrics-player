@@ -8,7 +8,7 @@ import {
   logEvent,
   isSupported as isAnalyticsSupported
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js';
-import { makeArtistId, makeAlbumId, isSingleAlbumName, isCustomCover } from './catalog-schema.js';
+import { makeArtistId, makeAlbumId, isSingleAlbumName, isCustomCover, normalizeTags } from './catalog-schema.js';
 import {
   getAuth,
   signInWithPopup,
@@ -560,6 +560,9 @@ export const FirebaseService = {
           payload.genres = cleanGenres;
         }
       }
+      if (artistData.prefixes !== undefined) {
+        payload.prefixes = normalizeTags(artistData.prefixes).slice(0, 10);
+      }
       await setDoc(ref, payload, { merge: true });
       return { id, ...payload };
     } catch (e) {
@@ -579,6 +582,9 @@ export const FirebaseService = {
     const newBio = typeof updates.bio === 'string' ? updates.bio.trim() : (oldArtist.bio || '');
     const newCover = (updates.cover || oldCover || 'brand/elm-default-cover.svg').trim();
     const newGenres = Array.isArray(updates.genres) ? updates.genres.filter(Boolean) : (oldArtist.genres || []);
+    const newPrefixes = updates.prefixes !== undefined
+      ? normalizeTags(updates.prefixes).slice(0, 10)
+      : normalizeTags(oldArtist.prefixes || []).slice(0, 10);
     const newId = makeArtistId(newName, newNameEn);
 
     try {
@@ -588,6 +594,7 @@ export const FirebaseService = {
         bio: newBio,
         cover: newCover,
         genres: newGenres,
+        prefixes: newPrefixes,
         updatedAt: serverTimestamp()
       }, { merge: true });
 
@@ -639,6 +646,7 @@ export const FirebaseService = {
         artistId: newId,
         artistBio: newBio,
         artistCover: newCover,
+        artistPrefixes: newPrefixes,
         albumId: tr.albumId && albumIdMap.has(tr.albumId)
           ? albumIdMap.get(tr.albumId)
           : makeAlbumId(newId, tr.album || 'Single'),
@@ -651,7 +659,7 @@ export const FirebaseService = {
       trackJobs.push(setDoc(doc(db, 'public_tracks', docSnap.id), patch, { merge: true }));
     });
     await Promise.all(trackJobs);
-    return { id: newId, name: newName, nameEn: newNameEn, bio: newBio, cover: newCover, genres: newGenres };
+    return { id: newId, name: newName, nameEn: newNameEn, bio: newBio, cover: newCover, genres: newGenres, prefixes: newPrefixes };
   },
 
   async getAlbums() {
@@ -683,12 +691,10 @@ export const FirebaseService = {
         artistName,
         year: albumData.year ? String(albumData.year).trim() : '',
         genre: albumData.genre || '',
+        cover: isCustomCover(albumData.cover) ? albumData.cover : 'brand/elm-default-cover.svg',
         isSingle: false,
         updatedAt: serverTimestamp()
       };
-      if (isCustomCover(albumData.cover)) {
-        payload.cover = albumData.cover;
-      }
       await setDoc(doc(db, 'albums', id), payload, { merge: true });
       return { id, ...payload };
     } catch (e) {

@@ -146,7 +146,7 @@ service cloud.firestore {
 
     function isValidArtist(data) {
       return hasOnlyAllowedFields(data, [
-               'name', 'nameEn', 'cover', 'bio', 'genres', 'updatedAt'
+               'name', 'nameEn', 'cover', 'bio', 'genres', 'prefixes', 'updatedAt'
              ]) &&
              hasRequiredFields(data, ['name', 'nameEn', 'cover', 'updatedAt']) &&
              isValidString(data.name, 1, 200) &&
@@ -154,6 +154,7 @@ service cloud.firestore {
              isValidString(data.cover, 0, 1000) &&
              isOptionalString(data, 'bio', 10000) &&
              isOptionalList(data, 'genres', 20) &&
+             isOptionalList(data, 'prefixes', 10) &&
              data.updatedAt == request.time;
     }
 
@@ -184,7 +185,7 @@ service cloud.firestore {
                'churchDebir', 'externalUrl', 'tags', 'trackNumber', 'year',
                'cover', 'discCenter', 'duration', 'lrc', 'audioUrl',
                'localSourceTrackId', 'publishedBy', 'artistBio', 'artistCover',
-               'createdAt', 'updatedAt'
+               'artistPrefixes', 'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields(data, ['title', 'artist', 'updatedAt']) &&
              isValidString(data.title, 1, 200) &&
@@ -219,6 +220,7 @@ service cloud.firestore {
              isOptionalString(data, 'publishedBy', 200) &&
              isOptionalString(data, 'artistBio', 10000) &&
              isOptionalString(data, 'artistCover', 1000) &&
+             isOptionalList(data, 'artistPrefixes', 10) &&
              data.updatedAt == request.time;
     }
 

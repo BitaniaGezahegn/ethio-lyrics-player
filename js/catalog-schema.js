@@ -271,6 +271,7 @@ export class CatalogSchema {
         explicitCover: isCustomCover(a.cover) ? a.cover : '',
         hasExplicitCover: isCustomCover(a.cover),
         genres: new Set(Array.isArray(a.genres) ? a.genres.filter(Boolean) : []),
+        prefixes: normalizeTags(a.prefixes),
         tracks: [],
         albumIds: new Set()
       });
@@ -325,6 +326,7 @@ export class CatalogSchema {
           explicitCover: hasExpArtist ? t.artistCover : '',
           hasExplicitCover: hasExpArtist,
           genres: new Set(),
+          prefixes: normalizeTags(t.artistPrefixes),
           tracks: [],
           albumIds: new Set()
         };
@@ -342,6 +344,9 @@ export class CatalogSchema {
         }
         if ((!artist.nameEn || artist.nameEn === artist.name) && t.artistEn && t.artistEn !== t.artist) {
           artist.nameEn = t.artistEn;
+        }
+        if ((!artist.prefixes || artist.prefixes.length === 0) && Array.isArray(t.artistPrefixes) && t.artistPrefixes.length > 0) {
+          artist.prefixes = normalizeTags(t.artistPrefixes);
         }
       }
       if (t.genre) artist.genres.add(t.genre);
@@ -424,6 +429,7 @@ export class CatalogSchema {
           explicitCover: art.explicitCover || '',
           hasExplicitCover: Boolean(art.hasExplicitCover),
           genres: Array.from(art.genres),
+          prefixes: normalizeTags(art.prefixes),
           tracks: art.tracks,
           trackCount: art.tracks.length,
           albums: artistAlbums,

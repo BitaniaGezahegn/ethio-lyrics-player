@@ -213,7 +213,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.2.0';
-    this.cacheVersion = 'v106';
+    this.cacheVersion = 'v107';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -984,7 +984,6 @@ class LyricsApp {
     this.artistBannerMeta = document.getElementById('artistBannerMeta');
     this.btnArtistPlayAll = document.getElementById('btnArtistPlayAll');
     this.btnArtistShuffle = document.getElementById('btnArtistShuffle');
-    this.btnEditArtist = document.getElementById('btnEditArtist');
     this.artistAlbumsSection = document.getElementById('artistAlbumsSection');
     this.artistAlbumsGrid = document.getElementById('artistAlbumsGrid');
     this.artistTracksList = document.getElementById('artistTracksList');
@@ -999,7 +998,6 @@ class LyricsApp {
     this.albumBannerMeta = document.getElementById('albumBannerMeta');
     this.btnAlbumPlayAll = document.getElementById('btnAlbumPlayAll');
     this.btnAlbumShuffle = document.getElementById('btnAlbumShuffle');
-    this.btnEditAlbum = document.getElementById('btnEditAlbum');
     this.albumTracksList = document.getElementById('albumTracksList');
     this.localTracksList = document.getElementById('localTracksList');
     this.inputCatalogSearch = null;
@@ -1226,8 +1224,10 @@ class LyricsApp {
           this.btnDismissAnnouncement.style.display = isMaint ? 'none' : 'inline-flex';
         }
         this.siteAnnouncementBanner.style.display = 'flex';
+        this.appEl?.classList.add('has-announcement');
       } else {
         this.siteAnnouncementBanner.style.display = 'none';
+        this.appEl?.classList.remove('has-announcement');
       }
     }
 
@@ -3449,20 +3449,7 @@ class LyricsApp {
         }
       });
     }
-    if (this.btnEditArtist) {
-      this.btnEditArtist.addEventListener('click', () => {
-        if (this._activeArtistEntity) {
-          this.openEditEntityModal('artist', this._activeArtistEntity);
-        }
-      });
-    }
-    if (this.btnEditAlbum) {
-      this.btnEditAlbum.addEventListener('click', () => {
-        if (this._activeAlbumEntity) {
-          this.openEditEntityModal('album', this._activeAlbumEntity);
-        }
-      });
-    }
+    // Artist & Album detail edit buttons moved exclusively to Admin Console
     if (this.editEntityCoverBox && this.inputEntityCoverFile) {
       this.editEntityCoverBox.addEventListener('click', () => this.inputEntityCoverFile.click());
     }
@@ -5352,9 +5339,11 @@ class LyricsApp {
       const safeCover = sanitizeUrl(artist.cover);
       const albLabel = artist.albumCount === 1 ? '1 collection' : `${artist.albumCount} collections`;
       const songLabel = artist.trackCount === 1 ? '1 Mezmur' : `${artist.trackCount} Mezmurs`;
-      const genreBadge = artist.genres && artist.genres.length > 0
-        ? `<span class="entity-card-badge">${escapeHtml(artist.genres[0])}</span>`
+      const prefixes = Array.isArray(artist.prefixes) ? artist.prefixes.filter(Boolean) : [];
+      const prefixBadgesHtml = prefixes.length > 0
+        ? `<div class="entity-card-prefixes">${prefixes.slice(0, 3).map((p) => `<span class="entity-card-badge">${escapeHtml(p)}</span>`).join('')}</div>`
         : '';
+      const prefixSub = prefixes.length > 0 ? ` • ${prefixes.map((p) => escapeHtml(p)).join(' • ')}` : '';
 
       if (mode === 'list') {
         const row = document.createElement('div');
@@ -5364,45 +5353,23 @@ class LyricsApp {
             <img src="${safeCover}" alt="${safeName}" class="library-entity-row-thumb is-artist" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
             <div class="library-entity-row-info">
               <div class="library-entity-row-title" title="${safeName}">${safeName}</div>
-              <div class="library-entity-row-sub">${albLabel} • ${songLabel}${artist.genres?.[0] ? ` • ${escapeHtml(artist.genres[0])}` : ''}</div>
+              <div class="library-entity-row-sub">${albLabel} • ${songLabel}${prefixSub}</div>
             </div>
           </div>
-          <div class="library-entity-row-actions">
-            <button class="btn-pill btn-track-icon btn-edit-entity-row" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
-            </button>
-          </div>
         `;
-        row.querySelector('.btn-edit-entity-row')?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openEditEntityModal('artist', artist);
-        });
         row.addEventListener('click', () => this.openArtistDetail(artist.id));
         frag.appendChild(row);
       } else {
         const card = document.createElement('div');
         card.className = 'catalog-entity-card';
         card.innerHTML = `
-          <button class="entity-card-edit-btn" type="button" title="Edit Zemari" aria-label="Edit ${safeName}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-          </button>
           <div class="entity-card-art-wrap is-artist">
             <img src="${safeCover}" alt="${safeName}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
           </div>
           <div class="entity-card-title" title="${safeName}">${safeName}</div>
           <div class="entity-card-sub">${albLabel} • ${songLabel}</div>
-          ${genreBadge}
+          ${prefixBadgesHtml}
         `;
-        card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openEditEntityModal('artist', artist);
-        });
         card.addEventListener('click', () => this.openArtistDetail(artist.id));
         frag.appendChild(card);
       }
@@ -5434,9 +5401,10 @@ class LyricsApp {
     if (this.artistBannerTitle) this.artistBannerTitle.textContent = artist.name;
     if (this.artistBannerSubtitle) {
       const subParts = [];
+      if (Array.isArray(artist.prefixes) && artist.prefixes.length > 0) subParts.push(artist.prefixes.join(' • '));
       if (artist.nameEn && artist.nameEn !== artist.name) subParts.push(artist.nameEn);
       if (artist.bio) subParts.push(artist.bio);
-      if (subParts.length === 0) subParts.push(artist.genres?.join(' • ') || 'Mezmur Zemari / Choir');
+      if (subParts.length === 0) subParts.push('Mezmur Zemari / Choir');
       this.artistBannerSubtitle.textContent = subParts.join(' • ');
     }
     if (this.artistBannerMeta) {
@@ -5528,31 +5496,13 @@ class LyricsApp {
               <div class="library-entity-row-sub" title="${safeArtist}">${safeArtist}${yearStr} • ${alb.isSingle ? 'Singles' : countLabel}</div>
             </div>
           </div>
-          <div class="library-entity-row-actions">
-            <button class="btn-pill btn-track-icon btn-edit-entity-row" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
-            </button>
-          </div>
         `;
-        row.querySelector('.btn-edit-entity-row')?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openEditEntityModal('album', alb);
-        });
         row.addEventListener('click', () => this.openAlbumDetail(alb.id));
         frag.appendChild(row);
       } else {
         const card = document.createElement('div');
         card.className = 'catalog-entity-card';
         card.innerHTML = `
-          <button class="entity-card-edit-btn" type="button" title="Edit Collection" aria-label="Edit ${safeTitle}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-          </button>
           <div class="entity-card-art-wrap">
             <img src="${safeCover}" alt="${safeTitle}" class="entity-card-art" loading="lazy" decoding="async" crossorigin="anonymous" onerror="this.src='brand/elm-default-cover.svg'">
           </div>
@@ -5560,10 +5510,6 @@ class LyricsApp {
           <div class="entity-card-sub" title="${safeArtist}">${safeArtist}${yearStr}</div>
           <span class="entity-card-badge">${alb.isSingle ? 'Singles' : countLabel}</span>
         `;
-        card.querySelector('.entity-card-edit-btn')?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.openEditEntityModal('album', alb);
-        });
         card.addEventListener('click', () => this.openAlbumDetail(alb.id));
         frag.appendChild(card);
       }

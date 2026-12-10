@@ -295,12 +295,14 @@
                 <button type="button" class="subtab-btn" data-catalog-tab="albums">Collections</button>
               </div>
               <div class="toolbar-row">
-                <input id="catalogSearchInput" type="search" class="form-input" placeholder="Search title, Zemari, collection..." style="width:230px; padding:0.38rem 0.65rem;">
+                <input id="catalogSearchInput" type="search" class="form-input" placeholder="Search title, Zemari, collection..." style="width:210px; padding:0.38rem 0.65rem;">
                 <select id="catalogFilterHealth" class="form-select" style="width:auto; padding:0.38rem 0.65rem;">
                   <option value="all">All Items</option>
                   <option value="no-lrc">Missing LRC</option>
                   <option value="no-cover">Default Cover</option>
                 </select>
+                <button id="btnOpenNewArtistModal" type="button" class="btn-pill" style="padding:0.4rem 0.8rem;">+ Zemari</button>
+                <button id="btnOpenNewAlbumModal" type="button" class="btn-pill" style="padding:0.4rem 0.8rem;">+ Collection</button>
                 <button id="btnOpenNewTrackModal" type="button" class="btn-primary" style="padding:0.42rem 0.95rem;">+ Publish Mezmur</button>
               </div>
             </div>
@@ -861,9 +863,9 @@
     </div>
   </div>
 
-  <!-- Modal: Publish / Edit Catalog Track -->
+  <!-- Modal: Publish / Edit Catalog Track (Full Schema) -->
   <div id="adminTrackModal" class="modal-overlay">
-    <div class="modal-card">
+    <div class="modal-card" style="width:min(760px, 100%);">
       <div class="modal-header">
         <h3 id="adminTrackModalTitle" style="margin:0; font-size:1.05rem;">Publish New Mezmur</h3>
         <button type="button" class="modal-close-btn" data-close="adminTrackModal">&times;</button>
@@ -878,38 +880,104 @@
             <label for="trkTitleEn">English / Phonetic Title</label>
             <input id="trkTitleEn" type="text" class="form-input">
           </div>
+        </div>
+
+        <div class="video-studio-grid">
           <div class="video-studio-field">
-            <label for="trkArtist">Zemari / Choir *</label>
-            <input id="trkArtist" type="text" class="form-input" required>
+            <label for="trkArtistSelect">Select Zemari / Choir *</label>
+            <select id="trkArtistSelect" class="form-select"></select>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkAlbumSelect">Collection / Album</label>
+            <select id="trkAlbumSelect" class="form-select"></select>
+          </div>
+        </div>
+
+        <div id="trkNewArtistFields" class="video-studio-grid" style="display:none;">
+          <div class="video-studio-field">
+            <label for="trkArtist">New Zemari / Choir Name *</label>
+            <input id="trkArtist" type="text" class="form-input" placeholder="e.g. ዲ/ን ቴዎድሮስ ዮሴፍ">
           </div>
           <div class="video-studio-field">
             <label for="trkArtistEn">Zemari (English)</label>
-            <input id="trkArtistEn" type="text" class="form-input">
+            <input id="trkArtistEn" type="text" class="form-input" placeholder="e.g. Tewodros Yoseph">
           </div>
+        </div>
+
+        <div id="trkNewAlbumField" class="video-studio-field" style="display:none;">
+          <label for="trkAlbum">New Collection / Album Title</label>
+          <input id="trkAlbum" type="text" class="form-input" placeholder="Single">
+        </div>
+
+        <div class="video-studio-grid-3">
           <div class="video-studio-field">
-            <label for="trkAlbum">Collection / Album</label>
-            <input id="trkAlbum" type="text" class="form-input" placeholder="Single">
-          </div>
-          <div class="video-studio-field">
-            <label for="trkGenre">Hymn Category / Genre</label>
-            <input id="trkGenre" type="text" class="form-input" placeholder="e.g. ምስጋና / Praise">
+            <label for="trkGenre">Hymn Category</label>
+            <select id="trkGenre" class="form-select"></select>
           </div>
           <div class="video-studio-field">
             <label for="trkSeason">Liturgical Season</label>
-            <input id="trkSeason" type="text" class="form-input">
+            <select id="trkSeason" class="form-select"></select>
           </div>
           <div class="video-studio-field">
             <label for="trkZema">Zema Mode</label>
-            <input id="trkZema" type="text" class="form-input">
+            <select id="trkZema" class="form-select"></select>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkVocalStyle">Vocal Style</label>
+            <select id="trkVocalStyle" class="form-select"></select>
           </div>
           <div class="video-studio-field">
             <label for="trkLanguage">Language</label>
-            <input id="trkLanguage" type="text" class="form-input" placeholder="Amharic">
+            <select id="trkLanguage" class="form-select"></select>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkMood">Devotional Mood</label>
+            <select id="trkMood" class="form-select"></select>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkEra">Era</label>
+            <select id="trkEra" class="form-select"></select>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkTrackNumber">Track #</label>
+            <input id="trkTrackNumber" type="number" min="1" class="form-input" placeholder="1">
           </div>
           <div class="video-studio-field">
             <label for="trkYear">Release Year</label>
             <input id="trkYear" type="text" class="form-input" placeholder="2026">
           </div>
+        </div>
+
+        <div class="video-studio-grid-3">
+          <div class="video-studio-field">
+            <label for="trkFeast">Feast / Dedication</label>
+            <input id="trkFeast" type="text" class="form-input" placeholder="e.g. Kidane Mihret">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkComposer">Composer / Lyricist</label>
+            <input id="trkComposer" type="text" class="form-input" placeholder="Traditional / Yaredawi">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkScripture">Scripture Reference</label>
+            <input id="trkScripture" type="text" class="form-input" placeholder="e.g. Psalm 150">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkDebir">Church / Debir</label>
+            <input id="trkDebir" type="text" class="form-input">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkDuration">Duration (sec)</label>
+            <input id="trkDuration" type="number" min="1" class="form-input" placeholder="180">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkTags">Tags (comma-separated)</label>
+            <input id="trkTags" type="text" class="form-input" placeholder="lent, choir, classical">
+          </div>
+        </div>
+
+        <div class="video-studio-field">
+          <label for="trkExternalUrl">External Listening URL (YouTube / Archive)</label>
+          <input id="trkExternalUrl" type="url" class="form-input" placeholder="https://...">
         </div>
 
         <div class="video-studio-field">
@@ -921,12 +989,18 @@
           </div>
         </div>
 
-        <div class="video-studio-field">
-          <label for="trkCoverUrl">Cover Artwork URL (or upload image below)</label>
-          <div class="video-studio-timeline-row">
-            <input id="trkCoverUrl" type="text" class="form-input" placeholder="brand/elm-default-cover.svg">
-            <button id="btnTrkUploadCover" type="button" class="btn-pill" style="white-space:nowrap;">Upload Cover</button>
-            <input id="trkCoverFile" type="file" accept="image/*" hidden>
+        <div class="video-studio-grid">
+          <div class="video-studio-field">
+            <label for="trkCoverUrl">Cover Artwork URL (or upload image)</label>
+            <div class="video-studio-timeline-row">
+              <input id="trkCoverUrl" type="text" class="form-input" placeholder="brand/elm-default-cover.svg">
+              <button id="btnTrkUploadCover" type="button" class="btn-pill" style="white-space:nowrap;">Upload Cover</button>
+              <input id="trkCoverFile" type="file" accept="image/*" hidden>
+            </div>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkDiscCenterUrl">Disc Center Artwork URL (Optional)</label>
+            <input id="trkDiscCenterUrl" type="text" class="form-input" placeholder="Matches cover if blank">
           </div>
         </div>
 
@@ -949,14 +1023,18 @@
     </div>
   </div>
 
-  <!-- Modal: Edit Artist / Album -->
+  <!-- Modal: Create / Edit Zemari or Collection -->
   <div id="adminEntityModal" class="modal-overlay">
-    <div class="modal-card" style="max-width:500px;">
+    <div class="modal-card" style="max-width:540px;">
       <div class="modal-header">
         <h3 id="adminEntityModalTitle" style="margin:0; font-size:1.05rem;">Edit Entity</h3>
         <button type="button" class="modal-close-btn" data-close="adminEntityModal">&times;</button>
       </div>
       <form id="formAdminEntity" class="modal-body">
+        <div id="entArtistSelectField" class="video-studio-field" style="display:none;">
+          <label for="entArtistSelect">Zemari / Choir *</label>
+          <select id="entArtistSelect" class="form-select"></select>
+        </div>
         <div class="video-studio-field">
           <label for="entName">Name / Title *</label>
           <input id="entName" type="text" class="form-input" required>
@@ -965,6 +1043,19 @@
           <label for="entNameEn">English Name</label>
           <input id="entNameEn" type="text" class="form-input">
         </div>
+        <div id="entPrefixesField" class="video-studio-field" style="display:none;">
+          <label for="entPrefixes">ማዕረግ / Name Prefixes (comma-separated)</label>
+          <input id="entPrefixes" type="text" class="form-input" placeholder="e.g. ሊቀ መዘምራን, ዲያቆን">
+          <div id="entPrefixChips" class="video-studio-chip-row" style="margin-top:0.35rem;">
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="ሊቀ መዘምራን">ሊቀ መዘምራን</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="ቀሲስ">ቀሲስ</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="ዲያቆን">ዲያቆን</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="ዘማሪ">ዘማሪ</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="ዘማሪት">ዘማሪት</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="መምህር">መምህር</button>
+            <button type="button" class="btn-pill video-studio-chip" data-prefix-chip="መዘምራን">መዘምራን</button>
+          </div>
+        </div>
         <div id="entBioField" class="video-studio-field">
           <label for="entBio">Bio / Ministry Affiliation</label>
           <textarea id="entBio" class="form-textarea" rows="3"></textarea>
@@ -972,6 +1063,10 @@
         <div id="entYearField" class="video-studio-field" style="display:none;">
           <label for="entYear">Release Year</label>
           <input id="entYear" type="text" class="form-input">
+        </div>
+        <div id="entGenreField" class="video-studio-field" style="display:none;">
+          <label for="entGenre">Primary Hymn Category</label>
+          <select id="entGenre" class="form-select"></select>
         </div>
         <div class="video-studio-field">
           <label for="entCoverUrl">Cover / Photo URL</label>

@@ -4,7 +4,21 @@
  * submissions moderation, catalog CRUD, Video Studio delegation, R2 cleaner, and site controls.
  */
 import { FirebaseService } from './firebase-service.js';
-import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId } from './catalog-schema.js';
+import {
+  CatalogSchema,
+  DEFAULT_COVER,
+  HYMN_CATEGORIES,
+  LITURGICAL_SEASONS,
+  ZEMA_MODES,
+  VOCAL_STYLES,
+  MEZMUR_LANGUAGES,
+  DEVOTIONAL_MOODS,
+  MEZMUR_ERAS,
+  makeArtistId,
+  makeAlbumId,
+  normalizeTags
+} from './catalog-schema.js';
+import { LyricsParser } from './lyrics-parser.js';
 import { AdminVideoStudioController } from './admin-video-studio.js';
 import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
 import { AppDialog } from './components/app-dialog.js';
@@ -157,26 +171,46 @@ class AdminDashboardApp {
     this.ctrlEnableStemSeparation = document.getElementById('ctrlEnableStemSeparation');
     this.ctrlFeaturedTrackId = document.getElementById('ctrlFeaturedTrackId');
 
+    // Catalog controls
+    this.btnOpenNewArtistModal = document.getElementById('btnOpenNewArtistModal');
+    this.btnOpenNewAlbumModal = document.getElementById('btnOpenNewAlbumModal');
+
     // Modals
     this.adminTrackModal = document.getElementById('adminTrackModal');
     this.adminTrackModalTitle = document.getElementById('adminTrackModalTitle');
     this.formAdminTrack = document.getElementById('formAdminTrack');
     this.trkTitle = document.getElementById('trkTitle');
     this.trkTitleEn = document.getElementById('trkTitleEn');
+    this.trkArtistSelect = document.getElementById('trkArtistSelect');
+    this.trkNewArtistFields = document.getElementById('trkNewArtistFields');
     this.trkArtist = document.getElementById('trkArtist');
     this.trkArtistEn = document.getElementById('trkArtistEn');
+    this.trkAlbumSelect = document.getElementById('trkAlbumSelect');
+    this.trkNewAlbumField = document.getElementById('trkNewAlbumField');
     this.trkAlbum = document.getElementById('trkAlbum');
     this.trkGenre = document.getElementById('trkGenre');
     this.trkSeason = document.getElementById('trkSeason');
     this.trkZema = document.getElementById('trkZema');
+    this.trkVocalStyle = document.getElementById('trkVocalStyle');
     this.trkLanguage = document.getElementById('trkLanguage');
+    this.trkMood = document.getElementById('trkMood');
+    this.trkEra = document.getElementById('trkEra');
+    this.trkTrackNumber = document.getElementById('trkTrackNumber');
     this.trkYear = document.getElementById('trkYear');
+    this.trkFeast = document.getElementById('trkFeast');
+    this.trkComposer = document.getElementById('trkComposer');
+    this.trkScripture = document.getElementById('trkScripture');
+    this.trkDebir = document.getElementById('trkDebir');
+    this.trkDuration = document.getElementById('trkDuration');
+    this.trkTags = document.getElementById('trkTags');
+    this.trkExternalUrl = document.getElementById('trkExternalUrl');
     this.trkAudioUrl = document.getElementById('trkAudioUrl');
     this.btnTrkUploadAudio = document.getElementById('btnTrkUploadAudio');
     this.trkAudioFile = document.getElementById('trkAudioFile');
     this.trkCoverUrl = document.getElementById('trkCoverUrl');
     this.btnTrkUploadCover = document.getElementById('btnTrkUploadCover');
     this.trkCoverFile = document.getElementById('trkCoverFile');
+    this.trkDiscCenterUrl = document.getElementById('trkDiscCenterUrl');
     this.btnTrkUploadLrc = document.getElementById('btnTrkUploadLrc');
     this.trkLrcFile = document.getElementById('trkLrcFile');
     this.trkLrc = document.getElementById('trkLrc');
@@ -186,13 +220,20 @@ class AdminDashboardApp {
     this.adminEntityModal = document.getElementById('adminEntityModal');
     this.adminEntityModalTitle = document.getElementById('adminEntityModalTitle');
     this.formAdminEntity = document.getElementById('formAdminEntity');
+    this.entArtistSelectField = document.getElementById('entArtistSelectField');
+    this.entArtistSelect = document.getElementById('entArtistSelect');
     this.entName = document.getElementById('entName');
     this.entNameEnField = document.getElementById('entNameEnField');
     this.entNameEn = document.getElementById('entNameEn');
+    this.entPrefixesField = document.getElementById('entPrefixesField');
+    this.entPrefixes = document.getElementById('entPrefixes');
+    this.entPrefixChips = document.getElementById('entPrefixChips');
     this.entBioField = document.getElementById('entBioField');
     this.entBio = document.getElementById('entBio');
     this.entYearField = document.getElementById('entYearField');
     this.entYear = document.getElementById('entYear');
+    this.entGenreField = document.getElementById('entGenreField');
+    this.entGenre = document.getElementById('entGenre');
     this.entCoverUrl = document.getElementById('entCoverUrl');
     this.btnEntUploadCover = document.getElementById('btnEntUploadCover');
     this.entCoverFile = document.getElementById('entCoverFile');
@@ -200,12 +241,29 @@ class AdminDashboardApp {
   }
 
   async init() {
+    this._initSchemaDropdowns();
     this._bindEvents();
     CustomDropdown.enhanceAll();
     this.videoStudio.init();
 
     await FirebaseService.checkRedirectResult();
     FirebaseService.onAuthChanged((user) => this._handleAuthState(user));
+  }
+
+  _initSchemaDropdowns() {
+    const fill = (sel, items, emptyLabel = '— Select —') => {
+      if (!sel) return;
+      sel.innerHTML = `<option value="">${escapeHtml(emptyLabel)}</option>` +
+        items.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+    };
+    fill(this.trkGenre, HYMN_CATEGORIES, '— Category —');
+    fill(this.trkSeason, LITURGICAL_SEASONS, '— Season —');
+    fill(this.trkZema, ZEMA_MODES, '— Zema Mode —');
+    fill(this.trkVocalStyle, VOCAL_STYLES, '— Vocal Style —');
+    fill(this.trkLanguage, MEZMUR_LANGUAGES, '— Language —');
+    fill(this.trkMood, DEVOTIONAL_MOODS, '— Mood —');
+    fill(this.trkEra, MEZMUR_ERAS, '— Era —');
+    fill(this.entGenre, HYMN_CATEGORIES, '— Category —');
   }
 
   _bindEvents() {
@@ -285,13 +343,17 @@ class AdminDashboardApp {
     this.catalogSearchInput?.addEventListener('input', () => this.renderCatalogList());
     this.catalogFilterHealth?.addEventListener('change', () => this.renderCatalogList());
     this.btnOpenNewTrackModal?.addEventListener('click', () => this.openTrackModal(null));
+    this.btnOpenNewArtistModal?.addEventListener('click', () => this.openEntityModal('artist', null));
+    this.btnOpenNewAlbumModal?.addEventListener('click', () => this.openEntityModal('album', null));
     this.adminCatalogList?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cat-action]');
       if (!btn) return;
       this.handleCatalogAction(btn.dataset.catAction, btn.dataset.catKind, btn.dataset.catId);
     });
 
-    // Track Modal Uploads & Submit
+    // Track Modal Pickers, Uploads & Submit
+    this.trkArtistSelect?.addEventListener('change', () => this._onTrackArtistSelectChange());
+    this.trkAlbumSelect?.addEventListener('change', () => this._onTrackAlbumSelectChange());
     this.btnTrkUploadAudio?.addEventListener('click', () => this.trkAudioFile?.click());
     this.trkAudioFile?.addEventListener('change', (e) => this._handleTrackAudioUpload(e));
     this.btnTrkUploadCover?.addEventListener('click', () => this.trkCoverFile?.click());
@@ -303,7 +365,18 @@ class AdminDashboardApp {
       this.saveTrackModal();
     });
 
-    // Entity Modal Upload & Submit
+    // Entity Modal Prefix Chips, Upload & Submit
+    this.entPrefixChips?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-prefix-chip]');
+      if (!chip || !this.entPrefixes) return;
+      const tag = chip.dataset.prefixChip;
+      const cur = normalizeTags(this.entPrefixes.value);
+      const exists = cur.some((p) => p === tag);
+      const next = exists ? cur.filter((p) => p !== tag) : [...cur, tag];
+      this.entPrefixes.value = next.join(', ');
+      this._syncPrefixChips();
+    });
+    this.entPrefixes?.addEventListener('input', () => this._syncPrefixChips());
     this.btnEntUploadCover?.addEventListener('click', () => this.entCoverFile?.click());
     this.entCoverFile?.addEventListener('change', (e) => this._handleEntityCoverUpload(e));
     this.formAdminEntity?.addEventListener('submit', (e) => {
@@ -1000,32 +1073,35 @@ class AdminDashboardApp {
     }
 
     if (this.catalogSubtab === 'artists') {
-      let list = this.catalogIndex.artists || [];
-      if (q) list = list.filter((a) => `${a.name} ${a.nameEn}`.toLowerCase().includes(q));
+      let list = this._getMergedArtists();
+      if (q) list = list.filter((a) => `${a.name} ${a.nameEn} ${(a.prefixes || []).join(' ')}`.toLowerCase().includes(q));
       if (health === 'no-cover') list = list.filter((a) => !a.hasExplicitCover);
-      this.adminCatalogList.innerHTML = list.map((a) => `
-        <div class="data-row">
-          <div class="data-row-main">
-            <div class="data-title">${escapeHtml(a.name)}</div>
-            <div class="data-sub">${a.trackCount} Mezmurs · ${a.albumCount} Collections</div>
+      this.adminCatalogList.innerHTML = list.map((a) => {
+        const prefText = Array.isArray(a.prefixes) && a.prefixes.length ? `${a.prefixes.join(', ')} · ` : '';
+        return `
+          <div class="data-row">
+            <div class="data-row-main">
+              <div class="data-title">${escapeHtml(a.name)}</div>
+              <div class="data-sub">${escapeHtml(prefText)}${a.trackCount || 0} Mezmurs · ${a.albumCount || 0} Collections</div>
+            </div>
+            <div class="data-row-actions">
+              <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
+              <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+            </div>
           </div>
-          <div class="data-row-actions">
-            <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
-            <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
-          </div>
-        </div>
-      `).join('') || '<div class="data-sub">No Zemariyan matched.</div>';
+        `;
+      }).join('') || '<div class="data-sub">No Zemariyan matched.</div>';
       return;
     }
 
-    let albums = this.catalogIndex.albums || [];
+    let albums = this._getMergedAlbums();
     if (q) albums = albums.filter((a) => `${a.title} ${a.artistName}`.toLowerCase().includes(q));
     if (health === 'no-cover') albums = albums.filter((a) => !a.hasExplicitCover);
     this.adminCatalogList.innerHTML = albums.map((a) => `
       <div class="data-row">
         <div class="data-row-main">
           <div class="data-title">${escapeHtml(a.title)}</div>
-          <div class="data-sub">${escapeHtml(a.artistName)} · ${a.trackCount} Mezmurs ${a.year ? `· ${escapeHtml(a.year)}` : ''}</div>
+          <div class="data-sub">${escapeHtml(a.artistName)} · ${a.trackCount || 0} Mezmurs ${a.year ? `· ${escapeHtml(a.year)}` : ''}</div>
         </div>
         <div class="data-row-actions">
           <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="album" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
@@ -1033,6 +1109,52 @@ class AdminDashboardApp {
         </div>
       </div>
     `).join('') || '<div class="data-sub">No Collections matched.</div>';
+  }
+
+  _getMergedArtists() {
+    const map = new Map();
+    for (const a of (this.catalogIndex?.artists || [])) {
+      map.set(a.id, a);
+    }
+    for (const a of (this.artists || [])) {
+      if (!a?.id || map.has(a.id)) continue;
+      map.set(a.id, {
+        id: a.id,
+        name: a.name || a.nameEn || 'Unknown Zemari',
+        nameEn: a.nameEn || a.name || '',
+        bio: a.bio || '',
+        cover: a.cover || DEFAULT_COVER,
+        hasExplicitCover: Boolean(a.cover && a.cover !== DEFAULT_COVER),
+        prefixes: normalizeTags(a.prefixes),
+        trackCount: 0,
+        albumCount: 0,
+        albums: []
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }
+
+  _getMergedAlbums() {
+    const map = new Map();
+    for (const a of (this.catalogIndex?.albums || [])) {
+      map.set(a.id, a);
+    }
+    for (const a of (this.albums || [])) {
+      if (!a?.id || map.has(a.id)) continue;
+      map.set(a.id, {
+        id: a.id,
+        title: a.title || 'Single',
+        artistId: a.artistId || '',
+        artistName: a.artistName || 'Unknown Zemari',
+        year: a.year || '',
+        genre: a.genre || '',
+        cover: a.cover || DEFAULT_COVER,
+        hasExplicitCover: Boolean(a.cover && a.cover !== DEFAULT_COVER),
+        isSingle: Boolean(a.isSingle),
+        trackCount: 0
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
   }
 
   async handleCatalogAction(action, kind, id) {
@@ -1064,14 +1186,14 @@ class AdminDashboardApp {
     }
 
     if (kind === 'artist') {
-      const artist = this.catalogIndex?.getArtist(id);
+      const artist = this._getMergedArtists().find((a) => a.id === id);
       if (!artist) return;
       if (action === 'edit') {
         this.openEntityModal('artist', artist);
       } else if (action === 'delete') {
         const ok = await AppDialog.confirm({
           title: 'Delete Zemari & Cascade Catalog?',
-          message: `Permanently delete "${artist.name}", ${artist.trackCount} Mezmurs, and all R2 audio/covers?`,
+          message: `Permanently delete "${artist.name}", ${artist.trackCount || 0} Mezmurs, and all R2 audio/covers?`,
           confirmText: 'Delete All',
           danger: true
         });
@@ -1084,14 +1206,14 @@ class AdminDashboardApp {
     }
 
     if (kind === 'album') {
-      const album = this.catalogIndex?.getAlbum(id);
+      const album = this._getMergedAlbums().find((a) => a.id === id);
       if (!album) return;
       if (action === 'edit') {
         this.openEntityModal('album', album);
       } else if (action === 'delete') {
         const ok = await AppDialog.confirm({
           title: 'Delete Collection & Mezmurs?',
-          message: `Permanently delete "${album.title}" (${album.trackCount} Mezmurs)?`,
+          message: `Permanently delete "${album.title}" (${album.trackCount || 0} Mezmurs)?`,
           confirmText: 'Delete Collection',
           danger: true
         });
@@ -1103,6 +1225,66 @@ class AdminDashboardApp {
     }
   }
 
+  _populateTrackArtistAndAlbumPickers(selectedArtistId = '', selectedAlbumTitle = '') {
+    const artists = this._getMergedArtists();
+    if (this.trkArtistSelect) {
+      this.trkArtistSelect.innerHTML =
+        artists.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}${a.nameEn && a.nameEn !== a.name ? ` (${escapeHtml(a.nameEn)})` : ''}</option>`).join('') +
+        '<option value="__new__">+ Add New Zemari / Choir...</option>';
+      if (selectedArtistId && artists.some((a) => a.id === selectedArtistId)) {
+        this.trkArtistSelect.value = selectedArtistId;
+      } else if (artists.length > 0 && !this.editingTrack?.artist) {
+        this.trkArtistSelect.value = artists[0].id;
+      } else {
+        this.trkArtistSelect.value = '__new__';
+      }
+    }
+    this._onTrackArtistSelectChange(selectedAlbumTitle);
+  }
+
+  _onTrackArtistSelectChange(preferredAlbumTitle = null) {
+    const val = this.trkArtistSelect?.value || '__new__';
+    const isNew = val === '__new__';
+    if (this.trkNewArtistFields) this.trkNewArtistFields.style.display = isNew ? 'grid' : 'none';
+    const selectedArtist = !isNew ? this._getMergedArtists().find((a) => a.id === val) : null;
+    if (selectedArtist) {
+      if (this.trkArtist) this.trkArtist.value = selectedArtist.name || '';
+      if (this.trkArtistEn) this.trkArtistEn.value = selectedArtist.nameEn || selectedArtist.name || '';
+    }
+
+    if (this.trkAlbumSelect) {
+      const albums = selectedArtist
+        ? this._getMergedAlbums().filter((alb) => alb.artistId === selectedArtist.id && !alb.isSingle)
+        : [];
+      this.trkAlbumSelect.innerHTML =
+        '<option value="Single">Single (Standalone Mezmur)</option>' +
+        albums.map((alb) => `<option value="${escapeHtml(alb.title)}">${escapeHtml(alb.title)}${alb.year ? ` (${escapeHtml(alb.year)})` : ''}</option>`).join('') +
+        '<option value="__new__">+ Create New Collection...</option>';
+
+      const targetAlb = preferredAlbumTitle !== null ? preferredAlbumTitle : (this.trkAlbum?.value || 'Single');
+      if (!targetAlb || targetAlb.toLowerCase() === 'single') {
+        this.trkAlbumSelect.value = 'Single';
+      } else if (albums.some((a) => a.title === targetAlb)) {
+        this.trkAlbumSelect.value = targetAlb;
+      } else {
+        this.trkAlbumSelect.value = '__new__';
+        if (this.trkAlbum) this.trkAlbum.value = targetAlb;
+      }
+      this._onTrackAlbumSelectChange();
+    }
+    CustomDropdown.syncAll();
+  }
+
+  _onTrackAlbumSelectChange() {
+    const val = this.trkAlbumSelect?.value || 'Single';
+    const isNew = val === '__new__';
+    if (this.trkNewAlbumField) this.trkNewAlbumField.style.display = isNew ? 'flex' : 'none';
+    if (!isNew && this.trkAlbum) {
+      this.trkAlbum.value = val;
+    }
+    CustomDropdown.syncAll();
+  }
+
   openTrackModal(track = null) {
     this.editingTrack = track;
     if (this.adminTrackModalTitle) {
@@ -1112,16 +1294,33 @@ class AdminDashboardApp {
     if (this.trkTitleEn) this.trkTitleEn.value = track?.titleEn || '';
     if (this.trkArtist) this.trkArtist.value = track?.artist || '';
     if (this.trkArtistEn) this.trkArtistEn.value = track?.artistEn || '';
-    if (this.trkAlbum) this.trkAlbum.value = track?.album || '';
+    if (this.trkAlbum) this.trkAlbum.value = track?.album || 'Single';
+
+    const resolvedArtistId = track?.artistId || (track?.artist ? makeArtistId(track.artist, track.artistEn || '') : '');
+    this._populateTrackArtistAndAlbumPickers(resolvedArtistId, track?.album || 'Single');
+
     if (this.trkGenre) this.trkGenre.value = track?.hymnCategory || track?.genre || '';
     if (this.trkSeason) this.trkSeason.value = track?.liturgicalSeason || '';
     if (this.trkZema) this.trkZema.value = track?.zemaMode || '';
+    if (this.trkVocalStyle) this.trkVocalStyle.value = track?.vocalStyle || '';
     if (this.trkLanguage) this.trkLanguage.value = track?.language || '';
+    if (this.trkMood) this.trkMood.value = track?.devotionalMood || '';
+    if (this.trkEra) this.trkEra.value = track?.era || '';
+    if (this.trkTrackNumber) this.trkTrackNumber.value = track?.trackNumber ? String(track.trackNumber) : '';
     if (this.trkYear) this.trkYear.value = track?.year || '';
+    if (this.trkFeast) this.trkFeast.value = track?.feastOrDedication || '';
+    if (this.trkComposer) this.trkComposer.value = track?.composer || '';
+    if (this.trkScripture) this.trkScripture.value = track?.scriptureReference || '';
+    if (this.trkDebir) this.trkDebir.value = track?.churchDebir || '';
+    if (this.trkDuration) this.trkDuration.value = track?.duration ? String(Math.round(Number(track.duration))) : '';
+    if (this.trkTags) this.trkTags.value = Array.isArray(track?.tags) ? track.tags.join(', ') : '';
+    if (this.trkExternalUrl) this.trkExternalUrl.value = track?.externalUrl || '';
     if (this.trkAudioUrl) this.trkAudioUrl.value = track?.audioUrl || track?.audio || '';
     if (this.trkCoverUrl) this.trkCoverUrl.value = track?.cover || '';
+    if (this.trkDiscCenterUrl) this.trkDiscCenterUrl.value = track?.discCenter || '';
     if (this.trkLrc) this.trkLrc.value = track?.lrc || track?.lyrics || '';
     if (this.trkModalStatus) this.trkModalStatus.style.display = 'none';
+    CustomDropdown.syncAll();
     this.adminTrackModal?.classList.add('open');
   }
 
@@ -1180,15 +1379,26 @@ class AdminDashboardApp {
 
   async saveTrackModal() {
     const title = this.trkTitle?.value.trim() || '';
-    const artist = this.trkArtist?.value.trim() || '';
+    const artistChoice = this.trkArtistSelect?.value || '__new__';
+    const pickedArtist = artistChoice !== '__new__'
+      ? this._getMergedArtists().find((a) => a.id === artistChoice)
+      : null;
+
+    const artist = pickedArtist ? pickedArtist.name : (this.trkArtist?.value.trim() || '');
+    const artistEn = pickedArtist ? (pickedArtist.nameEn || artist) : (this.trkArtistEn?.value.trim() || artist);
     if (!title || !artist) {
       this._setTrackModalStatus('Title and Zemari are required.');
       return;
     }
-    const artistEn = this.trkArtistEn?.value.trim() || artist;
-    const album = this.trkAlbum?.value.trim() || 'Single';
-    const artistId = makeArtistId(artist, artistEn);
+
+    const albumChoice = this.trkAlbumSelect?.value || 'Single';
+    const album = (albumChoice === '__new__' ? (this.trkAlbum?.value.trim() || 'Single') : albumChoice) || 'Single';
+    const artistId = pickedArtist?.id || makeArtistId(artist, artistEn);
     const albumId = makeAlbumId(artistId, album);
+    const lrcText = this.trkLrc?.value || '';
+    const parsedDur = Number(this.trkDuration?.value || 0) || LyricsParser.estimateDurationFromLrc(lrcText) || 180;
+    const coverVal = this.trkCoverUrl?.value.trim() || DEFAULT_COVER;
+    const discVal = this.trkDiscCenterUrl?.value.trim() || coverVal;
 
     const payload = {
       title,
@@ -1202,12 +1412,27 @@ class AdminDashboardApp {
       hymnCategory: this.trkGenre?.value.trim() || '',
       liturgicalSeason: this.trkSeason?.value.trim() || '',
       zemaMode: this.trkZema?.value.trim() || '',
+      vocalStyle: this.trkVocalStyle?.value.trim() || '',
       language: this.trkLanguage?.value.trim() || '',
+      devotionalMood: this.trkMood?.value.trim() || '',
+      era: this.trkEra?.value.trim() || '',
+      trackNumber: this.trkTrackNumber?.value ? Number(this.trkTrackNumber.value) : null,
       year: this.trkYear?.value.trim() || '',
+      feastOrDedication: this.trkFeast?.value.trim() || '',
+      composer: this.trkComposer?.value.trim() || '',
+      scriptureReference: this.trkScripture?.value.trim() || '',
+      churchDebir: this.trkDebir?.value.trim() || '',
+      externalUrl: this.trkExternalUrl?.value.trim() || '',
+      tags: normalizeTags(this.trkTags?.value || ''),
+      duration: parsedDur,
       audioUrl: this.trkAudioUrl?.value.trim() || '',
-      cover: this.trkCoverUrl?.value.trim() || DEFAULT_COVER,
-      lrc: this.trkLrc?.value || ''
+      cover: coverVal,
+      discCenter: discVal,
+      lrc: lrcText
     };
+    if (pickedArtist?.prefixes?.length) {
+      payload.artistPrefixes = pickedArtist.prefixes;
+    }
 
     if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = true;
     try {
@@ -1227,20 +1452,53 @@ class AdminDashboardApp {
     }
   }
 
-  openEntityModal(kind, entity) {
+  _syncPrefixChips() {
+    if (!this.entPrefixChips || !this.entPrefixes) return;
+    const active = new Set(normalizeTags(this.entPrefixes.value));
+    this.entPrefixChips.querySelectorAll('[data-prefix-chip]').forEach((btn) => {
+      btn.classList.toggle('active', active.has(btn.dataset.prefixChip));
+    });
+  }
+
+  openEntityModal(kind, entity = null) {
     this.editingEntity = { kind, entity };
     const isArtist = kind === 'artist';
+    const isNew = !entity;
+
     if (this.adminEntityModalTitle) {
-      this.adminEntityModalTitle.textContent = isArtist ? `Edit Zemari: ${entity.name}` : `Edit Collection: ${entity.title}`;
+      if (isArtist) {
+        this.adminEntityModalTitle.textContent = isNew ? 'Add New Zemari / Choir' : `Edit Zemari: ${entity.name}`;
+      } else {
+        this.adminEntityModalTitle.textContent = isNew ? 'Add New Collection' : `Edit Collection: ${entity.title}`;
+      }
     }
-    if (this.entName) this.entName.value = isArtist ? (entity.name || '') : (entity.title || '');
+
+    if (this.entArtistSelectField) {
+      this.entArtistSelectField.style.display = (!isArtist && isNew) ? 'flex' : 'none';
+      if (!isArtist && isNew && this.entArtistSelect) {
+        const artists = this._getMergedArtists();
+        this.entArtistSelect.innerHTML = artists.map((a) => (
+          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`
+        )).join('');
+      }
+    }
+
+    if (this.entName) this.entName.value = isNew ? '' : (isArtist ? (entity.name || '') : (entity.title || ''));
     if (this.entNameEnField) this.entNameEnField.style.display = isArtist ? 'flex' : 'none';
-    if (this.entNameEn) this.entNameEn.value = isArtist ? (entity.nameEn || '') : '';
+    if (this.entNameEn) this.entNameEn.value = isNew ? '' : (isArtist ? (entity.nameEn || '') : '');
+    if (this.entPrefixesField) this.entPrefixesField.style.display = isArtist ? 'flex' : 'none';
+    if (this.entPrefixes) this.entPrefixes.value = isArtist && !isNew ? (normalizeTags(entity.prefixes).join(', ')) : '';
+    this._syncPrefixChips();
+
     if (this.entBioField) this.entBioField.style.display = isArtist ? 'flex' : 'none';
-    if (this.entBio) this.entBio.value = isArtist ? (entity.bio || '') : '';
+    if (this.entBio) this.entBio.value = isArtist && !isNew ? (entity.bio || '') : '';
     if (this.entYearField) this.entYearField.style.display = isArtist ? 'none' : 'flex';
-    if (this.entYear) this.entYear.value = isArtist ? '' : (entity.year || '');
-    if (this.entCoverUrl) this.entCoverUrl.value = entity.cover || DEFAULT_COVER;
+    if (this.entYear) this.entYear.value = !isArtist && !isNew ? (entity.year || '') : '';
+    if (this.entGenreField) this.entGenreField.style.display = isArtist ? 'none' : 'flex';
+    if (this.entGenre) this.entGenre.value = !isArtist && !isNew ? (entity.genre || '') : '';
+    if (this.entCoverUrl) this.entCoverUrl.value = isNew ? DEFAULT_COVER : (entity.cover || DEFAULT_COVER);
+
+    CustomDropdown.syncAll();
     this.adminEntityModal?.classList.add('open');
   }
 
@@ -1265,28 +1523,59 @@ class AdminDashboardApp {
   async saveEntityModal() {
     if (!this.editingEntity) return;
     const { kind, entity } = this.editingEntity;
+    const isNew = !entity;
     if (this.btnSaveAdminEntity) this.btnSaveAdminEntity.disabled = true;
     try {
       if (kind === 'artist') {
-        await FirebaseService.updateArtistCatalog(entity, {
-          name: this.entName?.value.trim() || entity.name,
-          nameEn: this.entNameEn?.value.trim() || '',
-          bio: this.entBio?.value.trim() || '',
-          cover: this.entCoverUrl?.value.trim() || DEFAULT_COVER
-        });
-        this.showToast('Updated Zemari catalog records');
+        const name = this.entName?.value.trim() || '';
+        if (!name) {
+          this.showToast('Zemari name is required.');
+          return;
+        }
+        const nameEn = this.entNameEn?.value.trim() || name;
+        const bio = this.entBio?.value.trim() || '';
+        const cover = this.entCoverUrl?.value.trim() || DEFAULT_COVER;
+        const prefixes = normalizeTags(this.entPrefixes?.value || '');
+        if (isNew) {
+          await FirebaseService.saveArtist({ name, nameEn, bio, cover, prefixes }, { preserveExistingCover: false });
+          this.showToast(`Created Zemari "${name}"`);
+        } else {
+          await FirebaseService.updateArtistCatalog(entity, { name, nameEn, bio, cover, prefixes });
+          this.showToast(`Updated Zemari "${name}"`);
+        }
       } else {
-        await FirebaseService.updateAlbumCatalog(entity, {
-          title: this.entName?.value.trim() || entity.title,
-          year: this.entYear?.value.trim() || '',
-          cover: this.entCoverUrl?.value.trim() || DEFAULT_COVER
-        });
-        this.showToast('Updated Collection catalog records');
+        const title = this.entName?.value.trim() || '';
+        if (!title) {
+          this.showToast('Collection title is required.');
+          return;
+        }
+        const year = this.entYear?.value.trim() || '';
+        const genre = this.entGenre?.value.trim() || '';
+        const cover = this.entCoverUrl?.value.trim() || DEFAULT_COVER;
+        if (isNew) {
+          const pickedArtist = this._getMergedArtists().find((a) => a.id === (this.entArtistSelect?.value || ''));
+          if (!pickedArtist) {
+            this.showToast('Select a Zemari first.');
+            return;
+          }
+          await FirebaseService.saveAlbum({
+            title,
+            artistId: pickedArtist.id,
+            artistName: pickedArtist.name,
+            year,
+            genre,
+            cover
+          });
+          this.showToast(`Created Collection "${title}"`);
+        } else {
+          await FirebaseService.updateAlbumCatalog(entity, { title, year, genre, cover });
+          this.showToast(`Updated Collection "${title}"`);
+        }
       }
       this._closeModal('adminEntityModal');
       await this.refreshCatalog();
     } catch (err) {
-      this.showToast(`Update error: ${err.message}`);
+      this.showToast(`Save error: ${err.message}`);
     } finally {
       if (this.btnSaveAdminEntity) this.btnSaveAdminEntity.disabled = false;
     }
