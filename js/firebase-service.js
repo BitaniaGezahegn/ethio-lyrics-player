@@ -652,10 +652,6 @@ export const FirebaseService = {
           : makeAlbumId(newId, tr.album || 'Single'),
         updatedAt: serverTimestamp()
       };
-      if (newCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
-        patch.cover = newCover;
-        patch.discCenter = newCover;
-      }
       trackJobs.push(setDoc(doc(db, 'public_tracks', docSnap.id), patch, { merge: true }));
     });
     await Promise.all(trackJobs);
@@ -773,9 +769,8 @@ export const FirebaseService = {
         patch.genre = newGenre;
         patch.hymnCategory = newGenre;
       }
-      if (!newIsSingle && newCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
-        patch.cover = newCover;
-        patch.discCenter = newCover;
+      if (!newIsSingle && newCover) {
+        patch.albumCover = newCover;
       }
       jobs.push(setDoc(doc(db, 'public_tracks', docSnap.id), patch, { merge: true }));
     });

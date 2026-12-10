@@ -241,14 +241,13 @@ export class CatalogSchema {
 
   /**
    * Resolve effective cover art for a Mezmur:
-   * - Always use the Mezmur's own dedicated artwork if present.
+   * - Always use the Mezmur's own dedicated artwork if present (ignoring legacy
+   *   copies of Zemari or Collection covers stored on `track.cover`).
    * - In 'player' mode (Lyrics page & Player): Zemari image -> Collection artwork -> ELM default.
    * - In 'card' mode (Home, Library, Search cards): ELM default (triggers Title ፊደላት typographic artwork).
    */
   static resolveTrackCover(track, catalogIndex = null, { mode = 'player' } = {}) {
     if (!track) return DEFAULT_COVER;
-    if (isCustomCover(track.cover)) return track.cover;
-    if (mode === 'card') return DEFAULT_COVER;
 
     const artist = (track.artist || 'Unknown Zemari').trim();
     const artistEn = (track.artistEn || artist).trim();
@@ -256,21 +255,36 @@ export class CatalogSchema {
     const artistId = track.artistId || makeArtistId(artist, artistEn);
     const albumId = track.albumId || makeAlbumId(artistId, albumName);
 
-    // 1. Zemari image
-    if (isCustomCover(track.artistCover)) return track.artistCover;
     const artistObj = catalogIndex?.getArtist?.(artistId) || catalogIndex?.artistMap?.get?.(artistId) || null;
-    if (artistObj) {
-      if (isCustomCover(artistObj.explicitCover)) return artistObj.explicitCover;
-      if (artistObj.hasExplicitCover && isCustomCover(artistObj.cover)) return artistObj.cover;
-    }
-
-    // 2. Collection artwork
-    if (isCustomCover(track.albumCover)) return track.albumCover;
     const albumObj = catalogIndex?.getAlbum?.(albumId) || catalogIndex?.albumMap?.get?.(albumId) || null;
-    if (albumObj && isCustomCover(albumObj.cover) && (!albumObj.isSingle || albumObj.hasExplicitCover)) {
-      return albumObj.cover;
+
+    const zemariCover = isCustomCover(track.artistCover)
+      ? track.artistCover
+      : (artistObj && isCustomCover(artistObj.explicitCover)
+        ? artistObj.explicitCover
+        : (artistObj && artistObj.hasExplicitCover && isCustomCover(artistObj.cover) ? artistObj.cover : ''));
+
+    const collectionCover = isCustomCover(track.albumCover)
+      ? track.albumCover
+      : (albumObj && albumObj.hasExplicitCover && isCustomCover(albumObj.cover) && (!albumObj.isSingle || albumObj.hasExplicitCover)
+        ? albumObj.cover
+        : '');
+
+    const rawCover = isCustomCover(track.cover) ? track.cover : '';
+    const isInheritedLegacyCover = rawCover && (
+      (zemariCover && rawCover === zemariCover) ||
+      (collectionCover && rawCover === collectionCover)
+    );
+
+    if (rawCover && !isInheritedLegacyCover) {
+      return rawCover;
     }
 
+    if (mode === 'card') return DEFAULT_COVER;
+
+    // 'player' mode: 1. Zemari image, 2. Collection artwork, 3. ELM default
+    if (zemariCover) return zemariCover;
+    if (collectionCover) return collectionCover;
     return DEFAULT_COVER;
   }
 

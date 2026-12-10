@@ -547,6 +547,19 @@ async function run() {
   assert.equal(CatalogSchema.resolveTrackCover(colOnlyIdx.tracks[0], colOnlyIdx, { mode: 'player' }), 'https://example.com/col_only.jpg');
   assert.equal(CatalogSchema.resolveTrackCover(colOnlyIdx.tracks[0], colOnlyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
 
+  // Verify legacy copied Zemari/Collection covers on track.cover are NOT treated as dedicated track artwork
+  const legacyCopyIdx = CatalogSchema.buildCatalogIndex([
+    { id: 'c_legacy_zem', title: 'Legacy Zemari Copy', artist: 'Zemari One', album: 'Vol 1', cover: 'https://example.com/zemari1.jpg', artistCover: 'https://example.com/zemari1.jpg' },
+    { id: 'c_legacy_col', title: 'Legacy Col Copy', artist: 'Zemari One', album: 'Vol 1', cover: 'https://example.com/col1.jpg', albumCover: 'https://example.com/col1.jpg' }
+  ], [
+    { id: z1Id, name: 'Zemari One', cover: 'https://example.com/zemari1.jpg' }
+  ], [
+    { id: col1Id, title: 'Vol 1', artistId: z1Id, artistName: 'Zemari One', cover: 'https://example.com/col1.jpg' }
+  ]);
+  assert.equal(CatalogSchema.resolveTrackCover(legacyCopyIdx.tracks[0], legacyCopyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
+  assert.equal(CatalogSchema.resolveTrackCover(legacyCopyIdx.tracks[1], legacyCopyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
+  assert.equal(CatalogSchema.resolveTrackCover(legacyCopyIdx.tracks[1], legacyCopyIdx, { mode: 'player' }), 'https://example.com/zemari1.jpg');
+
   // Verify changing/setting a Collection cover never overwrites or changes its Zemari's artwork
   const colArtistId = makeArtistId('Zemari Three');
   const colAlbumId = makeAlbumId(colArtistId, 'Collection X');
