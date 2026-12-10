@@ -1537,6 +1537,12 @@ async function run() {
     'admin.js must align with /api/admin/health checks, listen_rooms.isActive, analytics_daily fields, and telemetry kind'
   );
   assert.ok(
+    adminCss.includes('.elm-native-select-hidden') &&
+    adminCss.includes('.elm-dropdown-menu') &&
+    adminCss.includes('.app-global-toast.visible'),
+    'admin.css must hide enhanced native selects and style CustomDropdown & Admin toasts'
+  );
+  assert.ok(
     adminVideoJs.includes('rangeValid:') &&
     adminVideoJs.includes('data.r2Files') &&
     adminVideoJs.includes("'is-landscape'") &&

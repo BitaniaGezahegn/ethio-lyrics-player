@@ -1067,7 +1067,8 @@ a {
 .app-dialog-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
 .app-dialog-message { margin: 0; font-size: 0.86rem; color: var(--color-text-dim); line-height: 1.45; white-space: pre-wrap; }
 .app-dialog-pre { background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 0.75rem; font-size: 0.76rem; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 0; }
-.app-dialog-actions { display: flex; justify-content: flex-end; gap: 0.55rem; }
+.app-dialog-actions,
+.app-dialog-footer { display: flex; justify-content: flex-end; gap: 0.55rem; }
 
 .app-global-toast {
   position: fixed;
@@ -1092,12 +1093,166 @@ a {
   transform: translateX(-50%) translateY(0);
 }
 
-/* Custom Dropdown compatibility */
+/* Custom Glassmorphic Dropdown System */
+.elm-native-select-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.elm-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.elm-dropdown.is-compact {
+  width: auto;
+}
+
+.elm-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.elm-dropdown-trigger:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.elm-dropdown.is-open .elm-dropdown-trigger {
+  border-color: var(--border-gold);
+  background: rgba(229, 185, 90, 0.12);
+  box-shadow: 0 0 0 3px rgba(229, 185, 90, 0.14);
+}
+
+.elm-dropdown-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-gold);
+}
+
+.elm-dropdown-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.elm-dropdown-chevron {
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: transform 0.2s ease;
+}
+
+.elm-dropdown.is-open .elm-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
 .elm-dropdown-menu {
-  background: #161015;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 12px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7);
+  position: fixed;
+  z-index: 5000;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0.42rem;
+  max-height: min(300px, 48vh);
+  overflow-y: auto;
+  background: rgba(20, 14, 18, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(18px);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition: opacity 0.15s ease, transform 0.16s ease;
+}
+
+.elm-dropdown-menu.opens-up {
+  transform: translateY(6px) scale(0.97);
+}
+
+.elm-dropdown-menu.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.elm-dropdown-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.elm-dropdown-option:hover,
+.elm-dropdown-option:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  outline: none;
+}
+
+.elm-dropdown-option.is-selected {
+  background: rgba(229, 185, 90, 0.2);
+  color: #fef08a;
+  font-weight: 700;
+}
+
+.elm-dropdown-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.elm-dropdown-check {
+  flex-shrink: 0;
+  opacity: 0;
+  color: var(--color-gold);
+}
+
+.elm-dropdown-option.is-selected .elm-dropdown-check {
+  opacity: 1;
 }
 
 /* Responsive */

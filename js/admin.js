@@ -626,7 +626,7 @@ class AdminDashboardApp {
       const parts = [];
       if (info?.detail) parts.push(info.detail);
       if (info?.error) parts.push(info.error);
-      if (typeof info?.rateRemaining === 'number') parts.push(`Rate ${info.rateRemaining}/${info.rateLimit || 5000}`);
+      if (typeof info?.rateRemaining === 'number') parts.push(`API quota: ${info.rateRemaining}/${info.rateLimit || 5000} remaining`);
       if (typeof info?.activeRuns === 'number' && info.activeRuns > 0) parts.push(`${info.activeRuns} running`);
       if (typeof info?.sampleCount === 'number') parts.push(`Sample OK (${info.sampleCount})`);
       if (typeof info?.latencyMs === 'number') parts.push(`${info.latencyMs}ms`);
@@ -1488,14 +1488,14 @@ class AdminDashboardApp {
     if (!toast) {
       toast = document.createElement('div');
       toast.id = 'adminGlobalToast';
-      toast.className = 'toast-banner';
+      toast.className = 'app-global-toast';
       document.body.appendChild(toast);
     }
     toast.textContent = message;
-    toast.style.opacity = '1';
+    toast.classList.add('visible');
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
-      toast.style.opacity = '0';
+      toast.classList.remove('visible');
     }, 3200);
   }
 }
