@@ -65,6 +65,10 @@
         <button type="button" class="admin-nav-btn" data-view="video">
           <span>Video Studio</span>
         </button>
+        <button type="button" class="admin-nav-btn" data-view="jobs">
+          <span>Live Jobs</span>
+          <span id="navJobsBadge" class="badge-counter" style="display:none;">0</span>
+        </button>
         <button type="button" class="admin-nav-btn" data-view="storage">
           <span>R2 Storage</span>
         </button>
@@ -308,12 +312,17 @@
                   <option value="all">All Items</option>
                   <option value="no-lrc">Missing LRC</option>
                   <option value="no-cover">Default Cover</option>
+                  <option value="broken-audio">Broken / Missing Audio</option>
+                  <option value="external-audio">External (Not in R2)</option>
+                  <option value="r2-ok">Verified in R2 Bucket</option>
                 </select>
+                <button id="btnAuditCatalogAudio" type="button" class="btn-pill" style="padding:0.4rem 0.8rem;">Test Audio &amp; R2</button>
                 <button id="btnOpenNewArtistModal" type="button" class="btn-pill" style="padding:0.4rem 0.8rem;">+ Zemari</button>
                 <button id="btnOpenNewAlbumModal" type="button" class="btn-pill" style="padding:0.4rem 0.8rem;">+ Collection</button>
                 <button id="btnOpenNewTrackModal" type="button" class="btn-primary" style="padding:0.42rem 0.95rem;">+ Publish Mezmur</button>
               </div>
             </div>
+            <div id="catalogAudioAuditSummary" class="data-sub" style="display:none; padding:0.55rem 0.75rem; border-radius:10px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);"></div>
             <div id="adminCatalogList" class="data-list"></div>
           </div>
         </section>
@@ -866,6 +875,30 @@
               </div>
             </div>
           </form>
+        </section>
+
+        <!-- 9. LIVE JOBS & UPLOAD QUEUE -->
+        <section id="view-jobs" class="admin-view">
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Live Jobs &amp; Background Queue</h2>
+                <div class="data-sub">Mezmur R2 uploads, Video Studio renders, AI stem separations &amp; catalog audio audits run here without blocking your workflow.</div>
+              </div>
+              <div class="toolbar-row">
+                <select id="jobsFilterStatus" class="form-select" style="width:auto; padding:0.34rem 0.68rem; font-size:0.78rem;">
+                  <option value="all">All Jobs</option>
+                  <option value="running">Active Only</option>
+                  <option value="completed">Completed</option>
+                  <option value="failed">Failed</option>
+                </select>
+                <button id="btnClearFinishedJobs" type="button" class="btn-pill" style="font-size:0.76rem; padding:0.34rem 0.72rem;">Clear Finished</button>
+              </div>
+            </div>
+            <div id="adminJobsList" class="data-list">
+              <div class="data-sub">No background jobs yet. Upload a Mezmur, render a video, separate AI stems, or run a Catalog Audio audit to track progress here.</div>
+            </div>
+          </div>
         </section>
       </main>
     </div>

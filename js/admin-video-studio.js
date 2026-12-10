@@ -28,9 +28,10 @@ const RENDER_PREFS_KEY = 'elm_admin_video_studio_prefs_v2';
 const DEFAULT_VIDEO_COVER = DEFAULT_COVER;
 
 export class AdminVideoStudioController {
-  constructor({ onToast = null, onCustomDropdownSync = null } = {}) {
+  constructor({ onToast = null, onCustomDropdownSync = null, onJobUpdate = null } = {}) {
     this.onToast = typeof onToast === 'function' ? onToast : () => {};
     this.onCustomDropdownSync = typeof onCustomDropdownSync === 'function' ? onCustomDropdownSync : () => {};
+    this.onJobUpdate = typeof onJobUpdate === 'function' ? onJobUpdate : () => {};
 
     this.tracks = [];
     this.track = null;
@@ -639,8 +640,17 @@ export class AdminVideoStudioController {
     if (!user) throw new Error('Sign in required to separate stems.');
     const idToken = await user.getIdToken();
 
+    const jobId = `stem_${this.track.id}`;
     const run = async () => {
       this._updateStemProgressUI({ visible: true, pct: 8, text: 'Connecting to AI vocal separator...', error: '' });
+      this.onJobUpdate({
+        id: jobId,
+        category: 'AI Stems',
+        title: `Stem Separation · ${this.track.title || this.track.id}`,
+        status: 'running',
+        progress: 8,
+        detail: 'Connecting to AI vocal separator...'
+      });
       const res = await fetch(`${FirebaseService._getApiBasePrefix()}/api/stems/separate`, {
         method: 'POST',
         headers: {
@@ -660,6 +670,14 @@ export class AdminVideoStudioController {
         this.cachedStemsByTrack.set(key, data);
         this._updateStemProgressUI({ visible: false, error: '' });
         this._updateStemBadge();
+        this.onJobUpdate({
+          id: jobId,
+          category: 'AI Stems',
+          title: `Stem Separation · ${this.track.title || this.track.id}`,
+          status: 'completed',
+          progress: 100,
+          detail: 'Vocals & Instrumental stems cached in R2'
+        });
         return data;
       }
 
@@ -686,11 +704,16 @@ export class AdminVideoStudioController {
           try {
             const payload = JSON.parse(dataLine.slice(5).trim());
             if (typeof payload.progress === 'number') {
-              this._updateStemProgressUI({
-                visible: true,
-                pct: Math.round(payload.progress),
-                text: payload.message || 'Separating stems...',
-                error: ''
+              const pct = Math.round(payload.progress);
+              const msg = payload.message || 'Separating stems...';
+              this._updateStemProgressUI({ visible: true, pct, text: msg, error: '' });
+              this.onJobUpdate({
+                id: jobId,
+                category: 'AI Stems',
+                title: `Stem Separation · ${this.track.title || this.track.id}`,
+                status: 'running',
+                progress: pct,
+                detail: msg
               });
             }
             if (payload.status === 'ready' || (payload.vocalUrl && payload.instrumentalUrl)) {
@@ -709,6 +732,14 @@ export class AdminVideoStudioController {
       this.cachedStemsByTrack.set(key, finalResult);
       this._updateStemProgressUI({ visible: false, error: '' });
       this._updateStemBadge();
+      this.onJobUpdate({
+        id: jobId,
+        category: 'AI Stems',
+        title: `Stem Separation · ${this.track.title || this.track.id}`,
+        status: 'completed',
+        progress: 100,
+        detail: 'Vocals & Instrumental stems ready'
+      });
       return finalResult;
     };
 
@@ -716,6 +747,14 @@ export class AdminVideoStudioController {
     this.stemLoadingPromise = run()
       .catch((err) => {
         this._updateStemProgressUI({ visible: false, error: err.message || 'Stem separation failed.' });
+        this.onJobUpdate({
+          id: jobId,
+          category: 'AI Stems',
+          title: `Stem Separation · ${this.track?.title || 'Mezmur'}`,
+          status: 'failed',
+          progress: 0,
+          detail: err.message || 'Stem separation failed.'
+        });
         throw err;
       })
       .finally(() => {
@@ -1364,6 +1403,18 @@ export class AdminVideoStudioController {
     if (this.btnCancelLocalRender) this.btnCancelLocalRender.style.display = 'inline-flex';
     this.stopPreviewLoop(true);
 
+    const gpuJobId = `gpu_${this.track.id}_${Date.now()}`;
+    const trackTitle = this.track.title || 'Mezmur';
+    this.onJobUpdate({
+      id: gpuJobId,
+      category: 'Video (GPU)',
+      title: `GPU Render · ${trackTitle}`,
+      status: 'running',
+      progress: 2,
+      detail: 'Initializing WebCodecs GPU pipeline...',
+      onCancel: () => this.cancelLocalGpuRender()
+    });
+
     try {
       for (let i = 0; i < targets.length; i++) {
         const fmt = targets[i];
@@ -1388,7 +1439,18 @@ export class AdminVideoStudioController {
             const pct = typeof p?.pct === 'number'
               ? Math.round(p.pct)
               : (p?.totalFrames ? Math.round(((p.frame || 0) / p.totalFrames) * 100) : Math.round((p?.progress || 0) * 100));
-            this.setStatus(`Rendering ${fmt} on GPU (${i + 1}/${targets.length}): ${pct}%${p?.message ? ` — ${p.message}` : ''}`);
+            const overallPct = Math.round(((i + pct / 100) / targets.length) * 100);
+            const msg = `Rendering ${fmt} (${i + 1}/${targets.length}): ${pct}%${p?.message ? ` — ${p.message}` : ''}`;
+            this.setStatus(msg);
+            this.onJobUpdate({
+              id: gpuJobId,
+              category: 'Video (GPU)',
+              title: `GPU Render · ${trackTitle}`,
+              status: 'running',
+              progress: overallPct,
+              detail: msg,
+              onCancel: () => this.cancelLocalGpuRender()
+            });
           }
         });
         this._previewSceneCache = null;
@@ -1404,11 +1466,39 @@ export class AdminVideoStudioController {
       }
       this.setStatus('Device GPU render complete! Download below.');
       this.onToast('GPU MP4 ready to download!');
+      const latestOut = this.localRenderOutputs[0];
+      this.onJobUpdate({
+        id: gpuJobId,
+        category: 'Video (GPU)',
+        title: `GPU Render · ${trackTitle}`,
+        status: 'completed',
+        progress: 100,
+        detail: `${targets.join(' + ')} MP4 ready`,
+        actionLabel: 'Download MP4',
+        actionUrl: latestOut?.url || '',
+        actionDownload: latestOut?.fileName || 'mezmur.mp4'
+      });
     } catch (err) {
       if (err?.name === 'AbortError') {
         this.setStatus('GPU render cancelled.');
+        this.onJobUpdate({
+          id: gpuJobId,
+          category: 'Video (GPU)',
+          title: `GPU Render · ${trackTitle}`,
+          status: 'failed',
+          progress: 0,
+          detail: 'Cancelled by admin'
+        });
       } else {
         this.setStatus(`GPU render error: ${err.message}`);
+        this.onJobUpdate({
+          id: gpuJobId,
+          category: 'Video (GPU)',
+          title: `GPU Render · ${trackTitle}`,
+          status: 'failed',
+          progress: 0,
+          detail: err.message
+        });
       }
     } finally {
       this.localRenderRunning = false;
@@ -1527,6 +1617,19 @@ export class AdminVideoStudioController {
       const runs = Array.isArray(data.runs) ? data.runs : [];
       const r2Files = Array.isArray(data.r2Files) ? data.r2Files : (Array.isArray(data.r2Objects) ? data.r2Objects : []);
       const activeRuns = runs.filter((r) => r.status !== 'completed');
+      runs.slice(0, 6).forEach((r) => {
+        const pct = r.status === 'completed' ? 100 : Math.max(0, Math.min(99, Math.round(Number(r.liveProgress?.pct ?? 10))));
+        this.onJobUpdate({
+          id: `cloud_run_${r.id}`,
+          category: 'Cloud Video',
+          title: `Cloud Render · ${r.trackTitle || r.display_title || r.name || 'Mezmur'}`,
+          status: r.status === 'completed' ? (r.conclusion === 'success' ? 'completed' : 'failed') : 'running',
+          progress: pct,
+          detail: r.liveProgress?.stage || r.currentStep || r.conclusion || r.status || 'queued',
+          actionLabel: r.htmlUrl ? 'GitHub Logs' : '',
+          actionUrl: r.htmlUrl || ''
+        });
+      });
 
       if (this.ongoingSection && this.ongoingList) {
         this.ongoingSection.style.display = activeRuns.length ? 'flex' : 'none';

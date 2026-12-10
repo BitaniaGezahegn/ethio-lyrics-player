@@ -1554,10 +1554,14 @@ async function run() {
     adminIds.has('entPrefixes') &&
     adminIds.has('btnEndAllActiveRooms') &&
     adminIds.has('btnClearAllTelemetryLogs') &&
+    adminIds.has('view-jobs') &&
+    adminIds.has('btnAuditCatalogAudio') &&
     adminJs.includes('_buildMergedSubmissions(') &&
     adminJs.includes('_computeLineDiff(') &&
+    adminJs.includes('_enqueueTrackPublishJob(') &&
+    adminJs.includes('auditCatalogAudioAndR2(') &&
     adminJs.includes("typeof res === 'string' ? res : (res?.url || '')"),
-    'admin.js must normalize lrc/audioUrl, support full CRUD & prefixes, bulk monitoring, merged diffs, and handle string return from uploadMediaToR2'
+    'admin.js must support full CRUD, bulk monitoring, merged diffs, Live Jobs queue, Audio/R2 audit, and string upload URLs'
   );
   assert.ok(
     !appJs.includes('entity-card-edit-btn') &&

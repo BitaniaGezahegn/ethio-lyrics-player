@@ -34,6 +34,7 @@ const VIEW_TITLES = {
   submissions: 'Moderation Queue',
   catalog: 'Catalog Manager',
   video: 'Video Studio',
+  jobs: 'Live Jobs & Upload Queue',
   storage: 'R2 Storage Cleaner',
   controls: 'Website Controls'
 };
@@ -64,11 +65,16 @@ class AdminDashboardApp {
     this.monitoringTimer = null;
     this.selectedRoomCodes = new Set();
     this.mergedSubmissions = [];
+    this.jobsMap = new Map();
+    this.audioAuditByTrackId = new Map();
+    this._stagedTrackAudioFile = null;
+    this._stagedTrackCoverFile = null;
 
     this._cacheDom();
     this.videoStudio = new AdminVideoStudioController({
       onToast: (msg) => this.showToast(msg),
-      onCustomDropdownSync: () => CustomDropdown.syncAll()
+      onCustomDropdownSync: () => CustomDropdown.syncAll(),
+      onJobUpdate: (job) => this.upsertJob(job)
     });
   }
 
@@ -139,8 +145,16 @@ class AdminDashboardApp {
     // Catalog
     this.catalogSearchInput = document.getElementById('catalogSearchInput');
     this.catalogFilterHealth = document.getElementById('catalogFilterHealth');
+    this.btnAuditCatalogAudio = document.getElementById('btnAuditCatalogAudio');
+    this.catalogAudioAuditSummary = document.getElementById('catalogAudioAuditSummary');
     this.btnOpenNewTrackModal = document.getElementById('btnOpenNewTrackModal');
     this.adminCatalogList = document.getElementById('adminCatalogList');
+
+    // Live Jobs
+    this.navJobsBadge = document.getElementById('navJobsBadge');
+    this.jobsFilterStatus = document.getElementById('jobsFilterStatus');
+    this.btnClearFinishedJobs = document.getElementById('btnClearFinishedJobs');
+    this.adminJobsList = document.getElementById('adminJobsList');
 
     // R2 Storage
     this.r2StorageUsageText = document.getElementById('r2StorageUsageText');
@@ -313,6 +327,16 @@ class AdminDashboardApp {
     this.monitoringTelemetryFilter?.addEventListener('change', () => this.renderTelemetryLogs());
     this.btnClearResolvedLogs?.addEventListener('click', () => this.clearResolvedLogs());
     this.btnClearAllTelemetryLogs?.addEventListener('click', () => this.clearAllTelemetryLogs());
+    this.btnAuditCatalogAudio?.addEventListener('click', () => this.auditCatalogAudioAndR2());
+    this.jobsFilterStatus?.addEventListener('change', () => this.renderJobs());
+    this.btnClearFinishedJobs?.addEventListener('click', () => this.clearFinishedJobs());
+    this.adminJobsList?.addEventListener('click', (e) => {
+      const cancelBtn = e.target.closest('[data-job-cancel]');
+      if (cancelBtn) {
+        const job = this.jobsMap.get(cancelBtn.dataset.jobCancel);
+        job?.onCancel?.();
+      }
+    });
     this.monitoringAutoRefresh?.addEventListener('change', () => this._syncMonitoringTimer());
     this.btnSelectActiveRooms?.addEventListener('click', () => this.selectAllActiveRooms());
     this.btnEndSelectedRooms?.addEventListener('click', () => this.endSelectedRooms());
@@ -1407,24 +1431,53 @@ class AdminDashboardApp {
       }
       if (health === 'no-lrc') list = list.filter((t) => !(t.lrc || t.lyrics || '').trim());
       if (health === 'no-cover') list = list.filter((t) => !t.cover || t.cover === DEFAULT_COVER || t.cover.endsWith('elm-default-cover.svg'));
+      if (health === 'broken-audio') {
+        list = list.filter((t) => {
+          const st = this.audioAuditByTrackId.get(t.id)?.status;
+          return st ? (st === 'missing' || st === 'r2_missing' || st === 'broken') : !(t.audioUrl || t.audio);
+        });
+      }
+      if (health === 'external-audio') {
+        list = list.filter((t) => {
+          const st = this.audioAuditByTrackId.get(t.id)?.status;
+          if (st) return st === 'external_ok';
+          const u = t.audioUrl || t.audio || '';
+          return Boolean(u) && !FirebaseService.isR2Url(u);
+        });
+      }
+      if (health === 'r2-ok') {
+        list = list.filter((t) => {
+          const st = this.audioAuditByTrackId.get(t.id)?.status;
+          if (st) return st === 'r2_ok';
+          return FirebaseService.isR2Url(t.audioUrl || t.audio || '');
+        });
+      }
 
       if (!list.length) {
         this.adminCatalogList.innerHTML = '<div class="data-sub">No Mezmurs matched filters.</div>';
         return;
       }
-      this.adminCatalogList.innerHTML = list.slice(0, 120).map((t) => `
-        <div class="data-row">
-          <div class="data-row-main">
-            <div class="data-title">${escapeHtml(t.title)}</div>
-            <div class="data-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || 'Single')} · ${(t.lrc || t.lyrics || '').trim() ? 'Synced LRC' : 'No LRC'}</div>
+      this.adminCatalogList.innerHTML = list.slice(0, 120).map((t) => {
+        const audit = this.audioAuditByTrackId.get(t.id);
+        const audioUrl = t.audioUrl || t.audio || '';
+        const defaultBadge = !audioUrl
+          ? { label: 'No Audio', pillClass: 'error' }
+          : (FirebaseService.isR2Url(audioUrl) ? { label: 'R2 Link', pillClass: 'ok' } : { label: 'External', pillClass: 'warn' });
+        const badge = audit || defaultBadge;
+        return `
+          <div class="data-row">
+            <div class="data-row-main">
+              <div class="data-title">${escapeHtml(t.title)} <span class="status-pill ${badge.pillClass}" style="margin-left:0.35rem;">${escapeHtml(badge.label)}</span></div>
+              <div class="data-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || 'Single')} · ${(t.lrc || t.lyrics || '').trim() ? 'Synced LRC' : 'No LRC'}</div>
+            </div>
+            <div class="data-row-actions">
+              <button type="button" class="btn-pill" data-cat-action="video" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Video</button>
+              <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
+              <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+            </div>
           </div>
-          <div class="data-row-actions">
-            <button type="button" class="btn-pill" data-cat-action="video" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Video</button>
-            <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
-            <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
       return;
     }
 
@@ -1643,6 +1696,8 @@ class AdminDashboardApp {
 
   openTrackModal(track = null) {
     this.editingTrack = track;
+    this._stagedTrackAudioFile = null;
+    this._stagedTrackCoverFile = null;
     if (this.adminTrackModalTitle) {
       this.adminTrackModalTitle.textContent = track ? `Edit Mezmur: ${track.title}` : 'Publish New Mezmur';
     }
@@ -1684,47 +1739,18 @@ class AdminDashboardApp {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    this._setTrackModalStatus('Compressing audio & uploading to R2...');
-    try {
-      const comp = await compressAudioForUpload(file, { fileName: file.name });
-      const res = await FirebaseService.uploadMediaToR2(comp.blob, {
-        kind: 'audio',
-        fileName: comp.fileName,
-        scope: 'live',
-        onProgress: (p) => this._setTrackModalStatus(`Uploading audio: ${Math.round(p)}%`)
-      });
-      const uploadedUrl = typeof res === 'string' ? res : (res?.url || '');
-      if (this.trkAudioUrl && uploadedUrl) this.trkAudioUrl.value = uploadedUrl;
-      if (this.trkDuration && !this.trkDuration.value && comp.durationSec) {
-        this.trkDuration.value = String(Math.round(comp.durationSec));
-      }
-      this._setTrackModalStatus(uploadedUrl ? 'Audio uploaded to R2! Click Save to Catalog to apply.' : 'Upload finished, but no URL returned.');
-    } catch (err) {
-      this._setTrackModalStatus(`Upload error: ${err.message}`);
-    }
+    this._stagedTrackAudioFile = file;
+    this._setTrackModalStatus(`Staged audio "${file.name}" (${formatBytesCompact(file.size)}). Click Save to Catalog to upload in background!`);
+    this.showToast(`Staged "${file.name}" for background upload`);
   }
 
   async _handleTrackCoverUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    this._setTrackModalStatus('Optimizing cover image & uploading to R2...');
-    try {
-      const comp = await compressCoverImage(file, { fileName: file.name, maxSize: 800, quality: 0.86 });
-      const res = await FirebaseService.uploadMediaToR2(comp.blob, {
-        kind: 'cover',
-        fileName: comp.fileName,
-        scope: 'live'
-      });
-      const uploadedUrl = typeof res === 'string' ? res : (res?.url || '');
-      if (this.trkCoverUrl && uploadedUrl) this.trkCoverUrl.value = uploadedUrl;
-      if (this.trkDiscCenterUrl && !this.trkDiscCenterUrl.value && uploadedUrl) {
-        this.trkDiscCenterUrl.value = uploadedUrl;
-      }
-      this._setTrackModalStatus(uploadedUrl ? 'Cover uploaded to R2!' : 'Cover upload returned no URL.');
-    } catch (err) {
-      this._setTrackModalStatus(`Cover upload error: ${err.message}`);
-    }
+    this._stagedTrackCoverFile = file;
+    this._setTrackModalStatus(`Staged cover "${file.name}" (${formatBytesCompact(file.size)}). Click Save to Catalog to upload in background!`);
+    this.showToast(`Staged cover "${file.name}" for background upload`);
   }
 
   async _handleTrackLrcFile(e) {
@@ -1798,10 +1824,29 @@ class AdminDashboardApp {
       payload.artistPrefixes = pickedArtist.prefixes;
     }
 
+    const stagedAudio = this._stagedTrackAudioFile;
+    const stagedCover = this._stagedTrackCoverFile;
+    const targetTrackId = this.editingTrack?.id || null;
+
+    // Non-blocking background queue when uploading audio or cover files!
+    if (stagedAudio || stagedCover) {
+      this._stagedTrackAudioFile = null;
+      this._stagedTrackCoverFile = null;
+      this._closeModal('adminTrackModal');
+      this._enqueueTrackPublishJob({
+        targetTrackId,
+        payload,
+        audioFile: stagedAudio,
+        coverFile: stagedCover
+      });
+      this.showToast(`Queued "${title}" for background upload & save!`);
+      return;
+    }
+
     if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = true;
     try {
-      if (this.editingTrack?.id) {
-        await FirebaseService.updatePublicTrackMetadata(this.editingTrack.id, payload);
+      if (targetTrackId) {
+        await FirebaseService.updatePublicTrackMetadata(targetTrackId, payload);
         this.showToast(`Updated "${title}"`);
       } else {
         await FirebaseService.publishTrack(payload);
@@ -1813,6 +1858,317 @@ class AdminDashboardApp {
       this._setTrackModalStatus(`Save error: ${err.message}`);
     } finally {
       if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = false;
+    }
+  }
+
+  _enqueueTrackPublishJob({ targetTrackId, payload, audioFile, coverFile }) {
+    const jobId = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const title = payload.title || 'Mezmur';
+
+    const run = async () => {
+      this.upsertJob({
+        id: jobId,
+        category: 'Mezmur Upload',
+        title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+        status: 'running',
+        progress: 5,
+        detail: 'Preparing media files...'
+      });
+
+      try {
+        if (coverFile) {
+          this.upsertJob({
+            id: jobId,
+            category: 'Mezmur Upload',
+            title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+            status: 'running',
+            progress: 15,
+            detail: `Optimizing & uploading cover "${coverFile.name}"...`
+          });
+          const compCover = await compressCoverImage(coverFile, { fileName: coverFile.name, maxSize: 800, quality: 0.86 });
+          const cRes = await FirebaseService.uploadMediaToR2(compCover.blob, {
+            kind: 'cover',
+            fileName: compCover.fileName,
+            scope: 'live'
+          });
+          const coverUrl = typeof cRes === 'string' ? cRes : (cRes?.url || '');
+          if (coverUrl) {
+            payload.cover = coverUrl;
+            payload.discCenter = coverUrl;
+          }
+        }
+
+        if (audioFile) {
+          this.upsertJob({
+            id: jobId,
+            category: 'Mezmur Upload',
+            title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+            status: 'running',
+            progress: 28,
+            detail: `Compressing "${audioFile.name}"...`
+          });
+          const compAudio = await compressAudioForUpload(audioFile, { fileName: audioFile.name });
+          if (compAudio.durationSec) {
+            payload.duration = Math.round(compAudio.durationSec);
+          }
+          const aRes = await FirebaseService.uploadMediaToR2(compAudio.blob, {
+            kind: 'audio',
+            fileName: compAudio.fileName,
+            scope: 'live',
+            onProgress: (p) => {
+              const overall = Math.min(92, 35 + Math.round((Number(p) || 0) * 0.55));
+              this.upsertJob({
+                id: jobId,
+                category: 'Mezmur Upload',
+                title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+                status: 'running',
+                progress: overall,
+                detail: `Uploading audio to R2: ${Math.round(p)}%`
+              });
+            }
+          });
+          const audioUrl = typeof aRes === 'string' ? aRes : (aRes?.url || '');
+          if (!audioUrl) throw new Error('Audio upload did not return an R2 URL');
+          payload.audioUrl = audioUrl;
+        }
+
+        this.upsertJob({
+          id: jobId,
+          category: 'Mezmur Upload',
+          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          status: 'running',
+          progress: 95,
+          detail: 'Saving metadata to Firestore catalog...'
+        });
+
+        if (targetTrackId) {
+          await FirebaseService.updatePublicTrackMetadata(targetTrackId, payload);
+        } else {
+          await FirebaseService.publishTrack(payload);
+        }
+
+        await Promise.allSettled([this.refreshCatalog(), this.refreshR2Stats()]);
+        this.upsertJob({
+          id: jobId,
+          category: 'Mezmur Upload',
+          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          status: 'completed',
+          progress: 100,
+          detail: 'Uploaded to R2 & saved to Catalog!'
+        });
+        this.showToast(`Finished uploading & saving "${title}"!`);
+      } catch (err) {
+        this.upsertJob({
+          id: jobId,
+          category: 'Mezmur Upload',
+          title: `${targetTrackId ? 'Update' : 'Publish'} · ${title}`,
+          status: 'failed',
+          progress: 0,
+          detail: err.message || 'Upload job failed'
+        });
+        this.showToast(`Upload failed for "${title}": ${err.message}`);
+      }
+    };
+
+    run();
+  }
+
+  upsertJob(job) {
+    if (!job?.id) return;
+    const prev = this.jobsMap.get(job.id) || {};
+    this.jobsMap.set(job.id, {
+      ...prev,
+      ...job,
+      updatedAt: Date.now()
+    });
+    this.renderJobs();
+  }
+
+  renderJobs() {
+    const allJobs = Array.from(this.jobsMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const activeCount = allJobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
+    if (this.navJobsBadge) {
+      this.navJobsBadge.textContent = String(activeCount);
+      this.navJobsBadge.style.display = activeCount > 0 ? 'inline-block' : 'none';
+    }
+    if (!this.adminJobsList) return;
+    const filter = this.jobsFilterStatus?.value || 'all';
+    const filtered = allJobs.filter((j) => {
+      if (filter === 'all') return true;
+      if (filter === 'running') return j.status === 'running' || j.status === 'queued';
+      return j.status === filter;
+    });
+    if (!filtered.length) {
+      this.adminJobsList.innerHTML = '<div class="data-sub">No matching jobs in queue.</div>';
+      return;
+    }
+    this.adminJobsList.innerHTML = filtered.map((j) => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(j.progress || 0))));
+      const pillCls = j.status === 'completed' ? 'ok' : (j.status === 'failed' ? 'error' : 'warn');
+      return `
+        <div class="data-row" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+            <div class="data-row-main">
+              <div class="data-title">${escapeHtml(j.title)} <span class="status-pill ${pillCls}" style="margin-left:0.35rem;">${escapeHtml(j.category || j.status)}</span></div>
+              <div class="data-sub">${escapeHtml(j.detail || '')}</div>
+            </div>
+            <div class="data-row-actions">
+              <span class="status-pill ${pillCls}">${escapeHtml(j.status)}${j.status === 'running' ? ` ${pct}%` : ''}</span>
+              ${j.status === 'running' && j.onCancel ? `<button type="button" class="btn-pill btn-danger-pill" data-job-cancel="${escapeHtml(j.id)}" style="font-size:0.74rem; padding:0.25rem 0.6rem;">Cancel</button>` : ''}
+              ${j.actionUrl ? `<a href="${escapeHtml(j.actionUrl)}" ${j.actionDownload ? `download="${escapeHtml(j.actionDownload)}"` : 'target="_blank" rel="noopener"'} class="btn-primary" style="font-size:0.74rem; padding:0.25rem 0.65rem; text-decoration:none;">${escapeHtml(j.actionLabel || 'Open')}</a>` : ''}
+            </div>
+          </div>
+          ${j.status === 'running' ? `<div class="progress-track" style="margin-top:0.45rem;"><div class="progress-fill" style="width:${pct}%;"></div></div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  clearFinishedJobs() {
+    for (const [id, job] of this.jobsMap.entries()) {
+      if (job.status !== 'running' && job.status !== 'queued') {
+        this.jobsMap.delete(id);
+      }
+    }
+    this.renderJobs();
+  }
+
+  async auditCatalogAudioAndR2() {
+    const tracks = this.catalogIndex?.tracks || this.tracks || [];
+    if (!tracks.length) {
+      this.showToast('No catalog tracks to audit.');
+      return;
+    }
+    const jobId = 'catalog_audio_audit';
+    if (this.btnAuditCatalogAudio) this.btnAuditCatalogAudio.disabled = true;
+    this.upsertJob({
+      id: jobId,
+      category: 'Catalog Audit',
+      title: `Test Audio & R2 (${tracks.length} Mezmurs)`,
+      status: 'running',
+      progress: 5,
+      detail: 'Scanning ethio-lyrics-media R2 bucket...'
+    });
+
+    try {
+      if (!this.r2Data) {
+        this.r2Data = await FirebaseService.listR2Media();
+      }
+      const r2Urls = new Set();
+      const r2Keys = new Set();
+      (this.r2Data?.objects || []).forEach((o) => {
+        if (o.url) {
+          r2Urls.add(o.url);
+          try { r2Urls.add(decodeURI(o.url)); } catch {}
+        }
+        if (o.key) {
+          r2Keys.add(o.key);
+          try { r2Keys.add(decodeURIComponent(o.key)); } catch {}
+        }
+      });
+
+      const extractKey = (val) => {
+        const s = String(val || '').trim();
+        if (!s) return '';
+        if (/^(tracks|covers|pending)\//i.test(s)) return s;
+        try { return new URL(s).pathname.replace(/^\/+/, ''); } catch { return ''; }
+      };
+
+      const checkStreamReachable = async (url) => {
+        try {
+          const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(4500) });
+          if (res.ok || res.status === 206) return true;
+          if (res.status === 405) {
+            const gRes = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout(4500) });
+            return gRes.ok || gRes.status === 206;
+          }
+          return false;
+        } catch {
+          try {
+            await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(4000) });
+            return true;
+          } catch {
+            return false;
+          }
+        }
+      };
+
+      let done = 0;
+      let r2Ok = 0;
+      let extOk = 0;
+      let broken = 0;
+      const queue = [...tracks];
+
+      const worker = async () => {
+        while (queue.length > 0) {
+          const t = queue.shift();
+          const url = String(t.audioUrl || t.audio || '').trim();
+          let result;
+          if (!url) {
+            result = { status: 'missing', label: 'No Audio', pillClass: 'error' };
+            broken++;
+          } else if (FirebaseService.isR2Url(url)) {
+            const key = extractKey(url);
+            let inBucket = r2Urls.has(url) || r2Keys.has(key);
+            if (!inBucket) {
+              try { inBucket = r2Urls.has(decodeURI(url)) || r2Keys.has(decodeURIComponent(key)); } catch {}
+            }
+            if (inBucket) {
+              result = { status: 'r2_ok', label: 'In R2 Bucket', pillClass: 'ok' };
+              r2Ok++;
+            } else {
+              result = { status: 'r2_missing', label: 'Missing from R2', pillClass: 'error' };
+              broken++;
+            }
+          } else {
+            const reachable = await checkStreamReachable(url);
+            if (reachable) {
+              result = { status: 'external_ok', label: 'Not in R2 (External)', pillClass: 'warn' };
+              extOk++;
+            } else {
+              result = { status: 'broken', label: 'Broken Stream', pillClass: 'error' };
+              broken++;
+            }
+          }
+          this.audioAuditByTrackId.set(t.id, result);
+          done++;
+          if (done % 4 === 0 || done === tracks.length) {
+            this.upsertJob({
+              id: jobId,
+              category: 'Catalog Audit',
+              title: `Test Audio & R2 (${tracks.length} Mezmurs)`,
+              status: done === tracks.length ? 'completed' : 'running',
+              progress: Math.round((done / tracks.length) * 100),
+              detail: `${done}/${tracks.length} checked · ${r2Ok} in R2 · ${extOk} External · ${broken} Broken/Missing`
+            });
+          }
+        }
+      };
+
+      await Promise.all([worker(), worker(), worker(), worker()]);
+
+      if (this.catalogAudioAuditSummary) {
+        this.catalogAudioAuditSummary.style.display = 'block';
+        this.catalogAudioAuditSummary.innerHTML =
+          `<strong>Audio Audit Complete:</strong> ` +
+          `<span class="status-pill ok">${r2Ok} in R2</span> ` +
+          `<span class="status-pill warn">${extOk} External (Not in R2)</span> ` +
+          `<span class="status-pill error">${broken} Broken / Missing</span>`;
+      }
+      this.renderCatalogList();
+      this.showToast(`Audit done: ${r2Ok} in R2, ${extOk} external, ${broken} broken`);
+    } catch (err) {
+      this.upsertJob({
+        id: jobId,
+        category: 'Catalog Audit',
+        title: 'Test Audio & R2',
+        status: 'failed',
+        progress: 0,
+        detail: err.message
+      });
+      this.showToast(`Audit error: ${err.message}`);
+    } finally {
+      if (this.btnAuditCatalogAudio) this.btnAuditCatalogAudio.disabled = false;
     }
   }
 
