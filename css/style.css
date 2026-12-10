@@ -12151,3 +12151,68 @@ elm-logo {
     gap: 1.2rem;
   }
 }
+
+/* Site-Wide Announcement & Maintenance Banner */
+.site-announcement-banner {
+  position: relative;
+  z-index: 25;
+  margin: 0.75rem auto 0;
+  width: min(94%, 980px);
+  padding: 0.65rem 1rem;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(229, 185, 90, 0.35);
+  background: rgba(229, 185, 90, 0.12);
+  color: #fef3c7;
+}
+
+.site-announcement-banner.is-info {
+  border-color: rgba(96, 165, 250, 0.38);
+  background: rgba(59, 130, 246, 0.14);
+  color: #dbeafe;
+}
+
+.site-announcement-banner.is-warning {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fee2e2;
+}
+
+.site-announcement-content {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.site-announcement-content a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.site-announcement-close {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: inherit;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  font-size: 1rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}

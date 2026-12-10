@@ -1,0 +1,1481 @@
+/**
+ * ELM Admin Console — Standalone Dashboard Controller (`admin.html`)
+ * Manages auth gating, 8 operational views, monitoring probes, analytics rollups,
+ * submissions moderation, catalog CRUD, Video Studio delegation, R2 cleaner, and site controls.
+ */
+import { FirebaseService } from './firebase-service.js';
+import { CatalogSchema, DEFAULT_COVER, makeArtistId, makeAlbumId } from './catalog-schema.js';
+import { AdminVideoStudioController } from './admin-video-studio.js';
+import { compressAudioForUpload, compressCoverImage, formatBytesCompact } from './utils/media-compressor.js';
+import { AppDialog } from './components/app-dialog.js';
+import { CustomDropdown } from './components/custom-dropdown.js';
+import { escapeHtml, sanitizeUrl } from './utils/sanitize.js';
+
+const R2_FREE_TIER_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
+
+const VIEW_TITLES = {
+  overview: 'Overview',
+  monitoring: 'Monitoring & Health',
+  analytics: 'WebApp Analytics',
+  submissions: 'Moderation Queue',
+  catalog: 'Catalog Manager',
+  video: 'Video Studio',
+  storage: 'R2 Storage Cleaner',
+  controls: 'Website Controls'
+};
+
+class AdminDashboardApp {
+  constructor() {
+    this.user = null;
+    this.currentView = 'overview';
+    this.catalogSubtab = 'tracks';
+    this.tracks = [];
+    this.artists = [];
+    this.albums = [];
+    this.catalogIndex = null;
+    this.submissions = [];
+    this.dailyAnalytics = [];
+    this.topTracks = [];
+    this.userSyncOverview = null;
+    this.telemetryLogs = [];
+    this.listenRooms = [];
+    this.healthData = null;
+    this.r2Data = null;
+    this.r2Orphans = [];
+    this.r2SelectedKeys = new Set();
+    this.r2ActiveFilter = 'orphans';
+    this.siteConfig = null;
+    this.editingTrack = null;
+    this.editingEntity = null; // { kind: 'artist' | 'album', entity }
+    this.monitoringTimer = null;
+
+    this._cacheDom();
+    this.videoStudio = new AdminVideoStudioController({
+      onToast: (msg) => this.showToast(msg),
+      onCustomDropdownSync: () => CustomDropdown.syncAll()
+    });
+  }
+
+  _cacheDom() {
+    this.authGate = document.getElementById('adminAuthGate');
+    this.authStatusText = document.getElementById('adminAuthStatusText');
+    this.authErrorBox = document.getElementById('adminAuthErrorBox');
+    this.btnGoogleSignIn = document.getElementById('btnAdminGoogleSignIn');
+    this.btnSwitchAccount = document.getElementById('btnAdminSwitchAccount');
+    this.dashboardShell = document.getElementById('adminDashboard');
+    this.sidebar = document.getElementById('adminSidebar');
+    this.btnMobileMenuToggle = document.getElementById('btnMobileMenuToggle');
+    this.pageTitle = document.getElementById('adminPageTitle');
+    this.topUserAvatar = document.getElementById('adminTopUserAvatar');
+    this.topUserEmail = document.getElementById('adminTopUserEmail');
+    this.btnRefreshAll = document.getElementById('btnAdminRefreshAll');
+    this.btnSignOut = document.getElementById('btnAdminSignOut');
+    this.navSubmissionsBadge = document.getElementById('navSubmissionsBadge');
+    this.navTelemetryBadge = document.getElementById('navTelemetryBadge');
+
+    // Overview
+    this.kpiTotalTracks = document.getElementById('kpiTotalTracks');
+    this.kpiLrcCoverage = document.getElementById('kpiLrcCoverage');
+    this.kpiPendingSubs = document.getElementById('kpiPendingSubs');
+    this.kpiPlaysToday = document.getElementById('kpiPlaysToday');
+    this.kpiSearchesToday = document.getElementById('kpiSearchesToday');
+    this.kpiActiveRooms = document.getElementById('kpiActiveRooms');
+    this.kpiActiveListeners = document.getElementById('kpiActiveListeners');
+    this.kpiR2Used = document.getElementById('kpiR2Used');
+    this.kpiR2Files = document.getElementById('kpiR2Files');
+    this.overviewHealthSummary = document.getElementById('overviewHealthSummary');
+    this.overviewAlertsList = document.getElementById('overviewAlertsList');
+
+    // Monitoring
+    this.monitoringAutoRefresh = document.getElementById('monitoringAutoRefresh');
+    this.btnRefreshMonitoring = document.getElementById('btnRefreshMonitoring');
+    this.monitoringHealthGrid = document.getElementById('monitoringHealthGrid');
+    this.monitoringRoomsCount = document.getElementById('monitoringRoomsCount');
+    this.monitoringRoomsList = document.getElementById('monitoringRoomsList');
+    this.monitoringTelemetryFilter = document.getElementById('monitoringTelemetryFilter');
+    this.btnClearResolvedLogs = document.getElementById('btnClearResolvedLogs');
+    this.monitoringTelemetryList = document.getElementById('monitoringTelemetryList');
+
+    // Analytics
+    this.analyticsRangeSelect = document.getElementById('analyticsRangeSelect');
+    this.statPeriodPlays = document.getElementById('statPeriodPlays');
+    this.statPeriodViews = document.getElementById('statPeriodViews');
+    this.statPeriodSearches = document.getElementById('statPeriodSearches');
+    this.statPeriodZeroSearch = document.getElementById('statPeriodZeroSearch');
+    this.statPeriodRooms = document.getElementById('statPeriodRooms');
+    this.statPeriodJoins = document.getElementById('statPeriodJoins');
+    this.statSyncedUsers = document.getElementById('statSyncedUsers');
+    this.statSyncedItems = document.getElementById('statSyncedItems');
+    this.analyticsDailyChart = document.getElementById('analyticsDailyChart');
+    this.analyticsTopTracksList = document.getElementById('analyticsTopTracksList');
+    this.analyticsCatalogBreakdown = document.getElementById('analyticsCatalogBreakdown');
+    this.analyticsSearchAndThemeList = document.getElementById('analyticsSearchAndThemeList');
+
+    // Moderation
+    this.submissionsFilterType = document.getElementById('submissionsFilterType');
+    this.btnRefreshSubmissions = document.getElementById('btnRefreshSubmissions');
+    this.adminSubmissionsList = document.getElementById('adminSubmissionsList');
+
+    // Catalog
+    this.catalogSearchInput = document.getElementById('catalogSearchInput');
+    this.catalogFilterHealth = document.getElementById('catalogFilterHealth');
+    this.btnOpenNewTrackModal = document.getElementById('btnOpenNewTrackModal');
+    this.adminCatalogList = document.getElementById('adminCatalogList');
+
+    // R2 Storage
+    this.r2StorageUsageText = document.getElementById('r2StorageUsageText');
+    this.r2StorageProgressBar = document.getElementById('r2StorageProgressBar');
+    this.r2StorageProgressFill = document.getElementById('r2StorageProgressFill');
+    this.btnRefreshR2Stats = document.getElementById('btnRefreshR2Stats');
+    this.btnOpenR2Cleaner = document.getElementById('btnOpenR2Cleaner');
+    this.btnCleanR2Orphans = document.getElementById('btnCleanR2Orphans');
+    this.r2CleanerDrawer = document.getElementById('r2CleanerDrawer');
+    this.r2CleanerFilters = document.getElementById('r2CleanerFilters');
+    this.r2CleanerSearch = document.getElementById('r2CleanerSearch');
+    this.r2CleanerSort = document.getElementById('r2CleanerSort');
+    this.btnR2SelectSafeJunk = document.getElementById('btnR2SelectSafeJunk');
+    this.btnR2SelectOld7d = document.getElementById('btnR2SelectOld7d');
+    this.btnR2SelectVisible = document.getElementById('btnR2SelectVisible');
+    this.btnR2ClearSelection = document.getElementById('btnR2ClearSelection');
+    this.r2CleanerList = document.getElementById('r2CleanerList');
+    this.r2CleanerSelectionSummary = document.getElementById('r2CleanerSelectionSummary');
+    this.btnCloseR2Cleaner = document.getElementById('btnCloseR2Cleaner');
+    this.btnR2DeleteSelected = document.getElementById('btnR2DeleteSelected');
+    this.r2PrefixBreakdownGrid = document.getElementById('r2PrefixBreakdownGrid');
+
+    // Site Controls
+    this.formSiteControls = document.getElementById('formSiteControls');
+    this.btnSaveSiteControls = document.getElementById('btnSaveSiteControls');
+    this.ctrlAnnouncementEnabled = document.getElementById('ctrlAnnouncementEnabled');
+    this.ctrlAnnouncementType = document.getElementById('ctrlAnnouncementType');
+    this.ctrlAnnouncementText = document.getElementById('ctrlAnnouncementText');
+    this.ctrlAnnouncementLink = document.getElementById('ctrlAnnouncementLink');
+    this.ctrlMaintenanceMode = document.getElementById('ctrlMaintenanceMode');
+    this.ctrlMaintenanceMessage = document.getElementById('ctrlMaintenanceMessage');
+    this.ctrlEnableSubmissions = document.getElementById('ctrlEnableSubmissions');
+    this.ctrlEnablePartyMode = document.getElementById('ctrlEnablePartyMode');
+    this.ctrlEnableStemSeparation = document.getElementById('ctrlEnableStemSeparation');
+    this.ctrlFeaturedTrackId = document.getElementById('ctrlFeaturedTrackId');
+
+    // Modals
+    this.adminTrackModal = document.getElementById('adminTrackModal');
+    this.adminTrackModalTitle = document.getElementById('adminTrackModalTitle');
+    this.formAdminTrack = document.getElementById('formAdminTrack');
+    this.trkTitle = document.getElementById('trkTitle');
+    this.trkTitleEn = document.getElementById('trkTitleEn');
+    this.trkArtist = document.getElementById('trkArtist');
+    this.trkArtistEn = document.getElementById('trkArtistEn');
+    this.trkAlbum = document.getElementById('trkAlbum');
+    this.trkGenre = document.getElementById('trkGenre');
+    this.trkSeason = document.getElementById('trkSeason');
+    this.trkZema = document.getElementById('trkZema');
+    this.trkLanguage = document.getElementById('trkLanguage');
+    this.trkYear = document.getElementById('trkYear');
+    this.trkAudioUrl = document.getElementById('trkAudioUrl');
+    this.btnTrkUploadAudio = document.getElementById('btnTrkUploadAudio');
+    this.trkAudioFile = document.getElementById('trkAudioFile');
+    this.trkCoverUrl = document.getElementById('trkCoverUrl');
+    this.btnTrkUploadCover = document.getElementById('btnTrkUploadCover');
+    this.trkCoverFile = document.getElementById('trkCoverFile');
+    this.btnTrkUploadLrc = document.getElementById('btnTrkUploadLrc');
+    this.trkLrcFile = document.getElementById('trkLrcFile');
+    this.trkLrc = document.getElementById('trkLrc');
+    this.trkModalStatus = document.getElementById('trkModalStatus');
+    this.btnSaveAdminTrack = document.getElementById('btnSaveAdminTrack');
+
+    this.adminEntityModal = document.getElementById('adminEntityModal');
+    this.adminEntityModalTitle = document.getElementById('adminEntityModalTitle');
+    this.formAdminEntity = document.getElementById('formAdminEntity');
+    this.entName = document.getElementById('entName');
+    this.entNameEnField = document.getElementById('entNameEnField');
+    this.entNameEn = document.getElementById('entNameEn');
+    this.entBioField = document.getElementById('entBioField');
+    this.entBio = document.getElementById('entBio');
+    this.entYearField = document.getElementById('entYearField');
+    this.entYear = document.getElementById('entYear');
+    this.entCoverUrl = document.getElementById('entCoverUrl');
+    this.btnEntUploadCover = document.getElementById('btnEntUploadCover');
+    this.entCoverFile = document.getElementById('entCoverFile');
+    this.btnSaveAdminEntity = document.getElementById('btnSaveAdminEntity');
+  }
+
+  async init() {
+    this._bindEvents();
+    CustomDropdown.enhanceAll();
+    this.videoStudio.init();
+
+    await FirebaseService.checkRedirectResult();
+    FirebaseService.onAuthChanged((user) => this._handleAuthState(user));
+  }
+
+  _bindEvents() {
+    this.btnGoogleSignIn?.addEventListener('click', () => this._signIn());
+    this.btnSwitchAccount?.addEventListener('click', async () => {
+      await FirebaseService.logout();
+      await this._signIn();
+    });
+    this.btnSignOut?.addEventListener('click', async () => {
+      await FirebaseService.logout();
+      this.showToast('Signed out of Admin Console');
+    });
+    this.btnRefreshAll?.addEventListener('click', () => this.refreshAllData());
+    this.btnMobileMenuToggle?.addEventListener('click', () => {
+      this.sidebar?.classList.toggle('open');
+    });
+
+    // Sidebar navigation + jump buttons
+    document.querySelectorAll('.admin-nav-btn[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.switchView(btn.dataset.view);
+        this.sidebar?.classList.remove('open');
+      });
+    });
+    document.querySelectorAll('[data-jump-view]').forEach((btn) => {
+      btn.addEventListener('click', () => this.switchView(btn.dataset.jumpView));
+    });
+
+    // Modal close buttons
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => this._closeModal(btn.dataset.close));
+    });
+    [this.adminTrackModal, this.adminEntityModal].forEach((modal) => {
+      modal?.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('open');
+      });
+    });
+
+    // Monitoring
+    this.btnRefreshMonitoring?.addEventListener('click', () => this.refreshMonitoring());
+    this.monitoringTelemetryFilter?.addEventListener('change', () => this.renderTelemetryLogs());
+    this.btnClearResolvedLogs?.addEventListener('click', () => this.clearResolvedLogs());
+    this.monitoringAutoRefresh?.addEventListener('change', () => this._syncMonitoringTimer());
+
+    this.monitoringRoomsList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-room-action]');
+      if (!btn) return;
+      this.handleRoomAction(btn.dataset.roomCode, btn.dataset.roomAction);
+    });
+    this.monitoringTelemetryList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-log-action]');
+      if (!btn) return;
+      this.handleTelemetryAction(btn.dataset.logId, btn.dataset.logAction);
+    });
+
+    // Analytics
+    this.analyticsRangeSelect?.addEventListener('change', () => this.refreshAnalytics());
+
+    // Moderation
+    this.submissionsFilterType?.addEventListener('change', () => this.renderSubmissions());
+    this.btnRefreshSubmissions?.addEventListener('click', () => this.refreshSubmissions());
+    this.adminSubmissionsList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sub-action]');
+      if (!btn) return;
+      this.handleSubmissionAction(btn.dataset.subId, btn.dataset.subAction);
+    });
+
+    // Catalog Manager
+    document.querySelectorAll('.subtab-btn[data-catalog-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.subtab-btn[data-catalog-tab]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.catalogSubtab = btn.dataset.catalogTab || 'tracks';
+        this.renderCatalogList();
+      });
+    });
+    this.catalogSearchInput?.addEventListener('input', () => this.renderCatalogList());
+    this.catalogFilterHealth?.addEventListener('change', () => this.renderCatalogList());
+    this.btnOpenNewTrackModal?.addEventListener('click', () => this.openTrackModal(null));
+    this.adminCatalogList?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat-action]');
+      if (!btn) return;
+      this.handleCatalogAction(btn.dataset.catAction, btn.dataset.catKind, btn.dataset.catId);
+    });
+
+    // Track Modal Uploads & Submit
+    this.btnTrkUploadAudio?.addEventListener('click', () => this.trkAudioFile?.click());
+    this.trkAudioFile?.addEventListener('change', (e) => this._handleTrackAudioUpload(e));
+    this.btnTrkUploadCover?.addEventListener('click', () => this.trkCoverFile?.click());
+    this.trkCoverFile?.addEventListener('change', (e) => this._handleTrackCoverUpload(e));
+    this.btnTrkUploadLrc?.addEventListener('click', () => this.trkLrcFile?.click());
+    this.trkLrcFile?.addEventListener('change', (e) => this._handleTrackLrcFile(e));
+    this.formAdminTrack?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveTrackModal();
+    });
+
+    // Entity Modal Upload & Submit
+    this.btnEntUploadCover?.addEventListener('click', () => this.entCoverFile?.click());
+    this.entCoverFile?.addEventListener('change', (e) => this._handleEntityCoverUpload(e));
+    this.formAdminEntity?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveEntityModal();
+    });
+
+    // R2 Storage
+    this.btnRefreshR2Stats?.addEventListener('click', () => this.refreshR2Stats());
+    this.btnOpenR2Cleaner?.addEventListener('click', () => {
+      if (!this.r2CleanerDrawer) return;
+      const open = this.r2CleanerDrawer.style.display !== 'none';
+      this.r2CleanerDrawer.style.display = open ? 'none' : 'flex';
+      if (!open) this.renderR2Cleaner();
+    });
+    this.btnCloseR2Cleaner?.addEventListener('click', () => {
+      if (this.r2CleanerDrawer) this.r2CleanerDrawer.style.display = 'none';
+    });
+    this.btnCleanR2Orphans?.addEventListener('click', () => this.cleanAllR2Orphans());
+    this.r2CleanerFilters?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-r2-filter]');
+      if (!btn) return;
+      this.r2ActiveFilter = btn.dataset.r2Filter || 'orphans';
+      this.renderR2Cleaner();
+    });
+    this.r2CleanerSearch?.addEventListener('input', () => this.renderR2Cleaner());
+    this.r2CleanerSort?.addEventListener('change', () => this.renderR2Cleaner());
+    this.btnR2SelectSafeJunk?.addEventListener('click', () => this.selectR2Preset('junk'));
+    this.btnR2SelectOld7d?.addEventListener('click', () => this.selectR2Preset('old7d'));
+    this.btnR2SelectVisible?.addEventListener('click', () => this.selectR2Preset('visible'));
+    this.btnR2ClearSelection?.addEventListener('click', () => {
+      this.r2SelectedKeys.clear();
+      this.renderR2Cleaner();
+    });
+    this.btnR2DeleteSelected?.addEventListener('click', () => this.deleteSelectedR2Objects());
+    this.r2CleanerList?.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[data-r2-key]');
+      if (!cb) return;
+      const key = cb.dataset.r2Key;
+      if (cb.checked) this.r2SelectedKeys.add(key);
+      else this.r2SelectedKeys.delete(key);
+      this._updateR2SelectionSummary();
+    });
+
+    // Site Controls
+    this.formSiteControls?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveSiteControls();
+    });
+  }
+
+  async _signIn() {
+    try {
+      if (this.authErrorBox) this.authErrorBox.style.display = 'none';
+      if (this.authStatusText) this.authStatusText.textContent = 'Opening Google Sign-In...';
+      await FirebaseService.loginWithGoogle();
+    } catch (err) {
+      if (this.authErrorBox) {
+        this.authErrorBox.style.display = 'block';
+        this.authErrorBox.textContent = err.message || 'Sign-in failed.';
+      }
+    }
+  }
+
+  async _handleAuthState(user) {
+    this.user = user;
+    if (!user) {
+      if (this.authGate) this.authGate.style.display = 'flex';
+      if (this.dashboardShell) this.dashboardShell.style.display = 'none';
+      if (this.authStatusText) this.authStatusText.textContent = 'Sign in with the administrator Google account to manage Ethio Lyrics Media.';
+      if (this.btnGoogleSignIn) this.btnGoogleSignIn.style.display = 'inline-flex';
+      if (this.btnSwitchAccount) this.btnSwitchAccount.style.display = 'none';
+      return;
+    }
+
+    if (!FirebaseService.isAdmin(user)) {
+      if (this.authGate) this.authGate.style.display = 'flex';
+      if (this.dashboardShell) this.dashboardShell.style.display = 'none';
+      if (this.authStatusText) this.authStatusText.textContent = `Signed in as ${user.email || 'unknown account'}`;
+      if (this.authErrorBox) {
+        this.authErrorBox.style.display = 'block';
+        this.authErrorBox.textContent = 'Access Denied: This Google account does not have administrator permissions.';
+      }
+      if (this.btnGoogleSignIn) this.btnGoogleSignIn.style.display = 'none';
+      if (this.btnSwitchAccount) this.btnSwitchAccount.style.display = 'inline-flex';
+      return;
+    }
+
+    if (this.authGate) this.authGate.style.display = 'none';
+    if (this.dashboardShell) this.dashboardShell.style.display = 'flex';
+    if (this.topUserEmail) this.topUserEmail.textContent = user.email || '';
+    if (this.topUserAvatar && user.photoURL) this.topUserAvatar.src = sanitizeUrl(user.photoURL, DEFAULT_COVER);
+
+    await this.refreshAllData();
+  }
+
+  switchView(viewId) {
+    if (!VIEW_TITLES[viewId]) return;
+    this.currentView = viewId;
+    document.querySelectorAll('.admin-nav-btn[data-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === viewId);
+    });
+    document.querySelectorAll('.admin-view').forEach((sec) => {
+      sec.classList.toggle('active', sec.id === `view-${viewId}`);
+    });
+    if (this.pageTitle) this.pageTitle.textContent = VIEW_TITLES[viewId];
+    if (viewId === 'video') {
+      this.videoStudio.onTabActivated();
+    } else if (viewId === 'storage' && !this.r2Data) {
+      this.refreshR2Stats();
+    }
+  }
+
+  async refreshAllData() {
+    this.showToast('Refreshing Admin Console data...');
+    await Promise.allSettled([
+      this.refreshCatalog(),
+      this.refreshSubmissions(),
+      this.refreshAnalytics(),
+      this.refreshMonitoring(),
+      this.refreshSiteControls(),
+      this.refreshR2Stats()
+    ]);
+    this.renderOverview();
+  }
+
+  async refreshCatalog() {
+    const [tracks, artists, albums] = await Promise.all([
+      FirebaseService.getPublicTracks(),
+      FirebaseService.getArtists(),
+      FirebaseService.getAlbums()
+    ]);
+    this.tracks = tracks || [];
+    this.artists = artists || [];
+    this.albums = albums || [];
+    this.catalogIndex = CatalogSchema.buildCatalogIndex(this.tracks, this.artists, this.albums);
+    this.videoStudio.setCatalogTracks(this.catalogIndex.tracks);
+    this._populateFeaturedTrackOptions();
+    this.renderCatalogList();
+    this.renderCatalogAnalytics();
+    this.renderOverview();
+  }
+
+  async refreshSubmissions() {
+    this.submissions = await FirebaseService.getSubmissions();
+    const count = this.submissions.length;
+    if (this.navSubmissionsBadge) {
+      this.navSubmissionsBadge.textContent = String(count);
+      this.navSubmissionsBadge.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+    this.renderSubmissions();
+    this.renderOverview();
+  }
+
+  async refreshMonitoring() {
+    const [healthRes, roomsRes, logsRes] = await Promise.allSettled([
+      FirebaseService.getAdminHealthStatus(),
+      FirebaseService.listListenRooms(40),
+      FirebaseService.getTelemetryLogs(80)
+    ]);
+
+    if (healthRes.status === 'fulfilled') {
+      this.healthData = healthRes.value;
+    } else {
+      this.healthData = {
+        ok: false,
+        error: healthRes.reason?.message || 'Health API unreachable (cross-origin or offline)',
+        services: {
+          pagesApi: { status: 'error', detail: healthRes.reason?.message || 'Request failed' }
+        }
+      };
+    }
+    this.listenRooms = roomsRes.status === 'fulfilled' ? roomsRes.value : [];
+    this.telemetryLogs = logsRes.status === 'fulfilled' ? logsRes.value : [];
+
+    const openLogs = this.telemetryLogs.filter((l) => !l.resolved).length;
+    if (this.navTelemetryBadge) {
+      this.navTelemetryBadge.textContent = String(openLogs);
+      this.navTelemetryBadge.style.display = openLogs > 0 ? 'inline-block' : 'none';
+    }
+
+    this.renderHealthProbes();
+    this.renderListenRooms();
+    this.renderTelemetryLogs();
+    this.renderOverview();
+  }
+
+  async refreshAnalytics() {
+    const days = Number(this.analyticsRangeSelect?.value || 30);
+    const [daily, topTracks, syncOverview] = await Promise.all([
+      FirebaseService.getDailyAnalytics(days),
+      FirebaseService.getTopTrackAnalytics(25),
+      FirebaseService.getUserSyncOverview()
+    ]);
+    this.dailyAnalytics = daily || [];
+    this.topTracks = topTracks || [];
+    this.userSyncOverview = syncOverview || { totalUsers: 0, totalFavorites: 0, totalPlaylists: 0, themeCounts: {} };
+
+    this.renderAnalytics();
+    this.renderOverview();
+  }
+
+  async refreshSiteControls() {
+    const cfg = await FirebaseService.getSiteConfig();
+    this.siteConfig = cfg;
+    if (!cfg) return;
+    if (this.ctrlAnnouncementEnabled) this.ctrlAnnouncementEnabled.checked = Boolean(cfg.announcementEnabled);
+    if (this.ctrlAnnouncementType) this.ctrlAnnouncementType.value = cfg.announcementType || 'gold';
+    if (this.ctrlAnnouncementText) this.ctrlAnnouncementText.value = cfg.announcementText || '';
+    if (this.ctrlAnnouncementLink) this.ctrlAnnouncementLink.value = cfg.announcementLink || '';
+    if (this.ctrlMaintenanceMode) this.ctrlMaintenanceMode.checked = Boolean(cfg.maintenanceMode);
+    if (this.ctrlMaintenanceMessage) this.ctrlMaintenanceMessage.value = cfg.maintenanceMessage || '';
+    if (this.ctrlEnableSubmissions) this.ctrlEnableSubmissions.checked = cfg.enableSubmissions !== false;
+    if (this.ctrlEnablePartyMode) this.ctrlEnablePartyMode.checked = cfg.enablePartyMode !== false;
+    if (this.ctrlEnableStemSeparation) this.ctrlEnableStemSeparation.checked = cfg.enableStemSeparation !== false;
+    if (this.ctrlFeaturedTrackId) {
+      this.ctrlFeaturedTrackId.value = cfg.featuredTrackId || '';
+      CustomDropdown.syncAll();
+    }
+  }
+
+  async refreshR2Stats() {
+    if (this.r2StorageUsageText) this.r2StorageUsageText.textContent = 'Scanning ethio-lyrics-media bucket...';
+    try {
+      this.r2Data = await FirebaseService.listR2Media();
+      this._computeR2Orphans();
+      this._renderR2Summary();
+      if (this.r2CleanerDrawer && this.r2CleanerDrawer.style.display !== 'none') {
+        this.renderR2Cleaner();
+      }
+      this.renderOverview();
+    } catch (err) {
+      if (this.r2StorageUsageText) {
+        this.r2StorageUsageText.textContent = `R2 Scan unavailable: ${err.message}`;
+      }
+    }
+  }
+
+  renderOverview() {
+    const tracks = this.catalogIndex?.tracks || this.tracks || [];
+    const totalTracks = tracks.length;
+    const withLrc = tracks.filter((t) => t.lyrics && t.lyrics.trim()).length;
+    const lrcPct = totalTracks ? Math.round((withLrc / totalTracks) * 100) : 0;
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayDoc = this.dailyAnalytics.find((d) => (d.dateKey || d.id) === todayKey) || {};
+    const activeRooms = this.listenRooms.filter((r) => r.active !== false);
+    const listeners = activeRooms.reduce((acc, r) => {
+      const m = r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0;
+      return acc + Math.max(1, m);
+    }, 0);
+
+    if (this.kpiTotalTracks) this.kpiTotalTracks.textContent = String(totalTracks);
+    if (this.kpiLrcCoverage) this.kpiLrcCoverage.textContent = `${lrcPct}% (${withLrc}/${totalTracks}) synced LRC`;
+    if (this.kpiPendingSubs) this.kpiPendingSubs.textContent = String(this.submissions.length);
+    if (this.kpiPlaysToday) this.kpiPlaysToday.textContent = String(Number(todayDoc.plays || 0));
+    if (this.kpiSearchesToday) this.kpiSearchesToday.textContent = `${Number(todayDoc.searches || 0)} searches today`;
+    if (this.kpiActiveRooms) this.kpiActiveRooms.textContent = String(activeRooms.length);
+    if (this.kpiActiveListeners) this.kpiActiveListeners.textContent = `${listeners} listeners in rooms`;
+
+    if (this.r2Data) {
+      if (this.kpiR2Used) this.kpiR2Used.textContent = formatBytesCompact(this.r2Data.totalBytes || 0);
+      if (this.kpiR2Files) this.kpiR2Files.textContent = `${this.r2Data.totalCount || 0} objects • ${this.r2Orphans.length} orphans`;
+    }
+
+    if (this.overviewHealthSummary) {
+      const services = this.healthData?.services || {};
+      const entries = Object.entries(services);
+      if (!entries.length) {
+        this.overviewHealthSummary.innerHTML = `<div class="data-sub">${escapeHtml(this.healthData?.error || 'Waiting for health probe...')}</div>`;
+      } else {
+        this.overviewHealthSummary.innerHTML = entries.map(([k, v]) => `
+          <div class="data-row">
+            <div class="data-row-main">
+              <div class="data-title">${escapeHtml(k)}</div>
+              <div class="data-sub">${escapeHtml(v.detail || '')}</div>
+            </div>
+            <span class="status-pill ${v.status === 'ok' ? 'ok' : (v.status === 'warn' || v.status === 'unconfigured' ? 'warn' : 'error')}">${escapeHtml(v.status || 'unknown')}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (this.overviewAlertsList) {
+      const alerts = [];
+      if (this.submissions.length > 0) {
+        alerts.push({ title: `${this.submissions.length} pending community submission(s)`, level: 'warn', view: 'submissions' });
+      }
+      const openErrors = this.telemetryLogs.filter((l) => !l.resolved).length;
+      if (openErrors > 0) {
+        alerts.push({ title: `${openErrors} unresolved WebApp error(s)`, level: 'error', view: 'monitoring' });
+      }
+      if (this.r2Orphans.length > 0) {
+        alerts.push({ title: `${this.r2Orphans.length} orphan file(s) in Cloudflare R2`, level: 'warn', view: 'storage' });
+      }
+      const noLrc = totalTracks - withLrc;
+      if (noLrc > 0) {
+        alerts.push({ title: `${noLrc} Mezmur(s) missing synced LRC`, level: 'ok', view: 'catalog' });
+      }
+      if (!alerts.length) {
+        this.overviewAlertsList.innerHTML = '<div class="data-sub">All systems nominal. No pending alerts.</div>';
+      } else {
+        this.overviewAlertsList.innerHTML = alerts.map((a) => `
+          <div class="data-row">
+            <div class="data-row-main"><div class="data-title">${escapeHtml(a.title)}</div></div>
+            <span class="status-pill ${a.level}">${a.view}</span>
+          </div>
+        `).join('');
+      }
+    }
+  }
+
+  renderHealthProbes() {
+    if (!this.monitoringHealthGrid) return;
+    const services = this.healthData?.services || {};
+    const entries = Object.entries(services);
+    if (!entries.length) {
+      this.monitoringHealthGrid.innerHTML = `<div class="health-card"><div class="health-card-title">Pages API</div><div class="data-sub">${escapeHtml(this.healthData?.error || 'Unavailable')}</div></div>`;
+      return;
+    }
+    this.monitoringHealthGrid.innerHTML = entries.map(([name, info]) => {
+      const st = info.status === 'ok' ? 'ok' : (info.status === 'warn' || info.status === 'unconfigured' ? 'warn' : 'error');
+      const lat = typeof info.latencyMs === 'number' ? ` • ${info.latencyMs}ms` : '';
+      return `
+        <div class="health-card">
+          <div class="health-card-head">
+            <span class="health-card-title">${escapeHtml(name)}</span>
+            <span class="status-pill ${st}">${escapeHtml(info.status || 'unknown')}</span>
+          </div>
+          <div class="data-sub">${escapeHtml((info.detail || '') + lat)}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderListenRooms() {
+    if (!this.monitoringRoomsList) return;
+    if (this.monitoringRoomsCount) {
+      const activeCount = this.listenRooms.filter((r) => r.active !== false).length;
+      this.monitoringRoomsCount.textContent = `${activeCount} active / ${this.listenRooms.length} total`;
+    }
+    if (!this.listenRooms.length) {
+      this.monitoringRoomsList.innerHTML = '<div class="data-sub">No Listen Together rooms found.</div>';
+      return;
+    }
+    this.monitoringRoomsList.innerHTML = this.listenRooms.map((r) => {
+      const code = r.code || r.id;
+      const members = r.members && typeof r.members === 'object' ? Object.keys(r.members).length : 0;
+      const stateLabel = r.active === false ? 'Ended' : 'Live';
+      const stateClass = r.active === false ? 'warn' : 'ok';
+      return `
+        <div class="data-row">
+          <div class="data-row-main">
+            <div class="data-title">Room ${escapeHtml(code)} · ${escapeHtml(r.currentTrack?.title || 'Idle')}</div>
+            <div class="data-sub">Host: ${escapeHtml(r.hostName || 'Unknown')} • ${members} member(s) • ${escapeHtml(r.isPlaying ? 'Playing' : 'Paused')}</div>
+          </div>
+          <div class="data-row-actions">
+            <span class="status-pill ${stateClass}">${stateLabel}</span>
+            ${r.active !== false ? `<button type="button" class="btn-pill" data-room-action="end" data-room-code="${escapeHtml(code)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Force End</button>` : ''}
+            <button type="button" class="btn-pill btn-danger-pill" data-room-action="delete" data-room-code="${escapeHtml(code)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async handleRoomAction(roomCode, action) {
+    if (!roomCode) return;
+    const isDelete = action === 'delete';
+    const ok = await AppDialog.confirm({
+      title: isDelete ? 'Delete Listen Room?' : 'Force-End Listen Room?',
+      message: isDelete ? `Permanently delete room ${roomCode}?` : `Mark room ${roomCode} inactive and disconnect listeners?`,
+      confirmText: isDelete ? 'Delete Room' : 'End Room',
+      danger: true
+    });
+    if (!ok) return;
+    await FirebaseService.adminEndOrDeleteListenRoom(roomCode, { remove: isDelete });
+    this.showToast(isDelete ? `Deleted room ${roomCode}` : `Ended room ${roomCode}`);
+    await this.refreshMonitoring();
+  }
+
+  renderTelemetryLogs() {
+    if (!this.monitoringTelemetryList) return;
+    const filter = this.monitoringTelemetryFilter?.value || 'open';
+    const filtered = this.telemetryLogs.filter((l) => {
+      if (filter === 'open') return !l.resolved;
+      if (filter === 'all') return true;
+      return l.type === filter;
+    });
+    if (!filtered.length) {
+      this.monitoringTelemetryList.innerHTML = '<div class="data-sub">No matching error telemetry logs.</div>';
+      return;
+    }
+    this.monitoringTelemetryList.innerHTML = filtered.map((l) => {
+      const timeStr = l.createdAt?.toDate ? l.createdAt.toDate().toLocaleString() : 'Recent';
+      return `
+        <div class="data-row">
+          <div class="data-row-main">
+            <div class="data-title">${escapeHtml(l.message || 'Unknown error')}</div>
+            <div class="data-sub">${escapeHtml(l.type || 'error')} • ${escapeHtml(timeStr)} • ${escapeHtml(l.route || '/')}</div>
+          </div>
+          <div class="data-row-actions">
+            <span class="status-pill ${l.resolved ? 'ok' : 'error'}">${l.resolved ? 'Resolved' : 'Open'}</span>
+            ${!l.resolved ? `<button type="button" class="btn-pill" data-log-action="resolve" data-log-id="${escapeHtml(l.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Resolve</button>` : ''}
+            <button type="button" class="btn-pill btn-danger-pill" data-log-action="delete" data-log-id="${escapeHtml(l.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async handleTelemetryAction(logId, action) {
+    if (!logId) return;
+    if (action === 'resolve') {
+      await FirebaseService.resolveTelemetryLog(logId, true);
+      this.showToast('Telemetry log resolved');
+    } else if (action === 'delete') {
+      await FirebaseService.deleteTelemetryLog(logId);
+      this.showToast('Telemetry log deleted');
+    }
+    await this.refreshMonitoring();
+  }
+
+  async clearResolvedLogs() {
+    const resolved = this.telemetryLogs.filter((l) => l.resolved);
+    if (!resolved.length) {
+      this.showToast('No resolved logs to clear.');
+      return;
+    }
+    await Promise.all(resolved.map((l) => FirebaseService.deleteTelemetryLog(l.id)));
+    this.showToast(`Cleared ${resolved.length} resolved log(s).`);
+    await this.refreshMonitoring();
+  }
+
+  _syncMonitoringTimer() {
+    if (this.monitoringTimer) {
+      clearInterval(this.monitoringTimer);
+      this.monitoringTimer = null;
+    }
+    if (this.monitoringAutoRefresh?.checked) {
+      this.monitoringTimer = setInterval(() => this.refreshMonitoring(), 30000);
+    }
+  }
+
+  renderAnalytics() {
+    let totalPlays = 0;
+    let totalViews = 0;
+    let totalSearches = 0;
+    let totalZeroSearches = 0;
+    let totalRooms = 0;
+    let totalJoins = 0;
+    let totalReactions = 0;
+    const searchMap = new Map();
+
+    const ordered = [...this.dailyAnalytics].sort((a, b) => (a.dateKey || a.id).localeCompare(b.dateKey || b.id));
+    for (const d of ordered) {
+      totalPlays += Number(d.plays || 0);
+      totalViews += Number(d.pageViews || 0);
+      totalSearches += Number(d.searches || 0);
+      totalZeroSearches += Number(d.zeroSearches || 0);
+      totalRooms += Number(d.roomsCreated || 0);
+      totalJoins += Number(d.roomsJoined || 0);
+      totalReactions += Number(d.reactions || 0);
+      if (d.searchTerms && typeof d.searchTerms === 'object') {
+        for (const [term, cnt] of Object.entries(d.searchTerms)) {
+          searchMap.set(term, (searchMap.get(term) || 0) + Number(cnt || 0));
+        }
+      }
+    }
+
+    if (this.statPeriodPlays) this.statPeriodPlays.textContent = String(totalPlays);
+    if (this.statPeriodViews) this.statPeriodViews.textContent = `${totalViews} page views`;
+    if (this.statPeriodSearches) this.statPeriodSearches.textContent = String(totalSearches);
+    if (this.statPeriodZeroSearch) this.statPeriodZeroSearch.textContent = `${totalZeroSearches} zero-result searches`;
+    if (this.statPeriodRooms) this.statPeriodRooms.textContent = String(totalRooms);
+    if (this.statPeriodJoins) this.statPeriodJoins.textContent = `${totalJoins} joins • ${totalReactions} reactions`;
+
+    if (this.userSyncOverview) {
+      if (this.statSyncedUsers) this.statSyncedUsers.textContent = String(this.userSyncOverview.totalUsers || 0);
+      if (this.statSyncedItems) {
+        this.statSyncedItems.textContent = `${this.userSyncOverview.totalFavorites || 0} favorites • ${this.userSyncOverview.totalPlaylists || 0} playlists`;
+      }
+    }
+
+    if (this.analyticsDailyChart) {
+      if (!ordered.length) {
+        this.analyticsDailyChart.innerHTML = '<div class="data-sub">No analytics rollups recorded yet.</div>';
+      } else {
+        const maxPlay = Math.max(1, ...ordered.map((d) => Number(d.plays || 0)));
+        this.analyticsDailyChart.innerHTML = ordered.map((d) => {
+          const val = Number(d.plays || 0);
+          const pct = Math.max(4, Math.round((val / maxPlay) * 100));
+          const label = String(d.dateKey || d.id || '').slice(5);
+          return `
+            <div class="chart-bar-col" title="${escapeHtml(d.dateKey || d.id)}: ${val} plays">
+              <div class="chart-bar-fill" style="height:${pct}%;"></div>
+              <div class="chart-bar-label">${escapeHtml(label)}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (this.analyticsTopTracksList) {
+      if (!this.topTracks.length) {
+        this.analyticsTopTracksList.innerHTML = '<div class="data-sub">No track plays tracked yet.</div>';
+      } else {
+        this.analyticsTopTracksList.innerHTML = this.topTracks.slice(0, 12).map((t, i) => `
+          <div class="data-row">
+            <div class="data-row-main">
+              <div class="data-title">#${i + 1} · ${escapeHtml(t.title || t.id)}</div>
+              <div class="data-sub">${escapeHtml(t.artist || '')}</div>
+            </div>
+            <span class="status-pill ok">${Number(t.plays || 0)} plays</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (this.analyticsSearchAndThemeList) {
+      const topQueries = Array.from(searchMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const themes = Object.entries(this.userSyncOverview?.themeCounts || {}).sort((a, b) => b[1] - a[1]);
+      const queryHtml = topQueries.length
+        ? topQueries.map(([q, c]) => `<div class="data-row"><span class="data-title">Search: "${escapeHtml(q)}"</span><span class="status-pill warn">${c}</span></div>`).join('')
+        : '<div class="data-sub">No search queries recorded yet.</div>';
+      const themeHtml = themes.length
+        ? themes.map(([th, c]) => `<div class="data-row"><span class="data-title">Theme: ${escapeHtml(th)}</span><span class="status-pill ok">${c} user(s)</span></div>`).join('')
+        : '';
+      this.analyticsSearchAndThemeList.innerHTML = queryHtml + themeHtml;
+    }
+
+    this.renderCatalogAnalytics();
+  }
+
+  renderCatalogAnalytics() {
+    if (!this.analyticsCatalogBreakdown) return;
+    const tracks = this.catalogIndex?.tracks || this.tracks || [];
+    if (!tracks.length) {
+      this.analyticsCatalogBreakdown.innerHTML = '<div class="data-sub">Loading catalog metrics...</div>';
+      return;
+    }
+    const genreCounts = new Map();
+    for (const t of tracks) {
+      const g = t.hymnCategory || t.genre || 'Uncategorized';
+      genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+    }
+    const sorted = Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    this.analyticsCatalogBreakdown.innerHTML = sorted.map(([genre, cnt]) => {
+      const pct = Math.round((cnt / tracks.length) * 100);
+      return `
+        <div style="display:flex; flex-direction:column; gap:0.25rem;">
+          <div style="display:flex; justify-content:space-between; font-size:0.8rem;">
+            <span>${escapeHtml(genre)}</span>
+            <span style="color:var(--color-gold);">${cnt} (${pct}%)</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderSubmissions() {
+    if (!this.adminSubmissionsList) return;
+    const filter = this.submissionsFilterType?.value || 'all';
+    const items = this.submissions.filter((s) => filter === 'all' || (s.type || 'new_song') === filter);
+    if (!items.length) {
+      this.adminSubmissionsList.innerHTML = '<div class="data-sub">No community submissions pending review.</div>';
+      return;
+    }
+
+    this.adminSubmissionsList.innerHTML = items.map((s) => {
+      const kind = s.type || 'new_song';
+      const title = s.title || s.name || s.newTitle || 'Submission';
+      const subText = s.artist || s.artistName || s.submittedByEmail || kind;
+      const audio = s.audio || s.audioUrl || '';
+      const lrcPreview = s.lyrics ? `${s.lyrics.split('\n').slice(0, 3).join(' / ')}` : 'No LRC';
+      return `
+        <div class="data-row" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+            <div class="data-row-main">
+              <div class="data-title">${escapeHtml(title)} <span class="status-pill warn" style="margin-left:0.35rem;">${escapeHtml(kind)}</span></div>
+              <div class="data-sub">${escapeHtml(subText)} • LRC: ${escapeHtml(lrcPreview)}</div>
+            </div>
+            <div class="data-row-actions">
+              <button type="button" class="btn-primary" data-sub-action="approve" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.85rem; font-size:0.78rem;">Approve &amp; Publish</button>
+              <button type="button" class="btn-pill btn-danger-pill" data-sub-action="reject" data-sub-id="${escapeHtml(s.id)}" style="padding:0.36rem 0.78rem; font-size:0.78rem;">Reject</button>
+            </div>
+          </div>
+          ${audio ? `<audio controls preload="none" src="${escapeHtml(sanitizeUrl(audio, ''))}" style="width:100%; height:34px; margin-top:0.45rem;"></audio>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async handleSubmissionAction(subId, action) {
+    const sub = this.submissions.find((s) => s.id === subId);
+    if (!sub) return;
+    if (action === 'approve') {
+      let customAudioUrl = null;
+      if ((sub.type || 'new_song') === 'new_song' && !sub.audio && !sub.audioUrl) {
+        customAudioUrl = await AppDialog.prompt({
+          title: 'Optional Audio URL',
+          message: 'This submission has no audio URL. Enter an R2 audio URL (or leave blank to reject audio requirement):',
+          defaultValue: ''
+        });
+        if (customAudioUrl === null) return;
+      }
+      await FirebaseService.approveSubmission(sub, customAudioUrl || null);
+      this.showToast('Approved and published submission!');
+    } else if (action === 'reject') {
+      const ok = await AppDialog.confirm({
+        title: 'Reject Submission?',
+        message: `Reject "${sub.title || sub.name || sub.id}" and clean any pending R2 uploads?`,
+        confirmText: 'Reject & Clean',
+        danger: true
+      });
+      if (!ok) return;
+      await FirebaseService.rejectSubmission(sub);
+      this.showToast('Submission rejected.');
+    }
+    await Promise.all([this.refreshSubmissions(), this.refreshCatalog()]);
+  }
+
+  renderCatalogList() {
+    if (!this.adminCatalogList || !this.catalogIndex) return;
+    const q = (this.catalogSearchInput?.value || '').trim().toLowerCase();
+    const health = this.catalogFilterHealth?.value || 'all';
+
+    if (this.catalogSubtab === 'tracks') {
+      let list = this.catalogIndex.tracks || [];
+      if (q) {
+        list = list.filter((t) => `${t.title} ${t.titleEn} ${t.artist} ${t.album}`.toLowerCase().includes(q));
+      }
+      if (health === 'no-lrc') list = list.filter((t) => !t.lyrics || !t.lyrics.trim());
+      if (health === 'no-cover') list = list.filter((t) => !t.cover || t.cover === DEFAULT_COVER || t.cover.endsWith('elm-default-cover.svg'));
+
+      if (!list.length) {
+        this.adminCatalogList.innerHTML = '<div class="data-sub">No Mezmurs matched filters.</div>';
+        return;
+      }
+      this.adminCatalogList.innerHTML = list.slice(0, 120).map((t) => `
+        <div class="data-row">
+          <div class="data-row-main">
+            <div class="data-title">${escapeHtml(t.title)}</div>
+            <div class="data-sub">${escapeHtml(t.artist)} · ${escapeHtml(t.album || 'Single')} · ${t.lyrics?.trim() ? 'Synced LRC' : 'No LRC'}</div>
+          </div>
+          <div class="data-row-actions">
+            <button type="button" class="btn-pill" data-cat-action="video" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Video</button>
+            <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
+            <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="track" data-cat-id="${escapeHtml(t.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+          </div>
+        </div>
+      `).join('');
+      return;
+    }
+
+    if (this.catalogSubtab === 'artists') {
+      let list = this.catalogIndex.artists || [];
+      if (q) list = list.filter((a) => `${a.name} ${a.nameEn}`.toLowerCase().includes(q));
+      if (health === 'no-cover') list = list.filter((a) => !a.hasExplicitCover);
+      this.adminCatalogList.innerHTML = list.map((a) => `
+        <div class="data-row">
+          <div class="data-row-main">
+            <div class="data-title">${escapeHtml(a.name)}</div>
+            <div class="data-sub">${a.trackCount} Mezmurs · ${a.albumCount} Collections</div>
+          </div>
+          <div class="data-row-actions">
+            <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
+            <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="artist" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+          </div>
+        </div>
+      `).join('') || '<div class="data-sub">No Zemariyan matched.</div>';
+      return;
+    }
+
+    let albums = this.catalogIndex.albums || [];
+    if (q) albums = albums.filter((a) => `${a.title} ${a.artistName}`.toLowerCase().includes(q));
+    if (health === 'no-cover') albums = albums.filter((a) => !a.hasExplicitCover);
+    this.adminCatalogList.innerHTML = albums.map((a) => `
+      <div class="data-row">
+        <div class="data-row-main">
+          <div class="data-title">${escapeHtml(a.title)}</div>
+          <div class="data-sub">${escapeHtml(a.artistName)} · ${a.trackCount} Mezmurs ${a.year ? `· ${escapeHtml(a.year)}` : ''}</div>
+        </div>
+        <div class="data-row-actions">
+          <button type="button" class="btn-pill" data-cat-action="edit" data-cat-kind="album" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Edit</button>
+          <button type="button" class="btn-pill btn-danger-pill" data-cat-action="delete" data-cat-kind="album" data-cat-id="${escapeHtml(a.id)}" style="font-size:0.74rem; padding:0.28rem 0.62rem;">Delete</button>
+        </div>
+      </div>
+    `).join('') || '<div class="data-sub">No Collections matched.</div>';
+  }
+
+  async handleCatalogAction(action, kind, id) {
+    if (kind === 'track') {
+      const track = this.catalogIndex?.tracks.find((t) => t.id === id);
+      if (!track) return;
+      if (action === 'video') {
+        this.switchView('video');
+        this.videoStudio.selectTrackById(track.id, { autoSuggestClip: true });
+        return;
+      }
+      if (action === 'edit') {
+        this.openTrackModal(track);
+        return;
+      }
+      if (action === 'delete') {
+        const ok = await AppDialog.confirm({
+          title: 'Delete Mezmur?',
+          message: `Permanently delete "${track.title}" from Firestore and Cloudflare R2?`,
+          confirmText: 'Delete Mezmur',
+          danger: true
+        });
+        if (!ok) return;
+        await FirebaseService.deletePublicTrack(track);
+        this.showToast(`Deleted "${track.title}"`);
+        await this.refreshCatalog();
+      }
+      return;
+    }
+
+    if (kind === 'artist') {
+      const artist = this.catalogIndex?.getArtist(id);
+      if (!artist) return;
+      if (action === 'edit') {
+        this.openEntityModal('artist', artist);
+      } else if (action === 'delete') {
+        const ok = await AppDialog.confirm({
+          title: 'Delete Zemari & Cascade Catalog?',
+          message: `Permanently delete "${artist.name}", ${artist.trackCount} Mezmurs, and all R2 audio/covers?`,
+          confirmText: 'Delete All',
+          danger: true
+        });
+        if (!ok) return;
+        await FirebaseService.deleteArtistCatalog(artist);
+        this.showToast(`Deleted Zemari "${artist.name}"`);
+        await this.refreshCatalog();
+      }
+      return;
+    }
+
+    if (kind === 'album') {
+      const album = this.catalogIndex?.getAlbum(id);
+      if (!album) return;
+      if (action === 'edit') {
+        this.openEntityModal('album', album);
+      } else if (action === 'delete') {
+        const ok = await AppDialog.confirm({
+          title: 'Delete Collection & Mezmurs?',
+          message: `Permanently delete "${album.title}" (${album.trackCount} Mezmurs)?`,
+          confirmText: 'Delete Collection',
+          danger: true
+        });
+        if (!ok) return;
+        await FirebaseService.deleteAlbumCatalog(album);
+        this.showToast(`Deleted Collection "${album.title}"`);
+        await this.refreshCatalog();
+      }
+    }
+  }
+
+  openTrackModal(track = null) {
+    this.editingTrack = track;
+    if (this.adminTrackModalTitle) {
+      this.adminTrackModalTitle.textContent = track ? `Edit Mezmur: ${track.title}` : 'Publish New Mezmur';
+    }
+    if (this.trkTitle) this.trkTitle.value = track?.title || '';
+    if (this.trkTitleEn) this.trkTitleEn.value = track?.titleEn || '';
+    if (this.trkArtist) this.trkArtist.value = track?.artist || '';
+    if (this.trkArtistEn) this.trkArtistEn.value = track?.artistEn || '';
+    if (this.trkAlbum) this.trkAlbum.value = track?.album || '';
+    if (this.trkGenre) this.trkGenre.value = track?.hymnCategory || track?.genre || '';
+    if (this.trkSeason) this.trkSeason.value = track?.liturgicalSeason || '';
+    if (this.trkZema) this.trkZema.value = track?.zemaMode || '';
+    if (this.trkLanguage) this.trkLanguage.value = track?.language || '';
+    if (this.trkYear) this.trkYear.value = track?.year || '';
+    if (this.trkAudioUrl) this.trkAudioUrl.value = track?.audio || '';
+    if (this.trkCoverUrl) this.trkCoverUrl.value = track?.cover || '';
+    if (this.trkLrc) this.trkLrc.value = track?.lyrics || '';
+    if (this.trkModalStatus) this.trkModalStatus.style.display = 'none';
+    this.adminTrackModal?.classList.add('open');
+  }
+
+  async _handleTrackAudioUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    this._setTrackModalStatus('Compressing audio & uploading to R2...');
+    try {
+      const comp = await compressAudioForUpload(file, { fileName: file.name });
+      const res = await FirebaseService.uploadMediaToR2(comp.blob, {
+        kind: 'audio',
+        fileName: comp.fileName,
+        scope: 'public',
+        onProgress: (p) => this._setTrackModalStatus(`Uploading audio: ${Math.round(p * 100)}%`)
+      });
+      if (this.trkAudioUrl) this.trkAudioUrl.value = res.url || '';
+      this._setTrackModalStatus('Audio uploaded to R2!');
+    } catch (err) {
+      this._setTrackModalStatus(`Upload error: ${err.message}`);
+    }
+  }
+
+  async _handleTrackCoverUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    this._setTrackModalStatus('Optimizing cover image & uploading to R2...');
+    try {
+      const comp = await compressCoverImage(file, { fileName: file.name, maxSize: 800, quality: 0.86 });
+      const res = await FirebaseService.uploadMediaToR2(comp.blob, {
+        kind: 'cover',
+        fileName: comp.fileName,
+        scope: 'public'
+      });
+      if (this.trkCoverUrl) this.trkCoverUrl.value = res.url || '';
+      this._setTrackModalStatus('Cover uploaded to R2!');
+    } catch (err) {
+      this._setTrackModalStatus(`Cover upload error: ${err.message}`);
+    }
+  }
+
+  async _handleTrackLrcFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    const text = await file.text();
+    if (this.trkLrc) this.trkLrc.value = text;
+  }
+
+  _setTrackModalStatus(msg) {
+    if (!this.trkModalStatus) return;
+    this.trkModalStatus.style.display = msg ? 'block' : 'none';
+    this.trkModalStatus.textContent = msg;
+  }
+
+  async saveTrackModal() {
+    const title = this.trkTitle?.value.trim() || '';
+    const artist = this.trkArtist?.value.trim() || '';
+    if (!title || !artist) {
+      this._setTrackModalStatus('Title and Zemari are required.');
+      return;
+    }
+    const artistEn = this.trkArtistEn?.value.trim() || artist;
+    const album = this.trkAlbum?.value.trim() || 'Single';
+    const artistId = makeArtistId(artist, artistEn);
+    const albumId = makeAlbumId(artistId, album);
+
+    const payload = {
+      title,
+      titleEn: this.trkTitleEn?.value.trim() || title,
+      artist,
+      artistEn,
+      artistId,
+      album,
+      albumId,
+      genre: this.trkGenre?.value.trim() || '',
+      hymnCategory: this.trkGenre?.value.trim() || '',
+      liturgicalSeason: this.trkSeason?.value.trim() || '',
+      zemaMode: this.trkZema?.value.trim() || '',
+      language: this.trkLanguage?.value.trim() || '',
+      year: this.trkYear?.value.trim() || '',
+      audio: this.trkAudioUrl?.value.trim() || '',
+      cover: this.trkCoverUrl?.value.trim() || DEFAULT_COVER,
+      lyrics: this.trkLrc?.value || ''
+    };
+
+    if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = true;
+    try {
+      if (this.editingTrack?.id) {
+        await FirebaseService.updatePublicTrackMetadata(this.editingTrack.id, payload);
+        this.showToast(`Updated "${title}"`);
+      } else {
+        await FirebaseService.publishTrack(payload);
+        this.showToast(`Published "${title}"`);
+      }
+      this._closeModal('adminTrackModal');
+      await this.refreshCatalog();
+    } catch (err) {
+      this._setTrackModalStatus(`Save error: ${err.message}`);
+    } finally {
+      if (this.btnSaveAdminTrack) this.btnSaveAdminTrack.disabled = false;
+    }
+  }
+
+  openEntityModal(kind, entity) {
+    this.editingEntity = { kind, entity };
+    const isArtist = kind === 'artist';
+    if (this.adminEntityModalTitle) {
+      this.adminEntityModalTitle.textContent = isArtist ? `Edit Zemari: ${entity.name}` : `Edit Collection: ${entity.title}`;
+    }
+    if (this.entName) this.entName.value = isArtist ? (entity.name || '') : (entity.title || '');
+    if (this.entNameEnField) this.entNameEnField.style.display = isArtist ? 'flex' : 'none';
+    if (this.entNameEn) this.entNameEn.value = isArtist ? (entity.nameEn || '') : '';
+    if (this.entBioField) this.entBioField.style.display = isArtist ? 'flex' : 'none';
+    if (this.entBio) this.entBio.value = isArtist ? (entity.bio || '') : '';
+    if (this.entYearField) this.entYearField.style.display = isArtist ? 'none' : 'flex';
+    if (this.entYear) this.entYear.value = isArtist ? '' : (entity.year || '');
+    if (this.entCoverUrl) this.entCoverUrl.value = entity.cover || DEFAULT_COVER;
+    this.adminEntityModal?.classList.add('open');
+  }
+
+  async _handleEntityCoverUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const comp = await compressCoverImage(file, { fileName: file.name, maxSize: 800, quality: 0.86 });
+      const res = await FirebaseService.uploadMediaToR2(comp.blob, {
+        kind: 'cover',
+        fileName: comp.fileName,
+        scope: 'public'
+      });
+      if (this.entCoverUrl) this.entCoverUrl.value = res.url || '';
+      this.showToast('Photo uploaded to R2');
+    } catch (err) {
+      this.showToast(`Photo upload error: ${err.message}`);
+    }
+  }
+
+  async saveEntityModal() {
+    if (!this.editingEntity) return;
+    const { kind, entity } = this.editingEntity;
+    if (this.btnSaveAdminEntity) this.btnSaveAdminEntity.disabled = true;
+    try {
+      if (kind === 'artist') {
+        await FirebaseService.updateArtistCatalog(entity, {
+          name: this.entName?.value.trim() || entity.name,
+          nameEn: this.entNameEn?.value.trim() || '',
+          bio: this.entBio?.value.trim() || '',
+          cover: this.entCoverUrl?.value.trim() || DEFAULT_COVER
+        });
+        this.showToast('Updated Zemari catalog records');
+      } else {
+        await FirebaseService.updateAlbumCatalog(entity, {
+          title: this.entName?.value.trim() || entity.title,
+          year: this.entYear?.value.trim() || '',
+          cover: this.entCoverUrl?.value.trim() || DEFAULT_COVER
+        });
+        this.showToast('Updated Collection catalog records');
+      }
+      this._closeModal('adminEntityModal');
+      await this.refreshCatalog();
+    } catch (err) {
+      this.showToast(`Update error: ${err.message}`);
+    } finally {
+      if (this.btnSaveAdminEntity) this.btnSaveAdminEntity.disabled = false;
+    }
+  }
+
+  _computeR2Orphans() {
+    if (!this.r2Data?.objects) {
+      this.r2Orphans = [];
+      return;
+    }
+    const referencedUrls = new Set();
+    const pushUrl = (u) => {
+      if (u && typeof u === 'string') referencedUrls.add(u.trim());
+    };
+    this.tracks.forEach((t) => {
+      pushUrl(t.audio);
+      pushUrl(t.cover);
+      pushUrl(t.albumCover);
+      pushUrl(t.artistCover);
+    });
+    this.artists.forEach((a) => pushUrl(a.cover));
+    this.albums.forEach((a) => pushUrl(a.cover));
+    this.submissions.forEach((s) => {
+      pushUrl(s.audio);
+      pushUrl(s.audioUrl);
+      pushUrl(s.cover);
+      pushUrl(s.coverUrl);
+    });
+
+    this.r2Orphans = this.r2Data.objects.filter((obj) => !referencedUrls.has(obj.url));
+  }
+
+  _renderR2Summary() {
+    if (!this.r2Data) return;
+    const used = Number(this.r2Data.totalBytes || 0);
+    const pct = Math.min(100, Math.round((used / R2_FREE_TIER_BYTES) * 100));
+    if (this.r2StorageUsageText) {
+      this.r2StorageUsageText.textContent = `${formatBytesCompact(used)} used across ${this.r2Data.totalCount || 0} objects • ${this.r2Orphans.length} unused orphan(s)`;
+    }
+    if (this.r2StorageProgressFill) this.r2StorageProgressFill.style.width = `${Math.max(2, pct)}%`;
+    if (this.btnOpenR2Cleaner) this.btnOpenR2Cleaner.style.display = 'inline-flex';
+    if (this.btnCleanR2Orphans) {
+      this.btnCleanR2Orphans.style.display = this.r2Orphans.length > 0 ? 'inline-flex' : 'none';
+    }
+    if (this.r2PrefixBreakdownGrid && this.r2Data.byPrefix) {
+      this.r2PrefixBreakdownGrid.innerHTML = Object.entries(this.r2Data.byPrefix).map(([group, stats]) => `
+        <div class="kpi-card">
+          <div class="kpi-label">${escapeHtml(group)}/</div>
+          <div class="kpi-value" style="font-size:1.15rem;">${escapeHtml(formatBytesCompact(stats.bytes || 0))}</div>
+          <div class="kpi-sub">${Number(stats.count || 0)} object(s)</div>
+        </div>
+      `).join('');
+    }
+  }
+
+  _getFilteredR2Objects() {
+    const objects = this.r2Data?.objects || [];
+    const orphanKeys = new Set(this.r2Orphans.map((o) => o.key));
+    const q = (this.r2CleanerSearch?.value || '').trim().toLowerCase();
+    const sort = this.r2CleanerSort?.value || 'size-desc';
+
+    let list = objects.filter((o) => {
+      if (this.r2ActiveFilter === 'orphans' && !orphanKeys.has(o.key)) return false;
+      if (this.r2ActiveFilter !== 'all' && this.r2ActiveFilter !== 'orphans' && o.group !== this.r2ActiveFilter) return false;
+      if (q && !o.key.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    list = [...list].sort((a, b) => {
+      if (sort === 'size-desc') return (b.size || 0) - (a.size || 0);
+      if (sort === 'age-desc') return new Date(a.uploaded || 0) - new Date(b.uploaded || 0);
+      if (sort === 'age-asc') return new Date(b.uploaded || 0) - new Date(a.uploaded || 0);
+      return a.key.localeCompare(b.key);
+    });
+    return { list, orphanKeys };
+  }
+
+  renderR2Cleaner() {
+    if (!this.r2Data) return;
+    if (this.r2CleanerFilters) {
+      const filters = [
+        { id: 'orphans', label: `Orphans (${this.r2Orphans.length})` },
+        { id: 'all', label: `All (${this.r2Data.totalCount || 0})` },
+        { id: 'pending', label: 'pending/' },
+        { id: 'renders', label: 'renders/' },
+        { id: 'renderBg', label: 'render-bg/' },
+        { id: 'tracks', label: 'tracks/' },
+        { id: 'covers', label: 'covers/' }
+      ];
+      this.r2CleanerFilters.innerHTML = filters.map((f) => `
+        <button type="button" class="btn-pill video-studio-chip ${this.r2ActiveFilter === f.id ? 'active' : ''}" data-r2-filter="${f.id}">${escapeHtml(f.label)}</button>
+      `).join('');
+    }
+
+    const { list, orphanKeys } = this._getFilteredR2Objects();
+    if (!this.r2CleanerList) return;
+    if (!list.length) {
+      this.r2CleanerList.innerHTML = '<div class="data-sub" style="padding:0.5rem;">No R2 objects match current filter.</div>';
+    } else {
+      this.r2CleanerList.innerHTML = list.map((o) => {
+        const checked = this.r2SelectedKeys.has(o.key) ? 'checked' : '';
+        const isOrphan = orphanKeys.has(o.key);
+        return `
+          <label class="data-row" style="cursor:pointer;">
+            <div style="display:flex; align-items:center; gap:0.55rem; min-width:0; flex:1;">
+              <input type="checkbox" data-r2-key="${escapeHtml(o.key)}" ${checked}>
+              <div class="data-row-main">
+                <div class="data-title">${escapeHtml(o.key)}</div>
+                <div class="data-sub">${formatBytesCompact(o.size || 0)} • ${o.uploaded ? new Date(o.uploaded).toLocaleDateString() : ''}</div>
+              </div>
+            </div>
+            <span class="status-pill ${isOrphan ? 'warn' : 'ok'}">${isOrphan ? 'Orphan' : 'Referenced'}</span>
+          </label>
+        `;
+      }).join('');
+    }
+    this._updateR2SelectionSummary();
+  }
+
+  _updateR2SelectionSummary() {
+    const selected = this.r2Data?.objects?.filter((o) => this.r2SelectedKeys.has(o.key)) || [];
+    const bytes = selected.reduce((acc, o) => acc + (o.size || 0), 0);
+    if (this.r2CleanerSelectionSummary) {
+      this.r2CleanerSelectionSummary.textContent = `${selected.length} file(s) selected (${formatBytesCompact(bytes)})`;
+    }
+    if (this.btnR2DeleteSelected) {
+      this.btnR2DeleteSelected.disabled = selected.length === 0;
+    }
+  }
+
+  selectR2Preset(mode) {
+    const { list, orphanKeys } = this._getFilteredR2Objects();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    for (const o of list) {
+      if (mode === 'visible') {
+        this.r2SelectedKeys.add(o.key);
+      } else if (mode === 'junk' && orphanKeys.has(o.key) && (o.group === 'pending' || o.group === 'renderBg' || o.group === 'renderJobs')) {
+        this.r2SelectedKeys.add(o.key);
+      } else if (mode === 'old7d' && orphanKeys.has(o.key) && o.uploaded && (now - new Date(o.uploaded).getTime() > sevenDaysMs)) {
+        this.r2SelectedKeys.add(o.key);
+      }
+    }
+    this.renderR2Cleaner();
+  }
+
+  async deleteSelectedR2Objects() {
+    const keys = Array.from(this.r2SelectedKeys);
+    if (!keys.length) return;
+    const ok = await AppDialog.confirm({
+      title: 'Delete R2 Files Permanently?',
+      message: `Delete ${keys.length} object(s) from Cloudflare R2 bucket? This cannot be undone.`,
+      confirmText: `Delete ${keys.length} File(s)`,
+      danger: true
+    });
+    if (!ok) return;
+    await FirebaseService.deleteMediaFromR2(keys, { rawKeys: true });
+    this.r2SelectedKeys.clear();
+    this.showToast(`Deleted ${keys.length} file(s) from R2.`);
+    await this.refreshR2Stats();
+  }
+
+  async cleanAllR2Orphans() {
+    if (!this.r2Orphans.length) return;
+    const ok = await AppDialog.confirm({
+      title: 'Clean All Unreferenced Orphans?',
+      message: `Delete ${this.r2Orphans.length} orphan file(s) from Cloudflare R2?`,
+      confirmText: 'Clean Orphans',
+      danger: true
+    });
+    if (!ok) return;
+    await FirebaseService.deleteMediaFromR2(this.r2Orphans.map((o) => o.key), { rawKeys: true });
+    this.showToast(`Cleaned ${this.r2Orphans.length} R2 orphan(s).`);
+    await this.refreshR2Stats();
+  }
+
+  _populateFeaturedTrackOptions() {
+    if (!this.ctrlFeaturedTrackId) return;
+    const prev = this.ctrlFeaturedTrackId.value || this.siteConfig?.featuredTrackId || '';
+    const list = [...(this.catalogIndex?.tracks || this.tracks || [])].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    this.ctrlFeaturedTrackId.innerHTML = '<option value="">Auto (Recommendation Engine)</option>' +
+      list.map((t) => `<option value="${escapeHtml(t.id)}"${t.id === prev ? ' selected' : ''}>${escapeHtml(t.title)} — ${escapeHtml(t.artist)}</option>`).join('');
+    CustomDropdown.syncAll();
+  }
+
+  async saveSiteControls() {
+    if (this.btnSaveSiteControls) this.btnSaveSiteControls.disabled = true;
+    try {
+      await FirebaseService.saveSiteConfig({
+        announcementEnabled: Boolean(this.ctrlAnnouncementEnabled?.checked),
+        announcementType: this.ctrlAnnouncementType?.value || 'gold',
+        announcementText: this.ctrlAnnouncementText?.value.trim() || '',
+        announcementLink: this.ctrlAnnouncementLink?.value.trim() || '',
+        maintenanceMode: Boolean(this.ctrlMaintenanceMode?.checked),
+        maintenanceMessage: this.ctrlMaintenanceMessage?.value.trim() || '',
+        enableSubmissions: Boolean(this.ctrlEnableSubmissions?.checked),
+        enablePartyMode: Boolean(this.ctrlEnablePartyMode?.checked),
+        enableStemSeparation: Boolean(this.ctrlEnableStemSeparation?.checked),
+        featuredTrackId: this.ctrlFeaturedTrackId?.value || ''
+      });
+      this.showToast('Website controls saved & live!');
+    } catch (err) {
+      await AppDialog.alert({ title: 'Save Failed', message: err.message });
+    } finally {
+      if (this.btnSaveSiteControls) this.btnSaveSiteControls.disabled = false;
+    }
+  }
+
+  _closeModal(id) {
+    document.getElementById(id)?.classList.remove('open');
+  }
+
+  showToast(message) {
+    let toast = document.getElementById('adminGlobalToast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'adminGlobalToast';
+      toast.className = 'toast-banner';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.style.opacity = '1';
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      toast.style.opacity = '0';
+    }, 3200);
+  }
+}
+
+const adminApp = new AdminDashboardApp();
+adminApp.init();

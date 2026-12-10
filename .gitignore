@@ -23,3 +23,7 @@ node_modules/
 render-output/
 .env
 .env.*
+
+# Python bytecode
+__pycache__/
+*.py[cod]

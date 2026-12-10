@@ -40,7 +40,8 @@ import {
   onSnapshot,
   arrayUnion,
   arrayRemove,
-  runTransaction
+  runTransaction,
+  increment
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export const firebaseConfig = {
@@ -113,6 +114,24 @@ try {
 
 let serverTimeOffsetMs = 0;
 let lastCalibrationMeta = { offset: 0, rtt: 0, method: 'none', timestamp: 0 };
+const _telemetryLastSent = new Map();
+let _telemetrySessionCount = 0;
+
+function getUtcDateKey(dateObj = new Date()) {
+  const y = dateObj.getUTCFullYear();
+  const m = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function sanitizeRollupKey(raw = '', maxLen = 40) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u1200-\u137f_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, maxLen);
+}
 
 export const FirebaseService = {
   get isInitialized() {
@@ -140,13 +159,151 @@ export const FirebaseService = {
 
   async trackEvent(eventName, params = {}) {
     if (!eventName || !app || isHeadlessRenderMode()) return;
+    const cleanName = String(eventName).slice(0, 40);
+    const cleanParams = sanitizeAnalyticsParams(params);
     try {
       const instance = analytics || await this.initAnalytics();
-      if (!instance) return;
-      logEvent(instance, String(eventName).slice(0, 40), sanitizeAnalyticsParams(params));
+      if (instance) {
+        logEvent(instance, cleanName, cleanParams);
+      }
     } catch (err) {
       // Analytics must never interrupt playback or UI flows
     }
+    // Mirror core engagement events to first-party daily Firestore rollups
+    this._mirrorAnalyticsEvent(cleanName, cleanParams).catch(() => { });
+  },
+
+  async _mirrorAnalyticsEvent(eventName, params = {}) {
+    if (!db || isHeadlessRenderMode()) return;
+    switch (eventName) {
+      case 'play_mezmur':
+        await Promise.allSettled([
+          this.recordDailyMetric('plays'),
+          this.recordTrackPlay({
+            trackId: params.track_id,
+            title: params.title,
+            artist: params.artist,
+            hymnCategory: params.hymn_category
+          })
+        ]);
+        break;
+      case 'search': {
+        const term = sanitizeRollupKey(params.search_term || params.query || '', 36);
+        const zeroRes = Number(params.results_count) === 0;
+        await this.recordDailyMetric('searches', {
+          extraCounter: zeroRes ? 'zeroResultSearches' : '',
+          searchTerm: term
+        });
+        break;
+      }
+      case 'submit_mezmur':
+        await this.recordDailyMetric('submissions');
+        break;
+      case 'theme_change':
+        await this.recordDailyMetric('', { theme: sanitizeRollupKey(params.theme, 32) });
+        break;
+      case 'create_listen_room':
+        await this.recordDailyMetric('roomsCreated');
+        break;
+      case 'join_listen_room':
+        await this.recordDailyMetric('roomJoins');
+        break;
+      case 'room_reaction':
+        await this.recordDailyMetric('reactions');
+        break;
+      case 'login':
+        await this.recordDailyMetric('logins');
+        break;
+      case 'page_view':
+        await this.recordDailyMetric('pageViews');
+        break;
+      default:
+        break;
+    }
+  },
+
+  async recordDailyMetric(counterField = '', { extraCounter = '', theme = '', searchTerm = '' } = {}) {
+    if (!db || isHeadlessRenderMode()) return;
+    const allowedCounters = new Set([
+      'plays', 'searches', 'zeroResultSearches', 'submissions',
+      'roomsCreated', 'roomJoins', 'reactions', 'pageViews', 'logins'
+    ]);
+    const dateKey = getUtcDateKey();
+    const payload = {
+      date: dateKey,
+      updatedAt: serverTimestamp()
+    };
+    let hasUpdate = false;
+    if (counterField && allowedCounters.has(counterField)) {
+      payload[counterField] = increment(1);
+      hasUpdate = true;
+    }
+    if (extraCounter && allowedCounters.has(extraCounter)) {
+      payload[extraCounter] = increment(1);
+      hasUpdate = true;
+    }
+    if (theme) {
+      payload.themes = { [theme]: increment(1) };
+      hasUpdate = true;
+    }
+    if (searchTerm) {
+      payload.searchTerms = { [searchTerm]: increment(1) };
+      hasUpdate = true;
+    }
+    if (!hasUpdate) return;
+    try {
+      await setDoc(doc(db, 'analytics_daily', dateKey), payload, { merge: true });
+    } catch { }
+  },
+
+  async recordTrackPlay({ trackId, title = '', artist = '', hymnCategory = '' } = {}) {
+    if (!db || !trackId || isHeadlessRenderMode()) return;
+    const safeId = String(trackId).trim().replace(/[\/\\.#$[\]]/g, '_').slice(0, 180);
+    if (!safeId) return;
+    try {
+      await setDoc(doc(db, 'analytics_tracks', safeId), {
+        trackId: safeId,
+        title: String(title || 'Untitled').slice(0, 200),
+        artist: String(artist || 'Unknown Zemari').slice(0, 200),
+        hymnCategory: String(hymnCategory || '').slice(0, 100),
+        plays: increment(1),
+        lastPlayedAt: serverTimestamp()
+      }, { merge: true });
+    } catch { }
+  },
+
+  async reportTelemetryError({ kind = 'js_error', message = '', stack = '', source = '', trackId = null, path = '' } = {}) {
+    if (!db || isHeadlessRenderMode()) return;
+    const cleanMsg = String(message || '').trim().slice(0, 1000);
+    if (!cleanMsg) return;
+    const allowedKinds = new Set(['js_error', 'promise_rejection', 'audio_error', 'api_error', 'sync_error']);
+    const safeKind = allowedKinds.has(kind) ? kind : 'js_error';
+
+    const dedupeKey = `${safeKind}:${cleanMsg.slice(0, 120)}`;
+    const now = Date.now();
+    const lastMs = _telemetryLastSent.get(dedupeKey) || 0;
+    if (now - lastMs < 10000 || _telemetrySessionCount >= 15) return;
+    _telemetryLastSent.set(dedupeKey, now);
+    _telemetrySessionCount++;
+
+    const user = this.getCurrentUser();
+    const currentPath = path || (typeof window !== 'undefined' ? (window.location?.pathname || '/') : '/');
+    const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '').slice(0, 500) : '';
+
+    try {
+      await addDoc(collection(db, 'telemetry_logs'), {
+        kind: safeKind,
+        message: cleanMsg,
+        stack: String(stack || '').slice(0, 4000),
+        source: String(source || '').slice(0, 500),
+        trackId: trackId ? String(trackId).slice(0, 200) : null,
+        path: String(currentPath).slice(0, 300),
+        userAgent: ua,
+        uid: user?.uid ? String(user.uid).slice(0, 128) : null,
+        resolved: false,
+        createdAt: serverTimestamp()
+      });
+    } catch { }
   },
 
   getCurrentUser() {
@@ -1755,5 +1912,186 @@ export const FirebaseService = {
       console.warn('subscribeListenRoom error:', e);
       return () => { };
     }
+  },
+
+  // -------------------------------------------------------------
+  // Site Runtime Config & Admin Dashboard Services
+  // -------------------------------------------------------------
+  async getSiteConfig() {
+    if (!db) return null;
+    try {
+      const snap = await getDoc(doc(db, 'app_config', 'site'));
+      return snap.exists() ? snap.data() : null;
+    } catch {
+      return null;
+    }
+  },
+
+  subscribeSiteConfig(callback) {
+    if (!db || typeof callback !== 'function') return () => { };
+    try {
+      return onSnapshot(doc(db, 'app_config', 'site'), (snap) => {
+        callback(snap.exists() ? snap.data() : null);
+      }, () => { });
+    } catch {
+      return () => { };
+    }
+  },
+
+  async saveSiteConfig(config = {}) {
+    if (!db) throw new Error('Firestore not initialized');
+    const user = this.getCurrentUser();
+    if (!this.isAdmin(user)) throw new Error('Admin privileges required.');
+    const allowedTypes = new Set(['info', 'gold', 'warning']);
+    const payload = {
+      announcementEnabled: Boolean(config.announcementEnabled),
+      announcementText: String(config.announcementText || '').trim().slice(0, 500),
+      announcementType: allowedTypes.has(config.announcementType) ? config.announcementType : 'gold',
+      announcementLink: String(config.announcementLink || '').trim().slice(0, 500),
+      maintenanceMode: Boolean(config.maintenanceMode),
+      maintenanceMessage: String(config.maintenanceMessage || '').trim().slice(0, 500),
+      enableSubmissions: config.enableSubmissions !== false,
+      enablePartyMode: config.enablePartyMode !== false,
+      enableStemSeparation: config.enableStemSeparation !== false,
+      featuredTrackId: config.featuredTrackId ? String(config.featuredTrackId).trim().slice(0, 200) : null,
+      updatedBy: String(user?.email || ADMIN_EMAIL).slice(0, 200),
+      updatedAt: serverTimestamp()
+    };
+    await setDoc(doc(db, 'app_config', 'site'), payload, { merge: true });
+    return payload;
+  },
+
+  async getDailyAnalytics(days = 30) {
+    if (!db) return [];
+    const safeDays = Math.max(1, Math.min(90, Number(days) || 30));
+    try {
+      const q = query(collection(db, 'analytics_daily'), orderBy('date', 'desc'), limit(safeDays));
+      const snap = await getDocs(q);
+      const rows = [];
+      snap.forEach((d) => rows.push({ id: d.id, ...d.data() }));
+      return rows.sort((a, b) => String(a.date || a.id).localeCompare(String(b.date || b.id)));
+    } catch (err) {
+      console.warn('getDailyAnalytics fallback:', err);
+      return [];
+    }
+  },
+
+  async getTopTrackAnalytics(maxRows = 25) {
+    if (!db) return [];
+    try {
+      const q = query(collection(db, 'analytics_tracks'), orderBy('plays', 'desc'), limit(maxRows));
+      const snap = await getDocs(q);
+      const rows = [];
+      snap.forEach((d) => rows.push({ id: d.id, ...d.data() }));
+      return rows;
+    } catch (err) {
+      console.warn('getTopTrackAnalytics error:', err);
+      return [];
+    }
+  },
+
+  async getUserSyncOverview() {
+    if (!db) return { totalUsers: 0, totalFavorites: 0, totalPlaylists: 0, themeCounts: {}, recentUsers: [] };
+    const snap = await getDocs(collection(db, 'user_sync'));
+    let totalUsers = 0;
+    let totalFavorites = 0;
+    let totalPlaylists = 0;
+    const themeCounts = {};
+    const recentUsers = [];
+    snap.forEach((d) => {
+      totalUsers++;
+      const data = d.data() || {};
+      const favCount = Array.isArray(data.favorites) ? data.favorites.length : 0;
+      const plCount = Array.isArray(data.playlists) ? data.playlists.length : 0;
+      totalFavorites += favCount;
+      totalPlaylists += plCount;
+      const theme = data.preferredTheme || 'theme-dynamic-ambient';
+      themeCounts[theme] = (themeCounts[theme] || 0) + 1;
+      recentUsers.push({
+        uid: d.id,
+        favoritesCount: favCount,
+        playlistsCount: plCount,
+        preferredTheme: theme,
+        eqPreset: data.eqPreset || 'flat',
+        updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : 0
+      });
+    });
+    recentUsers.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    return { totalUsers, totalFavorites, totalPlaylists, themeCounts, recentUsers: recentUsers.slice(0, 20) };
+  },
+
+  async getTelemetryLogs(maxRows = 80) {
+    if (!db) return [];
+    try {
+      const q = query(collection(db, 'telemetry_logs'), orderBy('createdAt', 'desc'), limit(maxRows));
+      const snap = await getDocs(q);
+      const rows = [];
+      snap.forEach((d) => rows.push({ id: d.id, ...d.data() }));
+      return rows;
+    } catch (err) {
+      console.warn('getTelemetryLogs error:', err);
+      return [];
+    }
+  },
+
+  async resolveTelemetryLog(logId, resolved = true) {
+    if (!db || !logId) return;
+    await updateDoc(doc(db, 'telemetry_logs', logId), { resolved: Boolean(resolved) });
+  },
+
+  async deleteTelemetryLog(logId) {
+    if (!db || !logId) return;
+    await deleteDoc(doc(db, 'telemetry_logs', logId));
+  },
+
+  async listListenRooms(maxRows = 40) {
+    if (!db) return [];
+    const q = query(collection(db, 'listen_rooms'), orderBy('updatedAt', 'desc'), limit(maxRows));
+    const snap = await getDocs(q);
+    const rooms = [];
+    snap.forEach((d) => rooms.push({ id: d.id, ...d.data() }));
+    const activeRooms = rooms.filter((r) => r.isActive !== false);
+    await Promise.all(activeRooms.map(async (room) => {
+      try {
+        const pSnap = await getDocs(collection(db, 'listen_rooms', room.roomCode || room.id, 'participants'));
+        room.participantCount = pSnap.size;
+      } catch {
+        room.participantCount = 0;
+      }
+    }));
+    return rooms;
+  },
+
+  async adminEndOrDeleteListenRoom(roomCode, { remove = false } = {}) {
+    if (!db || !roomCode) return;
+    const cleanCode = roomCode.trim().toUpperCase();
+    const ref = doc(db, 'listen_rooms', cleanCode);
+    if (remove) {
+      await deleteDoc(ref);
+    } else {
+      await updateDoc(ref, { isActive: false, updatedAt: serverTimestamp() });
+    }
+  },
+
+  _getApiBasePrefix() {
+    try {
+      const host = typeof window !== 'undefined' ? (window.location?.hostname || '').toLowerCase() : '';
+      if (host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
+        return 'https://ethio-lyrics-player.pages.dev';
+      }
+    } catch { }
+    return '';
+  },
+
+  async getAdminHealthStatus() {
+    const user = this.getCurrentUser();
+    if (!user) throw new Error('Must be signed in as Admin.');
+    const token = await user.getIdToken();
+    const res = await fetch(`${this._getApiBasePrefix()}/api/admin/health`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Health check failed (${res.status})`);
+    return data;
   }
 };

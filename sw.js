@@ -1,15 +1,19 @@
-const CACHE_NAME = 'ethio-lyrics-cache-v101';
+const CACHE_NAME = 'ethio-lyrics-cache-v102';
 
 const STATIC_ASSETS = [
   './',
   './index.html',
   './about.html',
+  './admin.html',
   './manifest.json',
   './css/style.css',
   './css/themes.css',
   './css/about.css',
+  './css/admin.css',
   './js/app.js',
   './js/about.js',
+  './js/admin.js',
+  './js/admin-video-studio.js',
   './js/router.js',
   './js/video-canvas-renderer.js',
   './js/local-gpu-renderer.js',
@@ -95,7 +99,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Network-first for HTML navigation so deployed updates take effect immediately
-  if (event.request.mode === 'navigate' || url.pathname.endsWith('/index.html')) {
+  if (event.request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.startsWith('/admin')) {
+    const isAdminNav = url.pathname.startsWith('/admin');
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
@@ -105,7 +110,9 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html') || caches.match('/')))
+        .catch(() => caches.match(event.request).then((cached) => (
+          cached || (isAdminNav ? caches.match('./admin.html') : (caches.match('./index.html') || caches.match('/')))
+        )))
     );
     return;
   }

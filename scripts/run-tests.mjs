@@ -67,6 +67,18 @@ async function run() {
   const missingIds = [...new Set(jsGetIds.filter(id => !htmlIds.has(id) && !dynamicToastId.has(id)))];
   assert.deepEqual(missingIds, [], `Missing HTML IDs referenced in app.js: ${missingIds.join(', ')}`);
 
+  // Standalone Admin Console DOM IDs & no-native-dialog integrity
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin.html'), 'utf8');
+  const adminIds = new Set([...adminHtml.matchAll(/id=["']([^"']+)["']/g)].map(m => m[1]));
+  const adminJs = fs.readFileSync(path.join(ROOT, 'js/admin.js'), 'utf8');
+  const adminVideoJs = fs.readFileSync(path.join(ROOT, 'js/admin-video-studio.js'), 'utf8');
+  const adminCss = fs.readFileSync(path.join(ROOT, 'css/admin.css'), 'utf8');
+  const adminDynamicIds = new Set(['adminGlobalToast']);
+  const adminGetIds = [...`${adminJs}\n${adminVideoJs}`.matchAll(/document\.getElementById\(["']([^"']+)["']\)/g)].map(m => m[1]);
+  const missingAdminIds = [...new Set(adminGetIds.filter(id => !adminIds.has(id) && !adminDynamicIds.has(id)))];
+  assert.deepEqual(missingAdminIds, [], `Missing HTML IDs referenced in admin scripts: ${missingAdminIds.join(', ')}`);
+  assert.ok(!/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(`${adminJs}\n${adminVideoJs}`.replace(/AppDialog\.(alert|confirm|prompt)\s*\(/g, '')), 'Admin scripts must not call native alert/confirm/prompt');
+
   const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
   assert.ok(css.includes('.app-global-toast'), 'Missing .app-global-toast CSS rule');
   assert.ok(css.includes('.empty-library-state'), 'Missing .empty-library-state CSS rule');
@@ -93,10 +105,10 @@ async function run() {
   assert.ok(css.includes('.jump-card.elm-skeleton-card'), 'Missing Continue Listening skeleton CSS rule');
   assert.ok(css.includes('#listenTogetherBtnText'), 'Missing responsive Listen Together text hide CSS rule');
   assert.ok(css.includes('.entity-card-delete-btn'), 'Missing .entity-card-delete-btn CSS rule');
-  assert.ok(htmlIds.has('btnDeleteArtist') && htmlIds.has('btnDeleteAlbum') && htmlIds.has('btnDeleteEntity'), 'Missing Admin delete buttons in index.html');
+  assert.ok(!htmlIds.has('btnDeleteArtist') && !htmlIds.has('btnDeleteAlbum') && !htmlIds.has('btnDeleteEntity') && !htmlIds.has('adminModal'), 'Main WebApp index.html must stay 100% pure listener without admin UI');
   const firebaseSvcSrc = fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8');
   assert.ok(firebaseSvcSrc.includes('async deleteArtistCatalog(') && firebaseSvcSrc.includes('async deleteAlbumCatalog('), 'firebase-service.js must define deleteArtistCatalog and deleteAlbumCatalog');
-  assert.ok(appJs.includes('async handleDeleteEntity(') && appJs.includes('if (!this.isAdmin || !entity || !kind) return;'), 'app.js must implement admin-gated handleDeleteEntity');
+  assert.ok(adminJs.includes('handleCatalogAction(') && !appJs.includes('handleDeleteEntity('), 'Admin cascade deletion must live exclusively in admin.js');
   assert.ok(!htmlIds.has('userNameLabel'), 'Top bar profile pill should not render userNameLabel');
   assert.ok(!fs.existsSync(path.join(ROOT, 'assets/abinet_portrait.jpg')), 'Duplicate abinet_portrait.jpg should be removed');
   assert.ok(!fs.existsSync(path.join(ROOT, 'js/data/sample-songs.js')), 'Unused sample-songs.js should be removed');
@@ -684,15 +696,15 @@ async function run() {
   assert.ok(videoCanvasSrc.includes('createGrainTileSprite') && videoCanvasSrc.includes('drawSongProgressBar') && videoCanvasSrc.includes('drawStudioBeacon'), 'video-canvas-renderer.js must support Tier 1 grain, progress bar, and 1999 broadcast beacon');
   assert.ok(videoCanvasSrc.includes('drawAudioReactiveDiscHalo') && videoCanvasSrc.includes('drawSleeveSheen') && videoCanvasSrc.includes('drawBilingualIntroBanner') && videoCanvasSrc.includes('drawBilingualOutroCard'), 'video-canvas-renderer.js must support Tier 2/3 audio-reactive halo, sleeve sheen, and bilingual intro/outro cards');
   assert.ok(
-    htmlIds.has('btnPresetTikTokShort') &&
-    htmlIds.has('btnPresetYouTubeFull') &&
-    htmlIds.has('btnVideoStudioCopyCaption') &&
-    htmlIds.has('videoStudioAudioReactive') &&
-    htmlIds.has('videoStudioSpectrumRing') &&
-    htmlIds.has('videoStudioLineSweep') &&
-    htmlIds.has('videoStudioEndCard') &&
-    htmlIds.has('videoStudioHookText'),
-    'index.html must include Video Studio Tier 2/3 presets, toggles, hook input, and caption copy controls'
+    adminIds.has('btnPresetTikTokShort') &&
+    adminIds.has('btnPresetYouTubeFull') &&
+    adminIds.has('btnVideoStudioCopyCaption') &&
+    adminIds.has('videoStudioAudioReactive') &&
+    adminIds.has('videoStudioSpectrumRing') &&
+    adminIds.has('videoStudioLineSweep') &&
+    adminIds.has('videoStudioEndCard') &&
+    adminIds.has('videoStudioHookText'),
+    'admin.html must include Video Studio Tier 2/3 presets, toggles, hook input, and caption copy controls'
   );
   assert.ok(appJs.includes('lyricsPrefs') && appJs.includes('translate3d(0, ${(-this._renderScrollTop)'), 'app.js must sync lyricsPrefs and use subpixel translate3d scrolling in renderMode');
   assert.ok(css.includes('#app.render-mode.render-vertical .tiktok-watermark-overlay'), 'Missing vertical safe-zone watermark CSS');
@@ -734,7 +746,7 @@ async function run() {
     })
   });
   assert.ok((uploadPreflight.headers.get('Access-Control-Allow-Headers') || '').includes('X-Content-Hash'));
-  assert.ok(appJs.includes('_xhrUploadBlob('), 'app.js must use XHR upload with progress & retry for custom video backdrops');
+  assert.ok(adminVideoJs.includes('_xhrUploadBlob('), 'admin-video-studio.js must use XHR upload with progress & retry for custom video backdrops');
   console.log('   OK');
 
   console.log('16. Testing client-side router, SPA base href, 404 view & SW precache...');
@@ -839,34 +851,34 @@ async function run() {
   assert.ok(naturalSlowFilters.some((f) => f.startsWith('atempo=0.88')), 'Keeping natural pitch must use atempo instead of asetrate');
 
   assert.ok(
-    htmlIds.has('videoStudioAudioFxChips') &&
-    htmlIds.has('videoStudioAudioSpeed') &&
-    htmlIds.has('videoStudioAudioPitchShift') &&
-    htmlIds.has('videoStudioAudioReverb') &&
-    htmlIds.has('videoStudioAudioWarmth') &&
-    htmlIds.has('videoStudioAudio8d') &&
-    htmlIds.has('videoStudioFontStyle') &&
-    htmlIds.has('btnVideoStudioAuditionAudio') &&
-    htmlIds.has('btnVideoStudioFullscreenPreview') &&
-    htmlIds.has('videoStudioLyricPickerBox') &&
-    htmlIds.has('btnClipPickStart') &&
-    htmlIds.has('btnClipPickEnd') &&
-    htmlIds.has('videoStudioLyricPickerList') &&
-    htmlIds.has('btnVideoStudioResetPrefs') &&
-    htmlIds.has('videoStudioBgCard'),
-    'index.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, Sound Audition, Fullscreen toggle, and 2-tap lyric picker'
+    adminIds.has('videoStudioAudioFxChips') &&
+    adminIds.has('videoStudioAudioSpeed') &&
+    adminIds.has('videoStudioAudioPitchShift') &&
+    adminIds.has('videoStudioAudioReverb') &&
+    adminIds.has('videoStudioAudioWarmth') &&
+    adminIds.has('videoStudioAudio8d') &&
+    adminIds.has('videoStudioFontStyle') &&
+    adminIds.has('btnVideoStudioAuditionAudio') &&
+    adminIds.has('btnVideoStudioFullscreenPreview') &&
+    adminIds.has('videoStudioLyricPickerBox') &&
+    adminIds.has('btnClipPickStart') &&
+    adminIds.has('btnClipPickEnd') &&
+    adminIds.has('videoStudioLyricPickerList') &&
+    adminIds.has('btnVideoStudioResetPrefs') &&
+    adminIds.has('videoStudioBgCard'),
+    'admin.html must include Video Studio Audio FX presets, fine-tune controls, Amharic font picker, Sound Audition, Fullscreen toggle, and 2-tap lyric picker'
   );
   assert.ok(
-    appJs.includes('_getVideoStudioConfig()') &&
-    appJs.includes('_syncAudioFxSummaryAndLive()') &&
-    appJs.includes('toggleVideoStudioAuditionAudio()') &&
-    appJs.includes('toggleVideoStudioFullscreenPreview()') &&
-    appJs.includes('_renderVideoStudioLyricPicker()'),
-    'app.js must define core Video Studio config, Audio FX sync, audition, fullscreen, and lyric range picker methods'
+    adminVideoJs.includes('_buildSceneConfig()') &&
+    adminVideoJs.includes('_updateAudioFxState()') &&
+    adminVideoJs.includes('togglePreviewAudio()') &&
+    adminVideoJs.includes('togglePreviewFullscreen()') &&
+    adminVideoJs.includes('_renderLyricPicker()'),
+    'admin-video-studio.js must define core Video Studio config, Audio FX sync, audition, fullscreen, and lyric range picker methods'
   );
   assert.ok(css.includes('.modal-body > *') && css.includes('flex-shrink: 0'), 'Modal body children must not crush tabs vertically on small viewports');
   assert.ok(css.includes('.settings-admin-banner') && css.includes('flex-wrap: wrap'), 'Settings admin banner must wrap cleanly on mobile widths');
-  assert.ok(html.includes('id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01"'), 'Speed slider must use step=0.01 so presets match cleanly');
+  assert.ok(adminHtml.includes('id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01"'), 'Speed slider must use step=0.01 so presets match cleanly');
   assert.ok(swSrc.includes('./js/utils/video-audio-fx.js'), 'sw.js must precache ./js/utils/video-audio-fx.js');
   assert.equal(VIDEO_THEMES.length, 5, 'Video renderer must expose all 5 screen templates');
   assert.equal(normalizeVideoTheme('theme-sacred-player'), 'theme-sacred-player');
@@ -881,17 +893,17 @@ async function run() {
   assert.equal(buildR2ObjectKey({ folder: 'render-bg', hashHex: '0123456789abcdef', safeName: 'candle.jpg', scope: 'live' }), 'render-bg/0123456789abcdef_candle.jpg');
 
   assert.ok(
-    htmlIds.has('videoStudioScreenGrid') &&
-    htmlIds.has('videoStudioBgChips') &&
-    htmlIds.has('btnVideoStudioPickBg') &&
-    htmlIds.has('videoStudioBgFileInput') &&
-    htmlIds.has('videoStudioBgFileChip') &&
-    htmlIds.has('btnVideoStudioClearBg') &&
-    htmlIds.has('videoStudioTextPosition') &&
-    htmlIds.has('videoStudioScrimLevel') &&
-    htmlIds.has('videoStudioTwoToneLyrics') &&
-    htmlIds.has('videoStudioKenBurns'),
-    'index.html must include visual screen selector cards, media picker, and composition controls'
+    adminIds.has('videoStudioScreenGrid') &&
+    adminIds.has('videoStudioBgChips') &&
+    adminIds.has('btnVideoStudioPickBg') &&
+    adminIds.has('videoStudioBgFileInput') &&
+    adminIds.has('videoStudioBgFileChip') &&
+    adminIds.has('btnVideoStudioClearBg') &&
+    adminIds.has('videoStudioTextPosition') &&
+    adminIds.has('videoStudioScrimLevel') &&
+    adminIds.has('videoStudioTwoToneLyrics') &&
+    adminIds.has('videoStudioKenBurns'),
+    'admin.html must include visual screen selector cards, media picker, and composition controls'
   );
   const clipSample = [
     { time: 10, text: 'Before clip' },
@@ -957,19 +969,18 @@ async function run() {
   assert.ok(buildFfmpegIntroSfxSpec('sanctuary-chime', 1.0)?.lavfiInput.startsWith('sine='));
   assert.equal(buildFfmpegIntroSfxSpec('off', 1.0), null);
   assert.ok(
-    htmlIds.has('videoStudioClipIntroFx') &&
-    htmlIds.has('videoStudioPreRollStar') &&
-    htmlIds.has('videoStudioShowLyrics') &&
-    htmlIds.has('btnVideoStudioAudioBack1') &&
-    htmlIds.has('btnVideoStudioAudioBack5') &&
-    htmlIds.has('btnVideoStudioAudioFwd1') &&
-    htmlIds.has('btnVideoStudioAudioFwd5') &&
-    htmlIds.has('videoStudioAudioLeadBar') &&
-    htmlIds.has('videoStudioAudioLeadBadge') &&
-    htmlIds.has('btnVideoStudioAudioLeadReset') &&
-    appJs.includes('_formatTimelineExactSec(') &&
-    appJs.includes('_nudgeVideoStudioAudioLead('),
-    'Clip intro FX selector, star/lyrics toggles, audio lead nudge controls, and exact centisecond formatter must be wired'
+    adminIds.has('videoStudioClipIntroFx') &&
+    adminIds.has('videoStudioPreRollStar') &&
+    adminIds.has('videoStudioShowLyrics') &&
+    adminIds.has('btnVideoStudioAudioBack1') &&
+    adminIds.has('btnVideoStudioAudioBack5') &&
+    adminIds.has('btnVideoStudioAudioFwd1') &&
+    adminIds.has('btnVideoStudioAudioFwd5') &&
+    adminIds.has('videoStudioAudioLeadBar') &&
+    adminIds.has('videoStudioAudioLeadBadge') &&
+    adminIds.has('btnVideoStudioAudioLeadReset') &&
+    adminVideoJs.includes('nudgeAudioLead('),
+    'Clip intro FX selector, star/lyrics toggles, and audio lead nudge controls must be wired in Admin Video Studio'
   );
 
   const noteW = measureMusicTextWidth(fakeMeasureCtx, '♪ ዘማሪ ♪');
@@ -1048,34 +1059,33 @@ async function run() {
   const handoffCanvas = crossFadeScene.renderFrame(4.98, 16.7, true, 0.3, 1.98);
   assert.ok(handoffCanvas._calls.some((c) => c.includes('መጀመሪያ')) && handoffCanvas._calls.includes('arc'), 'Cross-fade window should overlap dissolving star glow and emerging first lyric');
 
-  // Verify interactive R2 Storage Cleaner DOM, app methods, and render-bg key support
+  // Verify interactive R2 Storage Cleaner DOM, admin methods, and render-bg key support
   assert.ok(
-    htmlIds.has('r2CleanerDrawer') &&
-    htmlIds.has('r2CleanerFilters') &&
-    htmlIds.has('r2CleanerSearch') &&
-    htmlIds.has('r2CleanerSort') &&
-    htmlIds.has('r2CleanerList') &&
-    htmlIds.has('btnOpenR2Cleaner') &&
-    htmlIds.has('btnR2DeleteSelected') &&
-    htmlIds.has('btnR2SelectSafeJunk'),
-    'index.html must include interactive R2 Storage Cleaner drawer and controls'
+    adminIds.has('r2CleanerDrawer') &&
+    adminIds.has('r2CleanerFilters') &&
+    adminIds.has('r2CleanerSearch') &&
+    adminIds.has('r2CleanerSort') &&
+    adminIds.has('r2CleanerList') &&
+    adminIds.has('btnOpenR2Cleaner') &&
+    adminIds.has('btnR2DeleteSelected') &&
+    adminIds.has('btnR2SelectSafeJunk'),
+    'admin.html must include interactive R2 Storage Cleaner drawer and controls'
   );
   assert.ok(
-    appJs.includes('toggleR2CleanerDrawer(') &&
-    appJs.includes('renderR2CleanerList(') &&
-    appJs.includes('cleanSelectedR2Files(') &&
-    appJs.includes('_calibrateRenderThroughput('),
-    'app.js must implement interactive R2 Storage Cleaner and calibrated render estimation methods'
+    adminJs.includes('renderR2Cleaner(') &&
+    adminJs.includes('deleteSelectedR2Objects(') &&
+    adminVideoJs.includes('updateEstimate('),
+    'admin scripts must implement interactive R2 Storage Cleaner and Video Studio estimation'
   );
   assert.ok(
-    css.includes('.render-job-header') && css.includes('.video-studio-est-range'),
-    'style.css must include responsive render-job-header and structured estimate banner styles'
+    adminCss.includes('.r2-cleaner-drawer') && adminCss.includes('.video-studio-estimate-banner'),
+    'admin.css must include R2 cleaner drawer and Video Studio estimate banner styles'
   );
   assert.ok(
     fs.readFileSync(path.join(ROOT, 'scripts/render-video.mjs'), 'utf8').includes('createR2ProgressReporter') &&
     fs.readFileSync(path.join(ROOT, 'functions/api/render.js'), 'utf8').includes('liveProgress') &&
-    appJs.includes('data-live-pct'),
-    'Live R2 frame progress reporting must be wired across render-video.mjs, /api/render, and app.js'
+    adminVideoJs.includes('data-live-pct'),
+    'Live R2 frame progress reporting must be wired across render-video.mjs, /api/render, and admin-video-studio.js'
   );
   assert.ok(
     fs.readFileSync(path.join(ROOT, 'js/firebase-service.js'), 'utf8').includes("val.startsWith('render-bg/')"),
@@ -1084,9 +1094,9 @@ async function run() {
   const unfiltered = filterLyricsForRange(clipSample, 22, 35, false);
   assert.equal(unfiltered.length, 4);
   assert.ok(swSrc.includes('./js/video-canvas-renderer.js'), 'sw.js must precache ./js/video-canvas-renderer.js');
-  assert.ok(html.includes('id="videoStudioOnlyClipLyrics" type="checkbox" checked'), 'Clip lyrics checkbox must be checked by default');
-  assert.ok(html.includes('id="videoStudioHistoryDetails"') && !html.includes('id="videoStudioHistoryDetails" open'), 'Workflow history details must be collapsed by default');
-  assert.ok(html.includes('id="videoStudioPreviewCanvas"'), 'Video Studio must include live preview canvas');
+  assert.ok(adminHtml.includes('id="videoStudioOnlyClipLyrics" type="checkbox" checked'), 'Clip lyrics checkbox must be checked by default');
+  assert.ok(adminHtml.includes('id="videoStudioHistoryDetails"') && !adminHtml.includes('id="videoStudioHistoryDetails" open'), 'Workflow history details must be collapsed by default');
+  assert.ok(adminHtml.includes('id="videoStudioPreviewCanvas"'), 'Admin Video Studio must include live preview canvas');
   console.log('   OK');
 
   console.log('19. Testing Unified Lyrics Stage Themes & Configurable Settings...');
@@ -1196,10 +1206,10 @@ async function run() {
     'functions/api/upload.js must support up to 500 MB R2 multipart video backdrop uploads'
   );
   assert.ok(
-    appJs.includes('500 * 1024 * 1024') &&
-    appJs.includes('_hashBackdropBlobFingerprint(') &&
-    appJs.includes('multipart-complete'),
-    'js/app.js must support up to 500 MB video backdrops with sampled hashing and R2 multipart upload'
+    adminVideoJs.includes('500 * 1024 * 1024') &&
+    adminVideoJs.includes('_hashBackdropBlobFingerprint(') &&
+    adminVideoJs.includes('multipart-complete'),
+    'js/admin-video-studio.js must support up to 500 MB video backdrops with sampled hashing and R2 multipart upload'
   );
   assert.ok(
     renderScriptText.includes('Readable.fromWeb'),
@@ -1220,17 +1230,17 @@ async function run() {
     'js/libs/mp4-muxer.mjs must export Muxer and ArrayBufferTarget'
   );
   assert.ok(
-    htmlIds.has('btnStartLocalRender') &&
-    htmlIds.has('btnCancelLocalRender') &&
-    htmlIds.has('videoStudioLocalResolution') &&
-    htmlIds.has('videoStudioLocalReadyList') &&
-    htmlIds.has('videoStudioGpuBadge'),
-    'index.html must expose local GPU render UI controls and ready MP4 container'
+    adminIds.has('btnStartLocalRender') &&
+    adminIds.has('btnCancelLocalRender') &&
+    adminIds.has('videoStudioLocalResolution') &&
+    adminIds.has('videoStudioLocalReadyList') &&
+    adminIds.has('videoStudioGpuBadge'),
+    'admin.html must expose local GPU render UI controls and ready MP4 container'
   );
   assert.ok(
-    appJs.includes('triggerLocalGpuRender(') &&
-    appJs.includes('new Uint8Array(await chunkSlice.arrayBuffer())'),
-    'js/app.js must wire triggerLocalGpuRender and Android-safe materialized upload chunks'
+    adminVideoJs.includes('startLocalGpuRender(') &&
+    adminVideoJs.includes('new Uint8Array(await chunk.arrayBuffer())'),
+    'js/admin-video-studio.js must wire startLocalGpuRender and Android-safe materialized upload chunks'
   );
   assert.ok(
     swSrc.includes('./js/local-gpu-renderer.js') &&
@@ -1395,14 +1405,14 @@ async function run() {
   assert.equal(String.fromCharCode(...wavBytes.slice(8, 12)), 'WAVE');
 
   assert.ok(
-    htmlIds.has('videoStudioStemPanel') &&
-    htmlIds.has('videoStudioStemModeChips') &&
-    htmlIds.has('videoStudioStemProgressWrap') &&
-    htmlIds.has('videoStudioStemProgressBar') &&
-    htmlIds.has('videoStudioStemProgressPct') &&
-    htmlIds.has('videoStudioStemErrorWrap') &&
-    htmlIds.has('btnVideoStudioStemRetry'),
-    'index.html must include Video Studio 3-mode stem selector & realtime progress controls'
+    adminIds.has('videoStudioStemPanel') &&
+    adminIds.has('videoStudioStemModeChips') &&
+    adminIds.has('videoStudioStemProgressWrap') &&
+    adminIds.has('videoStudioStemProgressBar') &&
+    adminIds.has('videoStudioStemProgressPct') &&
+    adminIds.has('videoStudioStemErrorWrap') &&
+    adminIds.has('btnVideoStudioStemRetry'),
+    'admin.html must include Video Studio 3-mode stem selector & realtime progress controls'
   );
   assert.ok(
     swSrc.includes('./js/utils/audio-stem-separator.js'),
@@ -1483,6 +1493,41 @@ async function run() {
   } finally {
     globalThis.fetch = origFetch;
   }
+  console.log('   OK');
+
+  console.log('23. Testing /api/admin/health auth guard, standalone Admin assets & Pure Listener separation...');
+  const adminHealthApi = await import('../functions/api/admin/health.js');
+  const unauthHealthRes = await adminHealthApi.onRequestGet({
+    request: new Request('https://ethio-lyrics-player.pages.dev/api/admin/health', { method: 'GET' }),
+    env: {}
+  });
+  assert.equal(unauthHealthRes.status, 401, '/api/admin/health must require Authorization Bearer token');
+  const optHealthRes = await adminHealthApi.onRequestOptions({
+    request: new Request('https://ethio-lyrics-player.pages.dev/api/admin/health', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://ethio-lyrics-player.pages.dev' }
+    })
+  });
+  assert.equal(optHealthRes.status, 204);
+  assert.ok(
+    swSrc.includes('./admin.html') &&
+    swSrc.includes('./css/admin.css') &&
+    swSrc.includes('./js/admin.js') &&
+    swSrc.includes('./js/admin-video-studio.js'),
+    'sw.js must include standalone Admin Dashboard assets'
+  );
+  assert.ok(
+    !htmlIds.has('adminModal') &&
+    !htmlIds.has('settingsAdminRow') &&
+    !htmlIds.has('btnTopBarVideoStudio') &&
+    !appJs.includes('isAdmin'),
+    'Main WebApp index.html and app.js must remain 100% Pure Listener UI'
+  );
+  assert.ok(
+    appJs.includes("AUDIO_FX_PRESETS") && appJs.includes("normalizeAudioFxOptions") &&
+    appJs.includes("from './utils/video-audio-fx.js'"),
+    'js/app.js must import AUDIO_FX_PRESETS and normalizeAudioFxOptions for Settings Live Audio FX'
+  );
   console.log('   OK');
 
   console.log('\nALL TESTS PASSED!');

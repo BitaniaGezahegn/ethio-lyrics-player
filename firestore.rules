@@ -50,7 +50,7 @@ rules_version = '2';
 //
 // Collection: user_sync/{userId}
 //   Private per-user sync document (favorites, history, playlists, prefs).
-//   Owner-only get, create, update, delete; list denied.
+//   Owner-only get, create, update, delete; Admin get, list (for analytics).
 //
 // Collection: clock_sync/{clientId}
 //   NTP ping/pong calibration doc (clk_... IDs).
@@ -58,10 +58,26 @@ rules_version = '2';
 //
 // Collection: listen_rooms/{roomCode}
 //   Synced Party Mode room (ETHIO-XXXX).
-//   get allowed; list and delete denied.
+//   get allowed; Admin list, update (force-end stale rooms), delete.
 //   Subcollections:
 //     - participants/{participantId}: read, create, update (incl. merge heartbeats & host claim), delete
 //     - reactions/{reactionId}: read, create; update and delete denied
+//
+// Collection: app_config/{configId}
+//   Site-wide configuration ('site' doc: announcement banner, maintenance mode, feature flags).
+//   Public get, list; Admin-only create, update, delete.
+//
+// Collection: analytics_daily/{dateKey}
+//   Daily anonymous rollup metrics (YYYY-MM-DD).
+//   Admin-only get, list, delete; Visitor create/update with strict counter bounds.
+//
+// Collection: analytics_tracks/{trackId}
+//   Per-track play count analytics.
+//   Admin-only get, list, delete; Visitor create/update with strict play counter bounds.
+//
+// Collection: telemetry_logs/{logId}
+//   Client/playback/API error telemetry queue.
+//   Admin-only get, list, update (resolved toggle), delete; Visitor create with strict schema.
 //
 // ===============================================================
 
@@ -524,6 +540,146 @@ service cloud.firestore {
              data.expireAt >= data.ts;
     }
 
+    function isValidAppConfig(configId, data) {
+      return configId == 'site' &&
+             hasOnlyAllowedFields(data, [
+               'announcementEnabled', 'announcementText', 'announcementType',
+               'announcementLink', 'maintenanceMode', 'maintenanceMessage',
+               'enableSubmissions', 'enablePartyMode', 'enableStemSeparation',
+               'featuredTrackId', 'updatedAt', 'updatedBy'
+             ]) &&
+             hasRequiredFields(data, ['updatedAt']) &&
+             isOptionalBool(data, 'announcementEnabled') &&
+             isOptionalBool(data, 'maintenanceMode') &&
+             isOptionalBool(data, 'enableSubmissions') &&
+             isOptionalBool(data, 'enablePartyMode') &&
+             isOptionalBool(data, 'enableStemSeparation') &&
+             (!('announcementType' in data) || data.announcementType in ['info', 'gold', 'warning']) &&
+             isOptionalString(data, 'announcementText', 500) &&
+             isOptionalString(data, 'announcementLink', 500) &&
+             isOptionalString(data, 'maintenanceMessage', 500) &&
+             isOptionalNullableString(data, 'featuredTrackId', 200) &&
+             isOptionalString(data, 'updatedBy', 200) &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidDailyCounterCreate(data, field) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= 0 && data[field] <= 5);
+    }
+
+    function isValidDailyCounterUpdate(data, existing, field) {
+      return (!(field in existing) && !(field in data)) ||
+             ((field in data) &&
+              data[field] is int &&
+              data[field] >= 0 &&
+              existing.get(field, 0) is int &&
+              data[field] >= existing.get(field, 0) &&
+              data[field] <= existing.get(field, 0) + 5);
+    }
+
+    function isValidDailyBase(dateKey, data) {
+      return isValidDateKey(dateKey) &&
+             hasOnlyAllowedFields(data, [
+               'date', 'plays', 'searches', 'zeroResultSearches', 'submissions',
+               'roomsCreated', 'roomJoins', 'reactions', 'pageViews', 'logins',
+               'themes', 'searchTerms', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['date', 'updatedAt']) &&
+             data.date == dateKey &&
+             data.updatedAt == request.time &&
+             (!('themes' in data) || (data.themes is map && data.themes.size() <= 20)) &&
+             (!('searchTerms' in data) || (data.searchTerms is map && data.searchTerms.size() <= 50));
+    }
+
+    function isValidDailyCreate(dateKey, data) {
+      return isValidDailyBase(dateKey, data) &&
+             isValidDailyCounterCreate(data, 'plays') &&
+             isValidDailyCounterCreate(data, 'searches') &&
+             isValidDailyCounterCreate(data, 'zeroResultSearches') &&
+             isValidDailyCounterCreate(data, 'submissions') &&
+             isValidDailyCounterCreate(data, 'roomsCreated') &&
+             isValidDailyCounterCreate(data, 'roomJoins') &&
+             isValidDailyCounterCreate(data, 'reactions') &&
+             isValidDailyCounterCreate(data, 'pageViews') &&
+             isValidDailyCounterCreate(data, 'logins');
+    }
+
+    function isValidDailyUpdate(dateKey, data, existing) {
+      return isValidDailyBase(dateKey, data) &&
+             (!('themes' in existing) || 'themes' in data) &&
+             (!('searchTerms' in existing) || 'searchTerms' in data) &&
+             isValidDailyCounterUpdate(data, existing, 'plays') &&
+             isValidDailyCounterUpdate(data, existing, 'searches') &&
+             isValidDailyCounterUpdate(data, existing, 'zeroResultSearches') &&
+             isValidDailyCounterUpdate(data, existing, 'submissions') &&
+             isValidDailyCounterUpdate(data, existing, 'roomsCreated') &&
+             isValidDailyCounterUpdate(data, existing, 'roomJoins') &&
+             isValidDailyCounterUpdate(data, existing, 'reactions') &&
+             isValidDailyCounterUpdate(data, existing, 'pageViews') &&
+             isValidDailyCounterUpdate(data, existing, 'logins');
+    }
+
+    function isValidAnalyticsTrackBase(trackId, data) {
+      return isValidString(trackId, 1, 200) &&
+             hasOnlyAllowedFields(data, [
+               'trackId', 'title', 'artist', 'hymnCategory', 'plays', 'lastPlayedAt'
+             ]) &&
+             hasRequiredFields(data, ['trackId', 'plays', 'lastPlayedAt']) &&
+             data.trackId == trackId &&
+             isOptionalString(data, 'title', 200) &&
+             isOptionalString(data, 'artist', 200) &&
+             isOptionalString(data, 'hymnCategory', 100) &&
+             data.plays is int &&
+             data.plays >= 1 &&
+             data.lastPlayedAt == request.time;
+    }
+
+    function isValidAnalyticsTrackCreate(trackId, data) {
+      return isValidAnalyticsTrackBase(trackId, data) &&
+             data.plays <= 5;
+    }
+
+    function isValidAnalyticsTrackUpdate(trackId, data, existing) {
+      return isValidAnalyticsTrackBase(trackId, data) &&
+             existing.get('plays', 0) is int &&
+             data.plays >= existing.get('plays', 0) &&
+             data.plays <= existing.get('plays', 0) + 5;
+    }
+
+    function isValidTelemetryLogBase(data) {
+      return hasOnlyAllowedFields(data, [
+               'kind', 'message', 'stack', 'source', 'trackId',
+               'path', 'userAgent', 'uid', 'resolved', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, ['kind', 'message', 'createdAt']) &&
+             data.kind in ['js_error', 'promise_rejection', 'audio_error', 'api_error', 'sync_error'] &&
+             isValidString(data.message, 1, 1000) &&
+             isOptionalString(data, 'stack', 4000) &&
+             isOptionalString(data, 'source', 500) &&
+             isOptionalNullableString(data, 'trackId', 200) &&
+             isOptionalString(data, 'path', 300) &&
+             isOptionalString(data, 'userAgent', 500) &&
+             isOptionalNullableString(data, 'uid', 128) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidTelemetryLogCreate(data) {
+      return isValidTelemetryLogBase(data) &&
+             (!('resolved' in data) || data.resolved == false) &&
+             data.createdAt == request.time;
+    }
+
+    function isValidTelemetryLogUpdate(data, existing) {
+      return isValidTelemetryLogBase(data) &&
+             data.resolved is bool &&
+             (!('createdAt' in existing) || data.createdAt == existing.createdAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -560,10 +716,10 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Cross-Device User Sync (strictly owner-scoped, no list enumeration)
+    // Cross-Device User Sync (owner-scoped write, admin read for analytics)
     match /user_sync/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false;
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
       allow create: if isOwner(userId) && isValidUserSync(request.resource.data);
       allow update: if isOwner(userId) && isValidUserSync(request.resource.data);
       allow delete: if isOwner(userId);
@@ -581,10 +737,10 @@ service cloud.firestore {
     // Listen Together (Party Mode Sync v2)
     match /listen_rooms/{roomCode} {
       allow get: if true;
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isValidListenRoomCreate(roomCode, request.resource.data);
-      allow update: if isValidListenRoomUpdate(roomCode, request.resource.data, resource.data);
-      allow delete: if false;
+      allow update: if isAdmin() || isValidListenRoomUpdate(roomCode, request.resource.data, resource.data);
+      allow delete: if isAdmin();
 
       match /participants/{participantId} {
         allow read: if true;
@@ -599,6 +755,35 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+    }
+
+    // Site-Wide App Configuration (Public Read, Admin-Only Write)
+    match /app_config/{configId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidAppConfig(configId, request.resource.data);
+      allow update: if isAdmin() && isValidAppConfig(configId, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Daily Rollup Analytics (Admin Read/Delete, Visitor Bounded Increment)
+    match /analytics_daily/{dateKey} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isValidDailyCreate(dateKey, request.resource.data);
+      allow update: if isValidDailyUpdate(dateKey, request.resource.data, resource.data);
+    }
+
+    // Track Play Analytics (Admin Read/Delete, Visitor Bounded Increment)
+    match /analytics_tracks/{trackId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isValidAnalyticsTrackCreate(trackId, request.resource.data);
+      allow update: if isValidAnalyticsTrackUpdate(trackId, request.resource.data, resource.data);
+    }
+
+    // Client Telemetry Error Logs (Admin Read/Update/Delete, Visitor Create)
+    match /telemetry_logs/{logId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isValidTelemetryLogCreate(request.resource.data);
+      allow update: if isAdmin() && isValidTelemetryLogUpdate(request.resource.data, resource.data);
     }
 
     // Explicit Catch-All Deny

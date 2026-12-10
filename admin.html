@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ELM Admin Console — Studio, Analytics &amp; Operations</title>
+  <link rel="icon" type="image/svg+xml" href="brand/elm-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;600;700;900&family=Noto+Serif+Ethiopic:wght@600;700;800;900&family=Outfit:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="adminAuthGate" class="admin-auth-gate">
+    <div class="admin-auth-card">
+      <img src="brand/elm-icon.svg" alt="ELM" class="admin-auth-logo">
+      <h1 class="admin-auth-title">ELM Admin Console</h1>
+      <p id="adminAuthStatusText" class="admin-auth-sub">Checking administrator session...</p>
+      <div id="adminAuthErrorBox" class="admin-auth-error" style="display:none;"></div>
+      <div style="display:flex; flex-direction:column; gap:0.6rem; width:100%;">
+        <button id="btnAdminGoogleSignIn" type="button" class="btn-primary" style="width:100%; justify-content:center;">
+          Sign In with Google
+        </button>
+        <button id="btnAdminSwitchAccount" type="button" class="btn-pill" style="display:none; width:100%; justify-content:center;">
+          Sign Out &amp; Switch Account
+        </button>
+        <a href="/" class="btn-pill" style="width:100%; justify-content:center;">
+          &larr; Back to Listener WebApp
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard Shell -->
+  <div id="adminDashboard" class="admin-shell" style="display:none;">
+    <aside id="adminSidebar" class="admin-sidebar">
+      <div class="admin-brand">
+        <img src="brand/elm-icon.svg" alt="ELM" class="admin-brand-icon">
+        <div>
+          <div class="admin-brand-name">ELM Console</div>
+          <div class="admin-brand-sub">Central Operations</div>
+        </div>
+      </div>
+
+      <nav class="admin-nav" aria-label="Admin navigation">
+        <button type="button" class="admin-nav-btn active" data-view="overview">
+          <span>Overview</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="monitoring">
+          <span>Monitoring</span>
+          <span id="navTelemetryBadge" class="badge-counter" style="display:none;">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="analytics">
+          <span>Analytics</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="submissions">
+          <span>Moderation</span>
+          <span id="navSubmissionsBadge" class="badge-counter" style="display:none;">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="catalog">
+          <span>Catalog Manager</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="video">
+          <span>Video Studio</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="storage">
+          <span>R2 Storage</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-view="controls">
+          <span>Site Controls</span>
+        </button>
+      </nav>
+
+      <div class="admin-sidebar-footer">
+        <div class="admin-user-chip">
+          <img id="adminTopUserAvatar" src="brand/elm-icon.svg" alt="Admin" class="admin-user-avatar">
+          <div style="min-width:0; flex:1;">
+            <div style="font-size:0.78rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Admin</div>
+            <div id="adminTopUserEmail" style="font-size:0.69rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+          </div>
+        </div>
+        <a href="/" class="btn-pill" style="font-size:0.76rem; padding:0.38rem 0.7rem;">Open Main WebApp &nearr;</a>
+        <button id="btnAdminSignOut" type="button" class="btn-pill btn-danger-pill" style="font-size:0.76rem; padding:0.38rem 0.7rem;">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="admin-main">
+      <header class="admin-topbar">
+        <div class="admin-topbar-left">
+          <button id="btnMobileMenuToggle" type="button" class="btn-pill admin-mobile-menu-btn" aria-label="Menu">Menu</button>
+          <h1 id="adminPageTitle" class="admin-page-title">Overview</h1>
+        </div>
+        <div class="admin-topbar-actions">
+          <button id="btnAdminRefreshAll" type="button" class="btn-pill" style="font-size:0.78rem;">Refresh Data</button>
+        </div>
+      </header>
+
+      <main class="admin-content">
+        <!-- 1. OVERVIEW -->
+        <section id="view-overview" class="admin-view active">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Public Mezmurs</div>
+              <div id="kpiTotalTracks" class="kpi-value">0</div>
+              <div id="kpiLrcCoverage" class="kpi-sub">0% synced LRC</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Pending Queue</div>
+              <div id="kpiPendingSubs" class="kpi-value">0</div>
+              <div class="kpi-sub">Submissions awaiting review</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Plays Today (UTC)</div>
+              <div id="kpiPlaysToday" class="kpi-value">0</div>
+              <div id="kpiSearchesToday" class="kpi-sub">0 searches today</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Active Rooms</div>
+              <div id="kpiActiveRooms" class="kpi-value">0</div>
+              <div id="kpiActiveListeners" class="kpi-sub">0 synced listeners</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">R2 Storage</div>
+              <div id="kpiR2Used" class="kpi-value">—</div>
+              <div id="kpiR2Files" class="kpi-sub">ethio-lyrics-media</div>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">System Health Snapshot</h2>
+                <button type="button" class="btn-pill" data-jump-view="monitoring" style="font-size:0.75rem; padding:0.3rem 0.7rem;">Open Monitor</button>
+              </div>
+              <div id="overviewHealthSummary" class="data-list">
+                <div class="data-sub">Running service probes...</div>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Action Items &amp; Alerts</h2>
+                <button type="button" class="btn-pill" data-jump-view="submissions" style="font-size:0.75rem; padding:0.3rem 0.7rem;">Moderation</button>
+              </div>
+              <div id="overviewAlertsList" class="data-list">
+                <div class="data-sub">Checking queue and logs...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. MONITORING -->
+        <section id="view-monitoring" class="admin-view">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Infrastructure &amp; API Health Probes</h2>
+              <div class="toolbar-row">
+                <label class="video-studio-check-row" style="padding:0.28rem 0.6rem; font-size:0.76rem;">
+                  <input id="monitoringAutoRefresh" type="checkbox">
+                  <span>Auto-refresh (30s)</span>
+                </label>
+                <button id="btnRefreshMonitoring" type="button" class="btn-pill" style="font-size:0.78rem;">Run Health Check</button>
+              </div>
+            </div>
+            <div id="monitoringHealthGrid" class="health-grid"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Listen Together Rooms (Live &amp; Recent)</h2>
+              <span id="monitoringRoomsCount" class="data-sub">0 rooms</span>
+            </div>
+            <div id="monitoringRoomsList" class="data-list"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">WebApp Error &amp; Playback Telemetry</h2>
+              <div class="toolbar-row">
+                <select id="monitoringTelemetryFilter" class="form-select" style="width:auto; padding:0.34rem 0.65rem; font-size:0.78rem;">
+                  <option value="open">Unresolved Only</option>
+                  <option value="all">All Logs</option>
+                  <option value="audio_error">Audio Errors</option>
+                  <option value="js_error">JS Errors</option>
+                  <option value="promise_rejection">Promise Rejections</option>
+                </select>
+                <button id="btnClearResolvedLogs" type="button" class="btn-pill btn-danger-pill" style="font-size:0.76rem; padding:0.34rem 0.72rem;">Clear Resolved</button>
+              </div>
+            </div>
+            <div id="monitoringTelemetryList" class="data-list"></div>
+          </div>
+        </section>
+
+        <!-- 3. ANALYTICS -->
+        <section id="view-analytics" class="admin-view">
+          <div class="panel-header">
+            <div class="toolbar-row">
+              <label for="analyticsRangeSelect" style="font-size:0.82rem; font-weight:600; color:var(--color-text-dim);">Window:</label>
+              <select id="analyticsRangeSelect" class="form-select" style="width:auto; padding:0.38rem 0.75rem;">
+                <option value="7">Last 7 Days</option>
+                <option value="30" selected>Last 30 Days</option>
+              </select>
+            </div>
+            <div class="toolbar-row">
+              <a href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer" class="btn-pill" style="font-size:0.76rem;">Open GA4 (G-06S2GTN3HL) &nearr;</a>
+              <a href="https://console.firebase.google.com/project/ethio-lyrics-player" target="_blank" rel="noopener noreferrer" class="btn-pill" style="font-size:0.76rem;">Firebase Console &nearr;</a>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Period Plays</div>
+              <div id="statPeriodPlays" class="kpi-value">0</div>
+              <div id="statPeriodViews" class="kpi-sub">0 page views</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Searches</div>
+              <div id="statPeriodSearches" class="kpi-value">0</div>
+              <div id="statPeriodZeroSearch" class="kpi-sub">0 zero-result searches</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Party Mode Activity</div>
+              <div id="statPeriodRooms" class="kpi-value">0</div>
+              <div id="statPeriodJoins" class="kpi-sub">0 joins • 0 reactions</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Synced Accounts</div>
+              <div id="statSyncedUsers" class="kpi-value">0</div>
+              <div id="statSyncedItems" class="kpi-sub">0 favorites • 0 playlists</div>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Daily Plays Trend</h2>
+              </div>
+              <div id="analyticsDailyChart" class="chart-bars"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Top Played Mezmurs</h2>
+              </div>
+              <div id="analyticsTopTracksList" class="data-list"></div>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Catalog Breakdown (Category &amp; LRC)</h2>
+              </div>
+              <div id="analyticsCatalogBreakdown" class="breakdown-list"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">Top Search Queries &amp; Theme Adoption</h2>
+              </div>
+              <div id="analyticsSearchAndThemeList" class="breakdown-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. MODERATION -->
+        <section id="view-submissions" class="admin-view">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Community Submissions Queue</h2>
+              <div class="toolbar-row">
+                <select id="submissionsFilterType" class="form-select" style="width:auto; padding:0.35rem 0.7rem; font-size:0.78rem;">
+                  <option value="all">All Types</option>
+                  <option value="new_song">New Mezmur</option>
+                  <option value="metadata_edit">Mezmur Edit</option>
+                  <option value="artist_edit">Zemari Edit</option>
+                  <option value="album_edit">Collection Edit</option>
+                </select>
+                <button id="btnRefreshSubmissions" type="button" class="btn-pill" style="font-size:0.78rem;">Refresh</button>
+              </div>
+            </div>
+            <div id="adminSubmissionsList" class="data-list"></div>
+          </div>
+        </section>
+
+        <!-- 5. CATALOG MANAGER -->
+        <section id="view-catalog" class="admin-view">
+          <div class="panel-card">
+            <div class="panel-header">
+              <div class="subtab-bar">
+                <button type="button" class="subtab-btn active" data-catalog-tab="tracks">Mezmurs</button>
+                <button type="button" class="subtab-btn" data-catalog-tab="artists">Zemariyan</button>
+                <button type="button" class="subtab-btn" data-catalog-tab="albums">Collections</button>
+              </div>
+              <div class="toolbar-row">
+                <input id="catalogSearchInput" type="search" class="form-input" placeholder="Search title, Zemari, collection..." style="width:230px; padding:0.38rem 0.65rem;">
+                <select id="catalogFilterHealth" class="form-select" style="width:auto; padding:0.38rem 0.65rem;">
+                  <option value="all">All Items</option>
+                  <option value="no-lrc">Missing LRC</option>
+                  <option value="no-cover">Default Cover</option>
+                </select>
+                <button id="btnOpenNewTrackModal" type="button" class="btn-primary" style="padding:0.42rem 0.95rem;">+ Publish Mezmur</button>
+              </div>
+            </div>
+            <div id="adminCatalogList" class="data-list"></div>
+          </div>
+        </section>
+
+        <!-- 6. VIDEO STUDIO (Transferred 100%) -->
+        <section id="view-video" class="admin-view">
+          <div class="panel-card">
+            <div class="video-studio-panel">
+              <!-- Track Picker Header -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-group-title">Select Catalog Mezmur</div>
+                <div class="video-studio-track-selector">
+                  <input id="videoStudioTrackSearch" type="search" class="form-input" placeholder="Filter Mezmurs by title or Zemari...">
+                  <select id="videoStudioTrackSelect" class="form-select"></select>
+                </div>
+              </div>
+
+              <!-- Track Summary -->
+              <div class="video-studio-track-card">
+                <img id="videoStudioCover" class="video-studio-track-cover" src="brand/elm-default-cover.svg" alt="Cover"
+                  onerror="this.src='brand/elm-default-cover.svg'">
+                <div style="min-width:0; flex:1;">
+                  <div id="videoStudioTitle" style="font-weight:700; font-size:0.92rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    Select a Mezmur to export
+                  </div>
+                  <div id="videoStudioArtist" style="font-size:0.78rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    Choose any track from the catalog selector above
+                  </div>
+                </div>
+                <span id="videoStudioDurationBadge" class="render-status-pill queued" style="display:none;">0:00</span>
+              </div>
+
+              <!-- Quick Presets -->
+              <div class="video-studio-preset-bar">
+                <span class="video-studio-section-label" style="margin:0;">Quick Workflow</span>
+                <div style="display:flex; flex-wrap:wrap; gap:0.45rem;">
+                  <button id="btnPresetTikTokShort" type="button" class="btn-pill video-studio-chip" style="font-size:0.74rem; padding:0.3rem 0.72rem;">TikTok / Shorts Clip</button>
+                  <button id="btnPresetYouTubeFull" type="button" class="btn-pill video-studio-chip" style="font-size:0.74rem; padding:0.3rem 0.72rem;">YouTube Full Release</button>
+                </div>
+              </div>
+
+              <!-- 1. Export Format, Frame Rate & Clip Timeline -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-group-title">1 · Format &amp; Timeline</div>
+                <div class="video-studio-grid-3">
+                  <div class="video-studio-field">
+                    <label for="videoStudioFormat">Target Format</label>
+                    <select id="videoStudioFormat" class="form-input">
+                      <option value="9x16">TikTok / Shorts (9:16)</option>
+                      <option value="16x9">YouTube (16:9)</option>
+                      <option value="both">Both (9:16 + 16:9)</option>
+                    </select>
+                  </div>
+
+                  <div class="video-studio-field">
+                    <label for="videoStudioRangeMode">Timeline</label>
+                    <select id="videoStudioRangeMode" class="form-input">
+                      <option value="full">Full Mezmur</option>
+                      <option value="clip">Custom Clip</option>
+                    </select>
+                  </div>
+
+                  <div class="video-studio-field">
+                    <label for="videoStudioFps">Frame Rate</label>
+                    <select id="videoStudioFps" class="form-input">
+                      <option value="60" selected>60 FPS (Smooth)</option>
+                      <option value="30">30 FPS (Faster)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div id="videoStudioClipRow" class="video-studio-clip-row">
+                  <div class="video-studio-grid" style="margin-top:0.55rem;">
+                    <div class="video-studio-field" id="videoStudioStartField" style="display:none;">
+                      <label for="videoStudioStartInput">Start Time (mm:ss or sec)</label>
+                      <div class="video-studio-timeline-row">
+                        <input id="videoStudioStartInput" type="text" class="form-input" value="0:00" placeholder="0:00">
+                        <button id="btnVideoStudioSetStartNow" type="button" class="btn-pill video-studio-now-btn">From Preview</button>
+                      </div>
+                    </div>
+
+                    <div class="video-studio-field" id="videoStudioEndField" style="display:none;">
+                      <label for="videoStudioEndInput">End Time (mm:ss or sec)</label>
+                      <div class="video-studio-timeline-row">
+                        <input id="videoStudioEndInput" type="text" class="form-input" value="0:45" placeholder="0:45">
+                        <button id="btnVideoStudioSetEndNow" type="button" class="btn-pill video-studio-now-btn">From Preview</button>
+                      </div>
+                    </div>
+                  </div>
+                  <label id="videoStudioOnlyClipField" class="video-studio-check-row" style="display:none; margin-top:0.45rem;">
+                    <input id="videoStudioOnlyClipLyrics" type="checkbox" checked>
+                    <span>Only show lyrics within the Start–End timeframe</span>
+                  </label>
+                  <div id="videoStudioClipIntroField" class="video-studio-field" style="display:none; margin-top:0.55rem;">
+                    <label for="videoStudioClipIntroFx">Clip Intro Lead-In (1s Before Lyric)</label>
+                    <select id="videoStudioClipIntroFx" class="form-input">
+                      <option value="breath-swell" selected>Warm Breath Swell (Recommended)</option>
+                      <option value="sanctuary-chime">Sanctuary Bell Chime</option>
+                      <option value="cinematic-whoosh">Cinematic Air Whoosh</option>
+                      <option value="off">Direct Start (No Lead-In)</option>
+                    </select>
+                  </div>
+
+                  <div id="videoStudioLyricPickerBox" class="video-studio-lyric-picker" style="display:none;">
+                    <div class="video-studio-lyric-picker-head">
+                      <div style="display:flex; flex-wrap:wrap; gap:0.35rem; align-items:center;">
+                        <button id="btnClipPickStart" type="button" class="btn-pill video-studio-chip active" style="font-size:0.71rem; padding:0.22rem 0.58rem;">1. Pick Start Line</button>
+                        <button id="btnClipPickEnd" type="button" class="btn-pill video-studio-chip" style="font-size:0.71rem; padding:0.22rem 0.58rem;">2. Pick End Line</button>
+                      </div>
+                      <span id="videoStudioClipSpanBadge" style="font-size:0.72rem; color:var(--color-gold); font-weight:700;">Clip: 0:45</span>
+                    </div>
+                    <div id="videoStudioLyricPickerList" class="video-studio-lyric-picker-list"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. Screen Layout & Backdrop Media -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-group-title">2 · Screen Template</div>
+                <div style="display:none;" aria-hidden="true">
+                  <select id="videoStudioTheme" class="form-input">
+                    <option value="theme-apple-kinetic" selected>Kinetic Canvas (Default)</option>
+                    <option value="theme-ethio-classic">1999 Classic</option>
+                    <option value="theme-sacred-player">Sacred Player (Bg + Card)</option>
+                    <option value="theme-minimal-devotion">Minimal Story (Clean Bg)</option>
+                    <option value="theme-live-stage">Live Stage &amp; Wave</option>
+                  </select>
+                </div>
+                <div id="videoStudioScreenGrid" class="video-studio-screen-grid">
+                  <button type="button" class="video-studio-screen-card active" data-screen-theme="theme-apple-kinetic">
+                    <span class="screen-thumb screen-thumb-kinetic" aria-hidden="true"></span>
+                    <span class="screen-card-name">Kinetic Canvas</span>
+                    <span class="screen-card-sub">Disc + Lyrics</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-ethio-classic">
+                    <span class="screen-thumb screen-thumb-classic" aria-hidden="true"></span>
+                    <span class="screen-card-name">1999 Classic</span>
+                    <span class="screen-card-sub">Studio Vinyl</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-sacred-player">
+                    <span class="screen-thumb screen-thumb-sacred" aria-hidden="true"></span>
+                    <span class="screen-card-name">Sacred Player</span>
+                    <span class="screen-card-sub">Bg + Player Card</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-minimal-devotion">
+                    <span class="screen-thumb screen-thumb-minimal" aria-hidden="true"></span>
+                    <span class="screen-card-name">Minimal Story</span>
+                    <span class="screen-card-sub">Clean Full Bg</span>
+                  </button>
+                  <button type="button" class="video-studio-screen-card" data-screen-theme="theme-live-stage">
+                    <span class="screen-thumb screen-thumb-stage" aria-hidden="true"></span>
+                    <span class="screen-card-name">Live Stage</span>
+                    <span class="screen-card-sub">Photo + Wave</span>
+                  </button>
+                </div>
+
+                <div id="videoStudioBgCard" class="video-studio-subpanel">
+                  <div class="video-studio-bg-head">
+                    <span class="video-studio-section-label" style="margin:0;">Backdrop Photo or Video</span>
+                    <span id="videoStudioBgContextHint" style="font-size:0.71rem; color:var(--color-text-dim);">Used by Sacred Player, Minimal Story &amp; Live Stage</span>
+                  </div>
+                  <div id="videoStudioBgChips" class="video-studio-chip-row">
+                    <button type="button" class="btn-pill video-studio-chip active" data-bg-preset="auto">Song Cover</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="candlelight">Warm Candle</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="midnight-cross">Midnight Cross</button>
+                    <button type="button" class="btn-pill video-studio-chip" data-bg-preset="warm-gold">Golden Glow</button>
+                    <button id="btnVideoStudioPickBg" type="button" class="btn-pill video-studio-chip-upload">+ Pick Photo / Video</button>
+                    <input id="videoStudioBgFileInput" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden>
+                  </div>
+                  <div id="videoStudioBgFileChip" class="video-studio-bg-file-chip" style="display:none;">
+                    <span id="videoStudioBgFileName" style="min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                    <button id="btnVideoStudioClearBg" type="button" class="btn-pill" style="padding:0.18rem 0.55rem; font-size:0.72rem;">Remove</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3. Audio Mood / TikTok FX -->
+              <div class="video-studio-setup-card">
+                <div class="video-studio-bg-head">
+                  <div class="video-studio-group-title" style="margin:0;">3 · Audio Mood &amp; FX</div>
+                  <span id="videoStudioAudioFxSummary" style="font-size:0.72rem; color:var(--color-gold); font-weight:600;">Original Master • 1.00x</span>
+                </div>
+                <div id="videoStudioAudioFxChips" class="video-studio-chip-row">
+                  <button type="button" class="btn-pill video-studio-chip active" data-audio-fx="original">Original</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="slowed-reverb">Slowed + Reverb</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="sacred-reverb">Sanctuary Reverb</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="choir-clarity">Choir Clarity</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="8d-ethereal">8D Spatial</button>
+                  <button type="button" class="btn-pill video-studio-chip" data-audio-fx="sped-up">Uplifting (1.12x)</button>
+                </div>
+
+                <div id="videoStudioStemPanel" class="video-studio-subpanel">
+                  <div class="video-studio-bg-head">
+                    <span class="video-studio-section-label" style="margin:0;">Audio Track Mode</span>
+                    <span id="videoStudioStemBadge" style="font-size:0.71rem; color:var(--color-text-dim); font-weight:600;">Original Mix</span>
+                  </div>
+                  <div id="videoStudioStemModeChips" class="video-studio-stem-segmented" role="group" aria-label="Audio track mode">
+                    <button type="button" class="video-studio-stem-seg-btn active" data-stem-mode="full">Original Mix</button>
+                    <button type="button" class="video-studio-stem-seg-btn" data-stem-mode="vocals">Vocals Only</button>
+                    <button type="button" class="video-studio-stem-seg-btn" data-stem-mode="instrumental">Instrumental Only</button>
+                  </div>
+                  <div id="videoStudioStemProgressWrap" class="video-studio-stem-progress" style="display:none;">
+                    <div class="video-studio-stem-progress-header">
+                      <span id="videoStudioStemStatus" style="font-size:0.72rem; color:var(--color-text-dim);">Preparing stems...</span>
+                      <span id="videoStudioStemProgressPct" class="video-studio-stem-pct-badge">0%</span>
+                    </div>
+                    <div class="video-studio-stem-progress-track">
+                      <div id="videoStudioStemProgressBar" class="video-studio-stem-progress-fill" style="width:0%;"></div>
+                    </div>
+                  </div>
+                  <div id="videoStudioStemErrorWrap" class="video-studio-stem-error" style="display:none;">
+                    <span id="videoStudioStemErrorText" style="flex:1; min-width:0;">Stem separation failed.</span>
+                    <button id="btnVideoStudioStemRetry" type="button" class="btn-pill btn-danger-pill" style="font-size:0.71rem; padding:0.24rem 0.62rem;">Retry</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 4. Live Canvas Frame Preview -->
+              <div id="videoStudioPreviewSection" class="video-studio-preview-box">
+                <div class="video-studio-preview-header">
+                  <span>4 · Live Preview</span>
+                  <div style="display:flex; align-items:center; gap:0.5rem;">
+                    <span id="videoStudioPreviewSizeLabel" style="color:var(--color-text-dim); font-weight:500;">1080 × 1920 • 9:16</span>
+                    <button id="btnVideoStudioFullscreenPreview" type="button" class="btn-pill" style="font-size:0.7rem; padding:0.22rem 0.56rem;">Fullscreen</button>
+                  </div>
+                </div>
+                <div id="videoStudioPreviewStage" class="video-studio-preview-stage is-vertical">
+                  <div class="video-studio-audio-lead-side is-left">
+                    <button id="btnVideoStudioAudioBack1" type="button" class="btn-pill video-studio-lead-btn">‹ 1s</button>
+                    <button id="btnVideoStudioAudioBack5" type="button" class="btn-pill video-studio-lead-btn">« 5s</button>
+                  </div>
+                  <canvas id="videoStudioPreviewCanvas" class="video-studio-preview-canvas"></canvas>
+                  <div class="video-studio-audio-lead-side is-right">
+                    <button id="btnVideoStudioAudioFwd1" type="button" class="btn-pill video-studio-lead-btn">1s ›</button>
+                    <button id="btnVideoStudioAudioFwd5" type="button" class="btn-pill video-studio-lead-btn">5s »</button>
+                  </div>
+                </div>
+                <div id="videoStudioAudioLeadBar" class="video-studio-audio-lead-bar">
+                  <span id="videoStudioAudioLeadBadge" class="video-studio-audio-lead-badge">Audio Start: -1.0s before start lyric</span>
+                  <button id="btnVideoStudioAudioLeadReset" type="button" class="btn-pill video-studio-lead-reset-btn">Reset 1s</button>
+                </div>
+                <div class="video-studio-preview-controls">
+                  <button id="btnVideoStudioPlayPreview" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.32rem 0.7rem;">Play Preview</button>
+                  <button id="btnVideoStudioAuditionAudio" type="button" class="btn-pill" style="font-size:0.72rem; padding:0.3rem 0.62rem;">Sound: Off</button>
+                  <input id="videoStudioPreviewScrubber" type="range" min="0" max="1000" value="0" class="video-studio-preview-slider">
+                  <span id="videoStudioPreviewTimeLabel" style="font-size:0.74rem; color:var(--color-text-dim); min-width:58px; text-align:right;">0:00</span>
+                </div>
+              </div>
+
+              <!-- 5. Fine-Tune Video, Typography & Audio Settings -->
+              <details id="videoStudioOptionsDetails" class="render-history-details">
+                <summary class="render-history-summary">Fine-Tune Video, Typography &amp; Audio</summary>
+                <div class="video-studio-options-body">
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Hook, Outro &amp; Branding</div>
+                    <div class="video-studio-field" style="margin-bottom:0.5rem;">
+                      <label for="videoStudioHookText">Optional Intro Hook Banner</label>
+                      <input id="videoStudioHookText" type="text" class="form-input" maxlength="90" placeholder="e.g. Wait for the chorus ✨">
+                    </div>
+                    <div class="video-studio-checks-grid">
+                      <label class="video-studio-check-row"><input id="videoStudioShowWatermark" type="checkbox" checked><span>ELM @EthioLyricsMedia Tag</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioEndCard" type="checkbox" checked><span>Bilingual Outro Card</span></label>
+                      <label id="videoStudioAlbumPillRow" class="video-studio-check-row"><input id="videoStudioShowAlbumPill" type="checkbox" checked><span>Album | Year Pill (16:9 Disc)</span></label>
+                    </div>
+                  </div>
+
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Typography &amp; Lyrics</div>
+                    <div class="video-studio-grid">
+                      <div class="video-studio-field">
+                        <label for="videoStudioFontStyle">Amharic Display Font</label>
+                        <select id="videoStudioFontStyle" class="form-input">
+                          <option value="poster-black" selected>Poster Black (Viral Bold)</option>
+                          <option value="sacred-serif">Sacred Serif (Noto Serif)</option>
+                          <option value="manuscript">Manuscript (Abyssinica SIL)</option>
+                          <option value="modern">Modern Sans (Clean)</option>
+                        </select>
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioLyricSize">Lyric Size</label>
+                        <select id="videoStudioLyricSize" class="form-input">
+                          <option value="auto" selected>Auto (9:16 Boosted)</option>
+                          <option value="standard">Standard</option>
+                          <option value="large">Large</option>
+                          <option value="xlarge">Extra Large</option>
+                          <option value="compact">Compact</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label id="videoStudioShowLyricsRow" class="video-studio-check-row"><input id="videoStudioShowLyrics" type="checkbox" checked><span>Show Synced Lyrics Overlay</span></label>
+                      <label id="videoStudioPreRollStarRow" class="video-studio-check-row"><input id="videoStudioPreRollStar" type="checkbox" checked><span>Intro Star Cue Before Lyrics (✦)</span></label>
+                      <label id="videoStudioTwoToneRow" class="video-studio-check-row"><input id="videoStudioTwoToneLyrics" type="checkbox" checked><span>Two-Tone Gold + White Lyrics</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioLineSweep" type="checkbox" checked><span>Active Lyric Progress Sweep</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioHighContrast" type="checkbox" checked><span>High-Contrast Lyric Shadow</span></label>
+                    </div>
+                  </div>
+
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Backdrop &amp; Visual Effects</div>
+                    <div class="video-studio-grid-3">
+                      <div id="videoStudioTextPosField" class="video-studio-field">
+                        <label for="videoStudioTextPosition">Lyric Placement</label>
+                        <select id="videoStudioTextPosition" class="form-input">
+                          <option value="auto" selected>Smart Auto</option>
+                          <option value="upper">Upper Third</option>
+                          <option value="middle">Center</option>
+                          <option value="lower">Lower Third</option>
+                        </select>
+                      </div>
+                      <div id="videoStudioScrimField" class="video-studio-field">
+                        <label for="videoStudioScrimLevel">Backdrop Dimming</label>
+                        <select id="videoStudioScrimLevel" class="form-input">
+                          <option value="light">Light &amp; Bright</option>
+                          <option value="balanced" selected>Balanced</option>
+                          <option value="moody">Moody Dark</option>
+                        </select>
+                      </div>
+                      <div id="videoStudioProgressBarField" class="video-studio-field">
+                        <label for="videoStudioProgressBar">Progress Bar (Disc)</label>
+                        <select id="videoStudioProgressBar" class="form-input">
+                          <option value="auto" selected>Auto (16:9 Only)</option>
+                          <option value="on">Always On</option>
+                          <option value="off">Off</option>
+                        </select>
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioLocalResolution">Device GPU Quality</label>
+                        <select id="videoStudioLocalResolution" class="form-input">
+                          <option value="1080p" selected>1080p Full HD (Best)</option>
+                          <option value="720p">720p Fast (2x Quicker)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label id="videoStudioKenBurnsRow" class="video-studio-check-row"><input id="videoStudioKenBurns" type="checkbox" checked><span>Slow Photo Zoom (Ken Burns)</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioAudioReactive" type="checkbox" checked><span>Audio-Reactive Pulse &amp; Glow</span></label>
+                      <label id="videoStudioSpectrumRingRow" class="video-studio-check-row"><input id="videoStudioSpectrumRing" type="checkbox" checked><span>Vinyl Spectrum Ring</span></label>
+                      <label id="videoStudioClassicBeaconRow" class="video-studio-check-row"><input id="videoStudioClassicBroadcast" type="checkbox" checked><span>1999 Classic Studio Beacon</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioParticles" type="checkbox" checked><span>Floating Ambient Particles</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioFilmGrain" type="checkbox" checked><span>Anti-Banding Film Grain</span></label>
+                    </div>
+                  </div>
+
+                  <div class="video-studio-option-group">
+                    <div class="video-studio-group-title">Audio FX &amp; Mastering</div>
+                    <div class="video-studio-grid-3">
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioSpeed">Speed (<span id="videoStudioAudioSpeedLabel">1.00x</span>)</label>
+                        <input id="videoStudioAudioSpeed" type="range" min="0.75" max="1.25" step="0.01" value="1.00" class="video-studio-preview-slider" style="margin:0.45rem 0;">
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioReverb">Reverb Space</label>
+                        <select id="videoStudioAudioReverb" class="form-input">
+                          <option value="none" selected>None (Dry)</option>
+                          <option value="room">Warm Room</option>
+                          <option value="cathedral">Cathedral Hall</option>
+                          <option value="deep">Deep Sanctuary</option>
+                        </select>
+                      </div>
+                      <div class="video-studio-field">
+                        <label for="videoStudioAudioWarmth">Vocal Warmth / EQ</label>
+                        <select id="videoStudioAudioWarmth" class="form-input">
+                          <option value="flat" selected>Flat (Original)</option>
+                          <option value="analog">Analog Warmth</option>
+                          <option value="choir">Choir Clarity</option>
+                          <option value="bass">Deep Sub Warmth</option>
+                          <option value="bright">Bright Praise</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="video-studio-checks-grid" style="margin-top:0.5rem;">
+                      <label class="video-studio-check-row"><input id="videoStudioAudioPitchShift" type="checkbox"><span>Shift Pitch with Speed</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioAudio8d" type="checkbox"><span>8D Spatial Headphone Pan</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioNormalizeAudio" type="checkbox" checked><span>Normalize Audio (-14 LUFS)</span></label>
+                      <label class="video-studio-check-row"><input id="videoStudioSmoothFades" type="checkbox" checked><span>Smooth Audio Fade In/Out</span></label>
+                    </div>
+                  </div>
+
+                  <div style="display:flex; justify-content:flex-end;">
+                    <button id="btnVideoStudioResetPrefs" type="button" class="btn-pill" style="font-size:0.74rem; padding:0.28rem 0.72rem; color:var(--color-text-dim);">Reset All Settings to Default</button>
+                  </div>
+                </div>
+              </details>
+
+              <div id="videoStudioEstimateBanner" class="video-studio-estimate-banner">
+                <span id="videoStudioEstimateText">Est. ~25–55s in cloud</span>
+                <span id="videoStudioGpuBadge" style="font-size:0.71rem; color:#6ee7b7; font-weight:600; display:none;"></span>
+              </div>
+
+              <div class="video-studio-actions">
+                <span id="videoStudioStatusMsg" style="font-size:0.78rem; color:var(--color-text-dim);">
+                  Render directly on your phone/PC GPU (zero upload) or dispatch to Cloud.
+                </span>
+                <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                  <button id="btnVideoStudioCopyCaption" type="button" class="btn-pill" style="font-size:0.78rem;">Copy Caption</button>
+                  <button id="btnRefreshCloudRenders" type="button" class="btn-pill" style="font-size:0.8rem;">Refresh</button>
+                  <button id="btnCancelLocalRender" type="button" class="btn-pill btn-danger-pill" style="display:none; font-size:0.8rem;">Cancel GPU Render</button>
+                  <button id="btnStartCloudRender" type="button" class="btn-pill" style="font-size:0.82rem; padding:0.5rem 0.95rem;">Render in Cloud</button>
+                  <button id="btnStartLocalRender" type="button" class="btn-primary" style="font-size:0.82rem; padding:0.5rem 1.05rem;">Render on Device (GPU)</button>
+                </div>
+              </div>
+
+              <div id="videoStudioOngoingSection" style="display:none; flex-direction:column; gap:0.45rem;">
+                <div class="render-section-heading">Ongoing Renders</div>
+                <div id="videoStudioOngoingList" class="render-jobs-list"></div>
+              </div>
+
+              <div id="videoStudioReadySection" style="display:flex; flex-direction:column; gap:0.45rem;">
+                <div class="render-section-heading">Ready MP4 Videos</div>
+                <div id="videoStudioLocalReadyList" class="render-jobs-list" style="display:none;"></div>
+                <div id="videoStudioReadyList" class="render-jobs-list">
+                  <div style="font-size:0.8rem; color:var(--color-text-dim); padding:0.35rem 0;">Click Refresh to load ready MP4 downloads.</div>
+                </div>
+              </div>
+
+              <details id="videoStudioHistoryDetails" class="render-history-details">
+                <summary id="videoStudioHistorySummary" class="render-history-summary">Workflow Runs &amp; ZIP Archives (0)</summary>
+                <div id="videoStudioHistoryList" class="render-jobs-list" style="margin-top:0.55rem;"></div>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. R2 STORAGE -->
+        <section id="view-storage" class="admin-view">
+          <div class="r2-info-banner">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+              <div style="flex:1; min-width:220px;">
+                <div style="font-weight:600; font-size:0.9rem; color:#fff; display:flex; align-items:center; gap:0.4rem;">
+                  <span>Cloudflare R2 Bucket:</span>
+                  <span style="color:#f4a261;">ethio-lyrics-media</span>
+                </div>
+                <div id="r2StorageUsageText" style="font-size:0.78rem; color:var(--color-text-dim); margin-top:0.2rem;">
+                  Checking R2 bucket usage &amp; orphans...
+                </div>
+                <div id="r2StorageProgressBar" class="r2-storage-bar" aria-hidden="true">
+                  <div id="r2StorageProgressFill" class="r2-storage-bar-fill" style="width:0%;"></div>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                <button id="btnRefreshR2Stats" class="btn-pill" type="button" style="font-size:0.76rem; padding:0.38rem 0.8rem;">Scan R2</button>
+                <button id="btnOpenR2Cleaner" class="btn-pill" type="button" style="font-size:0.76rem; padding:0.38rem 0.8rem; display:none;">Inspect &amp; Clean</button>
+                <button id="btnCleanR2Orphans" class="btn-pill btn-danger-pill" type="button" style="font-size:0.76rem; padding:0.38rem 0.8rem; display:none;">Clean Orphans</button>
+              </div>
+            </div>
+
+            <div id="r2CleanerDrawer" class="r2-cleaner-drawer" style="display:none;">
+              <div class="r2-cleaner-toolbar">
+                <div id="r2CleanerFilters" class="r2-cleaner-filters"></div>
+                <div class="r2-cleaner-controls">
+                  <input id="r2CleanerSearch" type="search" class="r2-cleaner-search" placeholder="Filter by file or key..." autocomplete="off">
+                  <select id="r2CleanerSort" class="r2-cleaner-sort" aria-label="Sort R2 files">
+                    <option value="size-desc">Largest First</option>
+                    <option value="age-desc">Oldest First</option>
+                    <option value="age-asc">Newest First</option>
+                    <option value="name-asc">Name (A-Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="r2-cleaner-quick-actions">
+                <button id="btnR2SelectSafeJunk" class="btn-pill r2-quick-btn" type="button">Select Safe Junk</button>
+                <button id="btnR2SelectOld7d" class="btn-pill r2-quick-btn" type="button">Select &gt; 7 Days</button>
+                <button id="btnR2SelectVisible" class="btn-pill r2-quick-btn" type="button">Select All Shown</button>
+                <button id="btnR2ClearSelection" class="btn-pill r2-quick-btn" type="button">Clear</button>
+              </div>
+
+              <div id="r2CleanerList" class="r2-cleaner-list"></div>
+
+              <div class="r2-cleaner-footer">
+                <div id="r2CleanerSelectionSummary" class="r2-cleaner-summary">0 files selected (0 B)</div>
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                  <button id="btnCloseR2Cleaner" class="btn-pill" type="button" style="font-size:0.74rem; padding:0.32rem 0.7rem;">Close</button>
+                  <button id="btnR2DeleteSelected" class="btn-pill btn-danger-pill" type="button" style="font-size:0.74rem; padding:0.35rem 0.85rem;" disabled>Delete Selected</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Storage Breakdown by Folder</h2>
+            </div>
+            <div id="r2PrefixBreakdownGrid" class="kpi-grid"></div>
+          </div>
+        </section>
+
+        <!-- 8. SITE CONTROLS -->
+        <section id="view-controls" class="admin-view">
+          <form id="formSiteControls" class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Website Controls &amp; Feature Flags</h2>
+              <button id="btnSaveSiteControls" type="submit" class="btn-primary">Save Settings</button>
+            </div>
+
+            <div class="two-col-grid">
+              <div class="video-studio-option-group">
+                <div class="video-studio-group-title">Announcement Banner (Main WebApp)</div>
+                <label class="video-studio-check-row">
+                  <input id="ctrlAnnouncementEnabled" type="checkbox">
+                  <span>Show Announcement Banner to Listeners</span>
+                </label>
+                <div class="video-studio-field">
+                  <label for="ctrlAnnouncementType">Banner Style</label>
+                  <select id="ctrlAnnouncementType" class="form-select">
+                    <option value="gold">Gold Spotlight</option>
+                    <option value="info">Info Blue</option>
+                    <option value="warning">Warning / Alert</option>
+                  </select>
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlAnnouncementText">Announcement Message</label>
+                  <textarea id="ctrlAnnouncementText" class="form-textarea" maxlength="500" placeholder="e.g. New Meskel Mezmurs added to the catalog!"></textarea>
+                </div>
+                <div class="video-studio-field">
+                  <label for="ctrlAnnouncementLink">Optional Link URL</label>
+                  <input id="ctrlAnnouncementLink" type="url" class="form-input" maxlength="500" placeholder="https://...">
+                </div>
+              </div>
+
+              <div class="video-studio-option-group">
+                <div class="video-studio-group-title">Platform Toggles &amp; Maintenance</div>
+                <label class="video-studio-check-row">
+                  <input id="ctrlMaintenanceMode" type="checkbox">
+                  <span>Maintenance Mode Notice</span>
+                </label>
+                <div class="video-studio-field">
+                  <label for="ctrlMaintenanceMessage">Maintenance Notice Text</label>
+                  <input id="ctrlMaintenanceMessage" type="text" class="form-input" maxlength="500" placeholder="ELM is undergoing brief maintenance...">
+                </div>
+                <label class="video-studio-check-row">
+                  <input id="ctrlEnableSubmissions" type="checkbox" checked>
+                  <span>Allow Community Song &amp; Edit Submissions</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlEnablePartyMode" type="checkbox" checked>
+                  <span>Allow Cloud Listen Together Rooms</span>
+                </label>
+                <label class="video-studio-check-row">
+                  <input id="ctrlEnableStemSeparation" type="checkbox" checked>
+                  <span>Enable AI Stem Separation</span>
+                </label>
+                <div class="video-studio-field">
+                  <label for="ctrlFeaturedTrackId">Featured Track Override (Optional)</label>
+                  <select id="ctrlFeaturedTrackId" class="form-select">
+                    <option value="">Auto (Recommendation Engine)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Publish / Edit Catalog Track -->
+  <div id="adminTrackModal" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="adminTrackModalTitle" style="margin:0; font-size:1.05rem;">Publish New Mezmur</h3>
+        <button type="button" class="modal-close-btn" data-close="adminTrackModal">&times;</button>
+      </div>
+      <form id="formAdminTrack" class="modal-body">
+        <div class="video-studio-grid">
+          <div class="video-studio-field">
+            <label for="trkTitle">Title (Amharic / Primary) *</label>
+            <input id="trkTitle" type="text" class="form-input" required>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkTitleEn">English / Phonetic Title</label>
+            <input id="trkTitleEn" type="text" class="form-input">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkArtist">Zemari / Choir *</label>
+            <input id="trkArtist" type="text" class="form-input" required>
+          </div>
+          <div class="video-studio-field">
+            <label for="trkArtistEn">Zemari (English)</label>
+            <input id="trkArtistEn" type="text" class="form-input">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkAlbum">Collection / Album</label>
+            <input id="trkAlbum" type="text" class="form-input" placeholder="Single">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkGenre">Hymn Category / Genre</label>
+            <input id="trkGenre" type="text" class="form-input" placeholder="e.g. ምስጋና / Praise">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkSeason">Liturgical Season</label>
+            <input id="trkSeason" type="text" class="form-input">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkZema">Zema Mode</label>
+            <input id="trkZema" type="text" class="form-input">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkLanguage">Language</label>
+            <input id="trkLanguage" type="text" class="form-input" placeholder="Amharic">
+          </div>
+          <div class="video-studio-field">
+            <label for="trkYear">Release Year</label>
+            <input id="trkYear" type="text" class="form-input" placeholder="2026">
+          </div>
+        </div>
+
+        <div class="video-studio-field">
+          <label for="trkAudioUrl">R2 Audio URL (or upload file below)</label>
+          <div class="video-studio-timeline-row">
+            <input id="trkAudioUrl" type="url" class="form-input" placeholder="https://pub-...r2.dev/tracks/...">
+            <button id="btnTrkUploadAudio" type="button" class="btn-pill" style="white-space:nowrap;">Upload Audio</button>
+            <input id="trkAudioFile" type="file" accept="audio/*" hidden>
+          </div>
+        </div>
+
+        <div class="video-studio-field">
+          <label for="trkCoverUrl">Cover Artwork URL (or upload image below)</label>
+          <div class="video-studio-timeline-row">
+            <input id="trkCoverUrl" type="text" class="form-input" placeholder="brand/elm-default-cover.svg">
+            <button id="btnTrkUploadCover" type="button" class="btn-pill" style="white-space:nowrap;">Upload Cover</button>
+            <input id="trkCoverFile" type="file" accept="image/*" hidden>
+          </div>
+        </div>
+
+        <div class="video-studio-field">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label for="trkLrc">Synchronized LRC Lyrics</label>
+            <button id="btnTrkUploadLrc" type="button" class="btn-pill" style="font-size:0.72rem; padding:0.2rem 0.55rem;">Load .lrc File</button>
+            <input id="trkLrcFile" type="file" accept=".lrc,.txt" hidden>
+          </div>
+          <textarea id="trkLrc" class="form-textarea" rows="6" placeholder="[00:10.00] ..."></textarea>
+        </div>
+
+        <div id="trkModalStatus" class="data-sub" style="display:none; color:var(--color-gold);"></div>
+
+        <div style="display:flex; justify-content:flex-end; gap:0.6rem;">
+          <button type="button" class="btn-pill" data-close="adminTrackModal">Cancel</button>
+          <button id="btnSaveAdminTrack" type="submit" class="btn-primary">Save to Catalog</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Artist / Album -->
+  <div id="adminEntityModal" class="modal-overlay">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-header">
+        <h3 id="adminEntityModalTitle" style="margin:0; font-size:1.05rem;">Edit Entity</h3>
+        <button type="button" class="modal-close-btn" data-close="adminEntityModal">&times;</button>
+      </div>
+      <form id="formAdminEntity" class="modal-body">
+        <div class="video-studio-field">
+          <label for="entName">Name / Title *</label>
+          <input id="entName" type="text" class="form-input" required>
+        </div>
+        <div id="entNameEnField" class="video-studio-field">
+          <label for="entNameEn">English Name</label>
+          <input id="entNameEn" type="text" class="form-input">
+        </div>
+        <div id="entBioField" class="video-studio-field">
+          <label for="entBio">Bio / Ministry Affiliation</label>
+          <textarea id="entBio" class="form-textarea" rows="3"></textarea>
+        </div>
+        <div id="entYearField" class="video-studio-field" style="display:none;">
+          <label for="entYear">Release Year</label>
+          <input id="entYear" type="text" class="form-input">
+        </div>
+        <div class="video-studio-field">
+          <label for="entCoverUrl">Cover / Photo URL</label>
+          <div class="video-studio-timeline-row">
+            <input id="entCoverUrl" type="text" class="form-input">
+            <button id="btnEntUploadCover" type="button" class="btn-pill" style="white-space:nowrap;">Upload Photo</button>
+            <input id="entCoverFile" type="file" accept="image/*" hidden>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.6rem;">
+          <button type="button" class="btn-pill" data-close="adminEntityModal">Cancel</button>
+          <button id="btnSaveAdminEntity" type="submit" class="btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

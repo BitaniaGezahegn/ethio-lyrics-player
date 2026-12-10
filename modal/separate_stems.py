@@ -96,16 +96,16 @@ def _find_stem_files(output_dir: Path) -> tuple[Path, Path]:
     for file_path in sorted(output_dir.iterdir()):
         if not file_path.is_file():
             continue
-        name = file_path.name
-        if "(Vocals)" in name:
+        lower_name = file_path.name.lower()
+        if "(vocals)" in lower_name:
             vocals_path = file_path
-        elif "(Instrumental)" in name:
+        elif any(tag in lower_name for tag in ("(instrumental)", "(other)", "(no_vocals)", "(accompaniment)")):
             instrumental_path = file_path
 
     if not vocals_path or not instrumental_path:
         produced = [p.name for p in output_dir.iterdir()] if output_dir.exists() else []
         raise RuntimeError(
-            f"Expected both (Vocals) and (Instrumental) stems, found: {produced}"
+            f"Expected both vocals and instrumental stems, found: {produced}"
         )
     return vocals_path, instrumental_path
 
