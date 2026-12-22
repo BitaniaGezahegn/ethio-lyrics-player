@@ -192,7 +192,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.3.2';
-    this.cacheVersion = 'v126';
+    this.cacheVersion = 'v127';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -2426,6 +2426,7 @@ class LyricsApp {
       if (this.guestSync) {
         this.guestSync.notifyPlaying();
       }
+      this._scheduleNextTrackPrefetch();
     };
 
     this.player.onSeeked = () => {
@@ -2519,6 +2520,14 @@ class LyricsApp {
     };
 
     this.player.onTimeUpdate = (currentTime, duration) => {
+      // When the screen is off / tab is hidden, skip ALL DOM, lyric, scrubber & localStorage work
+      // so the backgrounded main thread never starves audio decoding.
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (this.currentTrack && this.player.isPlaying) {
+          this.player.updateMediaSessionPosition(currentTime, duration, this.player.getEffectivePlaybackRate());
+        }
+        return;
+      }
       if (!this.isScrubbing) {
         this.updateTimeline(currentTime, duration);
       }
@@ -2540,6 +2549,27 @@ class LyricsApp {
         }
       }
     };
+
+    if (!this._visibilitySyncBound && typeof document !== 'undefined') {
+      this._visibilitySyncBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!this.currentTrack) return;
+        const t = this.player ? this.player.currentTime : 0;
+        const dur = this.player ? this.player.duration : 0;
+        if (document.hidden) {
+          if (this.player?.isPlaying) {
+            Storage.setLastPositionSec(t);
+            Storage.saveTrackProgress(this.currentTrack.id, t, dur);
+          }
+          return;
+        }
+        if (!this.isScrubbing) this.updateTimeline(t, dur);
+        if (this.currentView === 'stage' || this.currentView === 'lyrics') {
+          this.syncLyrics(t, true, false);
+        }
+        this._updateLiveLyricSnippets(t);
+      });
+    }
 
     this.player.onDurationChange = (duration) => {
       if (this.currentTrack && duration > 0) {
@@ -10503,6 +10533,34 @@ class LyricsApp {
     this.initPlaybackModeUI();
     const label = this.repeatMode === 'one' ? 'Repeat 1 (Track)' : (this.repeatMode === 'all' ? 'Repeat All (Queue)' : 'Repeat OFF');
     this.showToast(`Repeat: ${label} 🔁`);
+  }
+
+  _scheduleNextTrackPrefetch() {
+    if (this._nextPrefetchTimer) {
+      clearTimeout(this._nextPrefetchTimer);
+      this._nextPrefetchTimer = null;
+    }
+    if (!this.player || typeof this.player.prefetchTrack !== 'function') return;
+    if (this.repeatMode === 'one') return;
+    this._nextPrefetchTimer = setTimeout(() => {
+      this._nextPrefetchTimer = null;
+      if (!this.player?.isPlaying) return;
+      let nextTrack = null;
+      if (this.queue.length > 0 && this.queueIndex < this.queue.length - 1) {
+        nextTrack = this.queue[this.queueIndex + 1];
+      } else if (this.queue.length > 0 && this.repeatMode === 'all') {
+        nextTrack = this.queue[0];
+      } else {
+        const all = [...this.publicTracks, ...this.tracks];
+        if (all.length > 1 && this.currentTrack) {
+          const idx = all.findIndex((t) => t.id === this.currentTrack.id);
+          if (idx >= 0) nextTrack = all[(idx + 1) % all.length];
+        }
+      }
+      if (nextTrack && (!this.currentTrack || nextTrack.id !== this.currentTrack.id)) {
+        this.player.prefetchTrack(nextTrack).catch(() => {});
+      }
+    }, 1500);
   }
 
   async playNextTrack() {

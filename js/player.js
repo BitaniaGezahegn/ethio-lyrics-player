@@ -1,8 +1,15 @@
 import { LyricsParser } from './lyrics-parser.js';
 import { AudioEqualizer } from './utils/audio-eq.js';
 
+const AUDIO_STREAM_CACHE_NAME = 'elm-audio-stream-cache-v1';
+const MAX_CACHED_AUDIO_TRACKS = 12;
+const MAX_MEMORY_BLOB_TRACKS = 3;
+const MAX_CACHEABLE_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
+
 /**
- * Audio Engine: Handles HTML5 Audio playback + Web Audio API synthesizer fallback
+ * Audio Engine: Handles HTML5 Audio playback, rolling Cache API + in-memory
+ * prefetch for stutter-free screen-off background playback, MediaSession state,
+ * and Web Audio API synthesizer fallback (demo only).
  */
 export class AudioPlayer {
   constructor() {
@@ -36,9 +43,13 @@ export class AudioPlayer {
     this.onError = null;
     this.isBuffering = false;
     this._isBlobUrl = false;
+    this._blobObjectUrl = null;
     this._corsFallbackTried = false;
     this._wantedPlayOnLoad = false;
     this._lastPositionStateMs = 0;
+    this._activeTrackLoadToken = 0;
+    this._memoryBlobCache = new Map(); // canonicalUrl -> Blob (LRU, max 3 tracks for instant sync swap)
+    this._inflightPrefetches = new Map(); // canonicalUrl -> Promise<Blob|null>
 
     // CORS-safe 5-band Equalizer & Mastering FX
     this.equalizer = new AudioEqualizer();
@@ -56,6 +67,178 @@ export class AudioPlayer {
     this._bufferingTimer = null;
 
     this.initAudioListeners();
+    this._initVisibilityHandler();
+  }
+
+  _initVisibilityHandler() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        // Screen off / backgrounded: stop RAF ticker so zero frames pile up;
+        // native timeupdate handles lightweight MediaSession position updates.
+        this._stopRafTicker();
+        return;
+      }
+      if (this.isPlaying && !this.isSynthetic) {
+        if (this.equalizer?.audioCtx?.state === 'suspended') {
+          this.equalizer.audioCtx.resume().catch(() => {});
+        }
+        this._startRafTicker();
+        this.currentTime = this.audioElement?.currentTime || this.currentTime;
+        if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime, this.duration);
+      }
+    });
+  }
+
+  _setMediaSessionPlaybackState(state) {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = state;
+    } catch {}
+  }
+
+  _isCacheableAudioUrl(streamUrl) {
+    if (!streamUrl || typeof streamUrl !== 'string') return false;
+    if (/^(blob|data):/i.test(streamUrl)) return false;
+    if (streamUrl.includes('.r2.dev/')) return true;
+    try {
+      if (typeof window !== 'undefined' && window.location) {
+        const parsed = new URL(streamUrl, window.location.origin);
+        return parsed.origin === window.location.origin;
+      }
+    } catch {}
+    return false;
+  }
+
+  _canBackgroundPrefetch() {
+    try {
+      const conn = typeof navigator !== 'undefined' ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection) : null;
+      if (conn && conn.saveData) return false;
+    } catch {}
+    return true;
+  }
+
+  _rememberMemoryBlob(streamUrl, blob) {
+    if (!streamUrl || !blob) return;
+    if (this._memoryBlobCache.has(streamUrl)) {
+      this._memoryBlobCache.delete(streamUrl);
+    }
+    this._memoryBlobCache.set(streamUrl, blob);
+    while (this._memoryBlobCache.size > MAX_MEMORY_BLOB_TRACKS) {
+      const oldestKey = this._memoryBlobCache.keys().next().value;
+      this._memoryBlobCache.delete(oldestKey);
+    }
+  }
+
+  async _matchCachedAudioBlob(streamUrl) {
+    if (!streamUrl) return null;
+    if (this._memoryBlobCache.has(streamUrl)) {
+      const mem = this._memoryBlobCache.get(streamUrl);
+      this._rememberMemoryBlob(streamUrl, mem);
+      return mem;
+    }
+    if (typeof caches === 'undefined') return null;
+    try {
+      const cache = await caches.open(AUDIO_STREAM_CACHE_NAME);
+      const res = await cache.match(streamUrl);
+      if (!res || !res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return null;
+      this._rememberMemoryBlob(streamUrl, blob);
+      return blob;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Prefetch a track's audio into Cache API + 3-track RAM cache so playback and
+   * track transitions work smoothly with zero network stalls when screen is off.
+   */
+  async prefetchTrack(trackOrUrl, { force = false } = {}) {
+    if (typeof fetch !== 'function' || typeof caches === 'undefined') return null;
+    const rawUrl = typeof trackOrUrl === 'string'
+      ? trackOrUrl
+      : (trackOrUrl && !trackOrUrl.audioBlob && !trackOrUrl._audioFile ? trackOrUrl.audioUrl : '');
+    const streamUrl = this._normalizeStreamUrl(rawUrl);
+    if (!streamUrl || !this._isCacheableAudioUrl(streamUrl)) return null;
+    if (!force && !this._canBackgroundPrefetch()) return null;
+
+    if (this._memoryBlobCache.has(streamUrl)) {
+      return this._memoryBlobCache.get(streamUrl);
+    }
+    if (this._inflightPrefetches.has(streamUrl)) {
+      return this._inflightPrefetches.get(streamUrl);
+    }
+
+    const job = (async () => {
+      try {
+        const cache = await caches.open(AUDIO_STREAM_CACHE_NAME);
+        const existing = await cache.match(streamUrl);
+        if (existing && existing.ok) {
+          const blob = await existing.blob();
+          if (blob && blob.size > 0) {
+            this._rememberMemoryBlob(streamUrl, blob);
+            return blob;
+          }
+        }
+        const res = await fetch(streamUrl, { mode: 'cors', credentials: 'omit' });
+        if (!res || !res.ok || res.type === 'opaque') return null;
+        const cl = Number(res.headers.get('content-length') || 0);
+        if (cl > MAX_CACHEABLE_AUDIO_BYTES) return null;
+
+        const copy = res.clone();
+        const blob = await res.blob();
+        if (!blob || blob.size === 0 || blob.size > MAX_CACHEABLE_AUDIO_BYTES) return null;
+
+        await cache.put(streamUrl, copy);
+        const keys = await cache.keys();
+        if (keys.length > MAX_CACHED_AUDIO_TRACKS) {
+          const excess = keys.slice(0, keys.length - MAX_CACHED_AUDIO_TRACKS);
+          await Promise.all(excess.map((k) => cache.delete(k).catch(() => {})));
+        }
+        this._rememberMemoryBlob(streamUrl, blob);
+        return blob;
+      } catch {
+        return null;
+      } finally {
+        this._inflightPrefetches.delete(streamUrl);
+      }
+    })();
+
+    this._inflightPrefetches.set(streamUrl, job);
+    return job;
+  }
+
+  _swapElementToBlobUrl(blob) {
+    if (!blob || !this.audioElement) return;
+    const preserveTime = this._pendingSeekTime !== null
+      ? this._pendingSeekTime
+      : (this.currentTime > 0 ? this.currentTime : null);
+    this._revokeBlobUrl();
+    const objUrl = URL.createObjectURL(blob);
+    this._blobObjectUrl = objUrl;
+    this._isBlobUrl = true;
+    this.audioElement.removeAttribute('crossOrigin');
+    this.audioElement.preload = 'auto';
+    this.audioElement.src = objUrl;
+    this.audioElement.load();
+    if (preserveTime !== null && preserveTime > 0) {
+      this._pendingSeekTime = preserveTime;
+    }
+    this.audioElement.volume = this.volume;
+    const fx = this.equalizer?.fx;
+    const keepPitch = fx ? !fx.shiftPitch : true;
+    if (this.audioElement.preservesPitch !== keepPitch) {
+      this.audioElement.preservesPitch = keepPitch;
+      if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
+      if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
+    }
+    this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
+    if (this.equalizer.hasActiveFx()) {
+      this.equalizer.ensureGraphForElement(this.audioElement, true);
+    }
+    if (this.onBufferUpdate) this.onBufferUpdate(100);
   }
 
   _setBuffering(active, delayMs = 0) {
@@ -154,14 +337,24 @@ export class AudioPlayer {
 
     this.audioElement.addEventListener('play', () => {
       this.isPlaying = true;
-      this._startRafTicker();
+      this._setMediaSessionPlaybackState('playing');
+      if (typeof document === 'undefined' || !document.hidden) {
+        this._startRafTicker();
+      }
       this.updateMediaSessionPosition(this.currentTime, this.duration, this.getEffectivePlaybackRate(), true);
       if (this.onStateChange) this.onStateChange('playing');
     });
 
     this.audioElement.addEventListener('playing', () => {
       this._setBuffering(false);
+      this._setMediaSessionPlaybackState('playing');
       if (this.onPlaying) this.onPlaying();
+    });
+
+    this.audioElement.addEventListener('stalled', () => {
+      if (this.isPlaying && !this.isSynthetic && !this._isBlobUrl) {
+        this._setMediaSessionPlaybackState('playing');
+      }
     });
 
     this.audioElement.addEventListener('seeked', () => {
@@ -177,6 +370,7 @@ export class AudioPlayer {
     this.audioElement.addEventListener('pause', () => {
       this.isPlaying = false;
       this._setBuffering(false);
+      this._setMediaSessionPlaybackState('paused');
       this._stopRafTicker();
       this.updateMediaSessionPosition(this.currentTime, this.duration, this.getEffectivePlaybackRate(), true);
       if (this.onStateChange) this.onStateChange('paused');
@@ -185,6 +379,7 @@ export class AudioPlayer {
     this.audioElement.addEventListener('ended', () => {
       this.isPlaying = false;
       this._setBuffering(false);
+      this._setMediaSessionPlaybackState('none');
       this._stopRafTicker();
       if (this.onEnded) this.onEnded();
       if (this.onStateChange) this.onStateChange('ended');
@@ -283,7 +478,10 @@ export class AudioPlayer {
   }
 
   _revokeBlobUrl() {
-    if (this._isBlobUrl && this.audioUrl) {
+    if (this._blobObjectUrl) {
+      try { URL.revokeObjectURL(this._blobObjectUrl); } catch (e) {}
+      this._blobObjectUrl = null;
+    } else if (this._isBlobUrl && this.audioUrl && this.audioUrl.startsWith('blob:')) {
       try { URL.revokeObjectURL(this.audioUrl); } catch (e) {}
     }
     this._isBlobUrl = false;
@@ -375,32 +573,53 @@ export class AudioPlayer {
       this.loadAudioFile(track._audioFile);
     } else if (track.audioUrl && track.audioUrl.trim()) {
       this._revokeBlobUrl();
+      const loadToken = ++this._activeTrackLoadToken;
       this.isSynthetic = false;
       this.hasAudioSource = true;
       this._corsFallbackTried = false;
       this._wantedPlayOnLoad = false;
       const streamUrl = this._normalizeStreamUrl(track.audioUrl);
       this.audioUrl = streamUrl;
-      const isProdPagesOrigin = typeof window !== 'undefined' && window.location && window.location.origin === 'https://ethio-lyrics-player.pages.dev';
-      if (isProdPagesOrigin && streamUrl.includes('.r2.dev/')) {
-        this.audioElement.crossOrigin = 'anonymous';
+
+      // Fast synchronous path: if Track N+1 was prefetched into RAM cache, play 100% locally
+      // with ZERO network requests even when the phone screen is locked!
+      const memBlob = this._memoryBlobCache.get(streamUrl);
+      if (memBlob) {
+        this._rememberMemoryBlob(streamUrl, memBlob);
+        this._swapElementToBlobUrl(memBlob);
       } else {
-        this.audioElement.removeAttribute('crossOrigin');
-        this._replaceElementIfEqBoundForNonCors();
-      }
-      // Progressive HTTP Range streaming: fetch only metadata until playback starts
-      this.audioElement.preload = 'metadata';
-      this.audioElement.src = streamUrl;
-      this.audioElement.load();
-      this.audioElement.volume = this.volume;
-      const fx = this.equalizer?.fx;
-      const keepPitch = fx ? !fx.shiftPitch : true;
-      this.audioElement.preservesPitch = keepPitch;
-      if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
-      if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
-      this.audioElement.playbackRate = this.getEffectivePlaybackRate();
-      if (this.equalizer.hasActiveFx() && this.isCorsSafeStream()) {
-        this.equalizer.ensureGraphForElement(this.audioElement, true);
+        const isProdPagesOrigin = typeof window !== 'undefined' && window.location && window.location.origin === 'https://ethio-lyrics-player.pages.dev';
+        if (isProdPagesOrigin && streamUrl.includes('.r2.dev/')) {
+          this.audioElement.crossOrigin = 'anonymous';
+        } else {
+          this.audioElement.removeAttribute('crossOrigin');
+          this._replaceElementIfEqBoundForNonCors();
+        }
+        // Progressive HTTP Range streaming: fetch only metadata until playback starts
+        this.audioElement.preload = 'metadata';
+        this.audioElement.src = streamUrl;
+        this.audioElement.load();
+        this.audioElement.volume = this.volume;
+        const fx = this.equalizer?.fx;
+        const keepPitch = fx ? !fx.shiftPitch : true;
+        if (this.audioElement.preservesPitch !== keepPitch) {
+          this.audioElement.preservesPitch = keepPitch;
+          if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
+          if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
+        }
+        this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
+        if (this.equalizer.hasActiveFx() && this.isCorsSafeStream()) {
+          this.equalizer.ensureGraphForElement(this.audioElement, true);
+        }
+
+        // Check persistent Cache API in background and upgrade cleanly before play starts
+        if (this._isCacheableAudioUrl(streamUrl)) {
+          this._matchCachedAudioBlob(streamUrl).then((cachedBlob) => {
+            if (!cachedBlob || loadToken !== this._activeTrackLoadToken) return;
+            if (this.isPlaying || this._wantedPlayOnLoad || this._isBlobUrl) return;
+            this._swapElementToBlobUrl(cachedBlob);
+          }).catch(() => {});
+        }
       }
     } else if (track.isDemoSynth === true) {
       this._revokeBlobUrl();
@@ -425,8 +644,10 @@ export class AudioPlayer {
 
   loadAudioFile(file) {
     this._revokeBlobUrl();
+    ++this._activeTrackLoadToken;
     const url = URL.createObjectURL(file);
     this.audioUrl = url;
+    this._blobObjectUrl = url;
     this._isBlobUrl = true;
     this.isSynthetic = false;
     this.hasAudioSource = true;
@@ -437,8 +658,8 @@ export class AudioPlayer {
     this.audioElement.src = url;
     this.audioElement.load();
     this.audioElement.volume = this.volume;
-    this.audioElement.playbackRate = this.getEffectivePlaybackRate();
-    if (this.equalizer.preset !== 'flat') {
+    this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
+    if (this.equalizer.hasActiveFx()) {
       this.equalizer.ensureGraphForElement(this.audioElement, true);
     }
     this.seek(0);
@@ -497,7 +718,14 @@ export class AudioPlayer {
       return this.audioElement.play().then(() => {
         this.isPlaying = true;
         this._setBuffering(false);
-        this._startRafTicker();
+        this._setMediaSessionPlaybackState('playing');
+        if (typeof document === 'undefined' || !document.hidden) {
+          this._startRafTicker();
+        }
+        // Background-cache the active stream so replays/seeks stay local & stutter-free
+        if (!this._isBlobUrl && this._isCacheableAudioUrl(this.audioUrl)) {
+          this.prefetchTrack(this.audioUrl, { force: true }).catch(() => {});
+        }
         if (this.onStateChange) this.onStateChange('playing');
         return true;
       }).catch(e => {

@@ -353,6 +353,9 @@ async function run() {
       for (const act of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto', 'seekbackward', 'seekforward']) {
         assert.ok(msActions.has(act), `MediaSession missing ${act} handler`);
       }
+      assert.equal(typeof testPlayer.prefetchTrack, 'function', 'AudioPlayer must expose prefetchTrack for background caching');
+      assert.equal(testPlayer._isCacheableAudioUrl('https://pub-test.r2.dev/tracks/a.mp3'), true);
+      assert.equal(testPlayer._isCacheableAudioUrl('blob:mock'), false);
     } finally {
       if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
     }
