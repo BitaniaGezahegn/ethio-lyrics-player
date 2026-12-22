@@ -53,6 +53,8 @@ export class AdminVideoStudioController {
     this.videoPreviewElmLogo = null;
     this.videoPreviewFrameAccumMs = 0;
     this.videoAudioLeadSec = null;
+    this._durationProbeToken = 0;
+    this._lyricLinesCache = [];
     this.audioFxPreset = 'original';
     this.audioFxOptions = normalizeAudioFxOptions(AUDIO_FX_PRESETS.original);
     this.stemMix = normalizeStemMixOptions({ stemMode: 'full', engine: 'dsp' });
@@ -292,10 +294,17 @@ export class AdminVideoStudioController {
     if (this.title) this.title.textContent = track.title || 'Selected Mezmur';
     if (this.artist) this.artist.textContent = `${track.artist || 'Unknown Zemari'}${track.album ? ` · ${track.album}` : ''}`;
 
-    const durationSec = Math.max(0, Number(track.duration) || this.estimateDurationFromTrack(track));
+    const durationSec = Math.max(0, this.estimateDurationFromTrack(track));
     if (this.durationBadge) {
       this.durationBadge.style.display = durationSec > 0 ? 'inline-block' : 'none';
       this.durationBadge.textContent = this.formatTime(durationSec);
+    }
+
+    if (trackChanged) {
+      this.videoAudioLeadSec = null;
+      this.clipPickMode = 'start';
+      this.btnClipPickStart?.classList.add('active');
+      this.btnClipPickEnd?.classList.remove('active');
     }
 
     this._renderLyricPicker();
@@ -308,6 +317,10 @@ export class AdminVideoStudioController {
       }
     }
 
+    if (trackChanged && track.audio && !track._probedDurationSec) {
+      this._probeTrackAudioDuration(track);
+    }
+
     this._updateOptionStates();
     this._updateStemBadge();
     this.updateEstimate();
@@ -317,6 +330,41 @@ export class AdminVideoStudioController {
       }
       this.renderPreviewFrame();
     });
+  }
+
+  _probeTrackAudioDuration(track) {
+    if (!track || !track.audio || typeof Audio === 'undefined') return;
+    const token = ++this._durationProbeToken;
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    let settled = false;
+    const finish = (realDur = 0) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      probe.removeEventListener('loadedmetadata', onMeta);
+      probe.removeEventListener('error', onErr);
+      try { probe.removeAttribute('src'); probe.load(); } catch {}
+      if (token !== this._durationProbeToken || !this.track || this.track.id !== track.id) return;
+      if (Number.isFinite(realDur) && realDur > 1) {
+        track._probedDurationSec = realDur;
+        this.track._probedDurationSec = realDur;
+        this.track.duration = Math.round(realDur);
+        if (this.durationBadge) {
+          this.durationBadge.style.display = 'inline-block';
+          this.durationBadge.textContent = this.formatTime(realDur);
+        }
+        this._syncClipToBounds();
+        this.updateEstimate();
+        this.renderPreviewFrame();
+      }
+    };
+    const onMeta = () => finish(probe.duration);
+    const onErr = () => finish(0);
+    const timer = setTimeout(() => finish(0), 6000);
+    probe.addEventListener('loadedmetadata', onMeta, { once: true });
+    probe.addEventListener('error', onErr, { once: true });
+    probe.src = track.audio;
   }
 
   onTabActivated() {
@@ -376,12 +424,20 @@ export class AdminVideoStudioController {
       this.renderPreviewFrame();
     });
 
+    const syncTimeInputs = () => {
+      const bounds = this.getClipBounds();
+      if (bounds.rangeValid && this.videoPreviewSourceTime < bounds.audioStartSec) {
+        this.videoPreviewSourceTime = bounds.audioStartSec;
+      } else if (bounds.rangeValid && this.videoPreviewSourceTime > bounds.endSec) {
+        this.videoPreviewSourceTime = bounds.audioStartSec;
+      }
+      this._syncClipToBounds();
+      this.updateEstimate();
+      this.renderPreviewFrame();
+    };
     [this.startInput, this.endInput].forEach((el) => {
-      el?.addEventListener('change', () => {
-        this._syncClipToBounds();
-        this.updateEstimate();
-        this.renderPreviewFrame();
-      });
+      el?.addEventListener('input', syncTimeInputs);
+      el?.addEventListener('change', syncTimeInputs);
     });
 
     this.screenGrid?.addEventListener('click', (e) => {
@@ -458,13 +514,15 @@ export class AdminVideoStudioController {
     });
 
     this.btnSetStartNow?.addEventListener('click', () => {
-      if (this.startInput) this.startInput.value = this.formatTime(this.videoPreviewSourceTime);
+      if (this.startInput) this.startInput.value = this.formatTimeExact(this.videoPreviewSourceTime);
       this._syncClipToBounds();
+      this.updateEstimate();
       this.renderPreviewFrame();
     });
     this.btnSetEndNow?.addEventListener('click', () => {
-      if (this.endInput) this.endInput.value = this.formatTime(this.videoPreviewSourceTime);
+      if (this.endInput) this.endInput.value = this.formatTimeExact(this.videoPreviewSourceTime);
       this._syncClipToBounds();
+      this.updateEstimate();
       this.renderPreviewFrame();
     });
 
@@ -839,12 +897,63 @@ export class AdminVideoStudioController {
   _syncClipToBounds() {
     const bounds = this.getClipBounds();
     if (this.clipSpanBadge) {
-      this.clipSpanBadge.textContent = `Clip: ${this.formatTime(bounds.outputDurationSec)}`;
+      if (!bounds.rangeValid) {
+        this.clipSpanBadge.textContent = 'Invalid: End must be > Start';
+        this.clipSpanBadge.style.color = '#fca5a5';
+      } else {
+        const leadSuffix = bounds.preRollSec >= 0.1 ? ` (incl. ${bounds.preRollSec.toFixed(1)}s lead)` : '';
+        this.clipSpanBadge.textContent = `Clip: ${this.formatTime(bounds.outputDurationSec)}${leadSuffix}`;
+        this.clipSpanBadge.style.color = 'var(--color-gold)';
+      }
     }
     if (this.audioLeadBadge) {
       const lead = Number((bounds.lyricStartSec - bounds.audioStartSec).toFixed(2));
       this.audioLeadBadge.textContent = `Audio Start: -${lead.toFixed(1)}s before start lyric`;
     }
+    this._syncLyricPickerHighlights(bounds);
+  }
+
+  _syncLyricPickerHighlights(bounds = null) {
+    if (!this.lyricPickerList || !this._lyricLinesCache.length) return;
+    const b = bounds || this.getClipBounds();
+    const startT = b.lyricStartSec;
+    const endT = b.endSec;
+    const lines = this._lyricLinesCache;
+    let startIdx = -1;
+    let endIdx = -1;
+    let minStartDiff = 0.75;
+    lines.forEach((ln, i) => {
+      const d = Math.abs(ln.time - startT);
+      if (d < minStartDiff) {
+        minStartDiff = d;
+        startIdx = i;
+      }
+      if (ln.time <= endT + 0.15) endIdx = i;
+    });
+    if (endIdx < startIdx) endIdx = startIdx;
+
+    this.lyricPickerList.querySelectorAll('.video-studio-lyric-pick-row').forEach((row) => {
+      const idx = Number(row.dataset.lineIdx);
+      const isStart = idx === startIdx;
+      const isEnd = idx === endIdx && endIdx >= 0;
+      const inRange = b.rangeValid && idx >= startIdx && idx <= endIdx && startIdx >= 0;
+      row.classList.toggle('is-bound', isStart || isEnd);
+      row.classList.toggle('is-in-range', inRange && !isStart && !isEnd);
+      const tagEl = row.querySelector('.video-studio-lyric-pick-tag');
+      const label = isStart && isEnd ? 'CLIP' : (isStart ? 'START' : (isEnd ? 'END' : ''));
+      if (label) {
+        if (tagEl) {
+          tagEl.textContent = label;
+        } else {
+          const span = document.createElement('span');
+          span.className = 'video-studio-lyric-pick-tag';
+          span.textContent = label;
+          row.appendChild(span);
+        }
+      } else if (tagEl) {
+        tagEl.remove();
+      }
+    });
   }
 
   nudgeAudioLead(deltaSec) {
@@ -858,7 +967,7 @@ export class AdminVideoStudioController {
   _suggestHookClip() {
     if (!this.track) return;
     const lines = this.track.lyrics ? LyricsParser.parse(this.track.lyrics) : [];
-    const durationSec = Math.max(30, Number(this.track.duration) || this.estimateDurationFromTrack(this.track) || 180);
+    const durationSec = Math.max(30, this.estimateDurationFromTrack(this.track) || 180);
     if (lines.length >= 4) {
       const startIdx = Math.min(lines.length - 3, Math.max(0, Math.floor(lines.length * 0.2)));
       const startTime = Math.max(0, lines[startIdx].time);
@@ -866,9 +975,11 @@ export class AdminVideoStudioController {
       while (endIdx + 1 < lines.length && (lines[endIdx + 1].time - startTime) < 35) {
         endIdx++;
       }
-      const endTime = Math.min(durationSec, Math.max(startTime + 20, (lines[endIdx + 1]?.time || lines[endIdx].time + 5) - 0.1));
-      if (this.startInput) this.startInput.value = this.formatTime(startTime);
-      if (this.endInput) this.endInput.value = this.formatTime(endTime);
+      const nextTime = lines[endIdx + 1]?.time;
+      const rawEnd = nextTime ? Math.max(startTime + 20, nextTime - 0.1) : Math.max(startTime + 20, lines[endIdx].time + 5);
+      const endTime = Math.min(durationSec, rawEnd);
+      if (this.startInput) this.startInput.value = this.formatTimeExact(startTime);
+      if (this.endInput) this.endInput.value = this.formatTimeExact(endTime);
     } else {
       if (this.startInput) this.startInput.value = '0:00';
       if (this.endInput) this.endInput.value = this.formatTime(Math.min(35, durationSec));
@@ -880,6 +991,7 @@ export class AdminVideoStudioController {
     if (!this.lyricPickerList) return;
     const raw = this.track?.lyrics || '';
     const lines = raw ? LyricsParser.parse(raw) : [];
+    this._lyricLinesCache = lines;
     if (!lines.length) {
       this.lyricPickerList.innerHTML = '<div style="font-size:0.76rem; color:var(--color-text-dim); padding:0.4rem;">No timed LRC lyrics for this Mezmur. Use manual Start/End times.</div>';
       return;
@@ -887,50 +999,88 @@ export class AdminVideoStudioController {
 
     this.lyricPickerList.innerHTML = lines.map((line, i) => `
       <button type="button" class="video-studio-lyric-pick-row" data-line-idx="${i}" data-line-time="${line.time}">
-        <span style="color:var(--color-gold); font-variant-numeric:tabular-nums; min-width:44px;">${this.formatTime(line.time)}</span>
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(line.text || '♪')}</span>
+        <span class="video-studio-lyric-pick-ts">${this.formatTimeExact(line.time)}</span>
+        <span class="video-studio-lyric-pick-text">${escapeHtml(line.text || '♪')}</span>
       </button>
     `).join('');
 
     this.lyricPickerList.onclick = (e) => {
       const btn = e.target.closest('.video-studio-lyric-pick-row');
       if (!btn) return;
+      const idx = Number(btn.dataset.lineIdx || 0);
       const t = Number(btn.dataset.lineTime || 0);
+      const durationSec = Math.max(15, this.estimateDurationFromTrack(this.track) || 180);
+
       if (this.clipPickMode === 'start') {
-        if (this.startInput) this.startInput.value = this.formatTime(t);
+        if (this.startInput) this.startInput.value = this.formatTimeExact(t);
+        const curEnd = this.parseTimeInput(this.endInput?.value, 0);
+        if (!Number.isFinite(curEnd) || curEnd <= t + 0.5) {
+          const fallbackEnd = Math.min(durationSec, t + 30);
+          if (this.endInput) this.endInput.value = this.formatTimeExact(Math.max(t + 4, fallbackEnd));
+        }
         this.videoPreviewSourceTime = t;
+        // Auto-advance to End picker for quick 2-tap workflow
+        this.clipPickMode = 'end';
+        this.btnClipPickStart?.classList.remove('active');
+        this.btnClipPickEnd?.classList.add('active');
       } else {
-        if (this.endInput) this.endInput.value = this.formatTime(t + 3.5);
+        const nextLine = lines[idx + 1];
+        const smartEnd = nextLine && nextLine.time > t + 0.5
+          ? Math.min(t + 12, nextLine.time - 0.08)
+          : Math.min(durationSec, t + 4.5);
+        const curStart = this.parseTimeInput(this.startInput?.value, 0);
+        if (smartEnd <= curStart + 0.5) {
+          if (this.startInput) this.startInput.value = this.formatTimeExact(t);
+          const pushedEnd = Math.min(durationSec, Math.max(t + 4.5, curStart));
+          if (this.endInput) this.endInput.value = this.formatTimeExact(pushedEnd);
+          this.videoPreviewSourceTime = t;
+        } else {
+          if (this.endInput) this.endInput.value = this.formatTimeExact(smartEnd);
+        }
       }
       this._syncClipToBounds();
       this.updateEstimate();
       this.renderPreviewFrame();
     };
+    this._syncLyricPickerHighlights();
   }
 
   getClipBounds() {
-    const durationSec = Math.max(15, Number(this.track?.duration) || this.estimateDurationFromTrack(this.track) || 180);
+    const hasProbed = Number.isFinite(this.track?._probedDurationSec) && this.track._probedDurationSec > 1;
+    const durationSec = Math.max(15, this.estimateDurationFromTrack(this.track) || 180);
     const rangeMode = this.rangeMode?.value || 'full';
     if (rangeMode !== 'clip') {
-      return resolveClipTiming({
-        startSec: 0,
-        endSec: durationSec,
-        rangeMode: 'full',
-        clipIntroFx: 'off',
-        audioLeadSec: 0,
-        audioFx: this.audioFxOptions
-      });
+      return {
+        ...resolveClipTiming({
+          startSec: 0,
+          endSec: durationSec,
+          rangeMode: 'full',
+          clipIntroFx: 'off',
+          audioLeadSec: 0,
+          audioFx: this.audioFxOptions
+        }),
+        rangeValid: durationSec > 0
+      };
     }
-    const startSec = this.parseTimeInput(this.startInput?.value, 0);
-    const endSec = Math.max(startSec + 1, this.parseTimeInput(this.endInput?.value, Math.min(durationSec, startSec + 30)));
-    return resolveClipTiming({
-      startSec,
-      endSec: Math.min(durationSec + 2, endSec),
-      rangeMode: 'clip',
-      clipIntroFx: normalizeClipIntroFx(this.clipIntroFx?.value),
-      audioLeadSec: this.videoAudioLeadSec,
-      audioFx: this.audioFxOptions
-    });
+    const rawStart = Math.max(0, this.parseTimeInput(this.startInput?.value, 0));
+    const rawEnd = this.parseTimeInput(this.endInput?.value, NaN);
+    const valid = Number.isFinite(rawEnd) && rawEnd > rawStart;
+    const clampedEnd = valid
+      ? (hasProbed ? Math.min(this.track._probedDurationSec, rawEnd) : rawEnd)
+      : rawStart + 1;
+    const safeEnd = Math.max(rawStart + 0.5, clampedEnd);
+
+    return {
+      ...resolveClipTiming({
+        startSec: rawStart,
+        endSec: safeEnd,
+        rangeMode: 'clip',
+        clipIntroFx: normalizeClipIntroFx(this.clipIntroFx?.value),
+        audioLeadSec: this.videoAudioLeadSec,
+        audioFx: this.audioFxOptions
+      }),
+      rangeValid: valid
+    };
   }
 
   async _handleBgFilePicked(file) {
@@ -1124,13 +1274,8 @@ export class AdminVideoStudioController {
       this.videoPreviewBgKey = bgKey;
       if (this.videoBgCustom?.type === 'video') {
         this.videoPreviewBgImg = null;
-        const vid = document.createElement('video');
-        vid.src = bgSrc;
-        vid.muted = true;
-        vid.loop = true;
-        vid.playsInline = true;
-        vid.crossOrigin = 'anonymous';
-        this.videoPreviewBgVideo = vid;
+        // FIX: Properly load video metadata before rendering
+        this.videoPreviewBgVideo = await this._loadVideoSafe(bgSrc).catch(() => null);
       } else {
         this.videoPreviewBgVideo = null;
         this.videoPreviewBgImg = this.videoBgPreset === 'auto' || this.videoBgCustom
@@ -1138,6 +1283,34 @@ export class AdminVideoStudioController {
           : null;
       }
     }
+  }
+
+  _loadVideoSafe(src) {
+    return new Promise((resolve, reject) => {
+      const vid = document.createElement('video');
+      vid.crossOrigin = 'anonymous';
+      vid.muted = true;
+      vid.loop = true;
+      vid.playsInline = true;
+      
+      // Wait for metadata to load so videoWidth/videoHeight are set
+      vid.addEventListener('loadedmetadata', () => {
+        // Auto-play muted video so it's ready for canvas rendering
+        vid.play().catch(() => {
+          // Silently ignore autoplay failures
+        });
+        resolve(vid);
+      });
+      
+      vid.addEventListener('error', () => {
+        reject(new Error('Video load failed'));
+      });
+      
+      vid.src = src;
+      
+      // Timeout after 10 seconds
+      setTimeout(() => reject(new Error('Video load timeout')), 10000);
+    });
   }
 
   _loadImageSafe(src) {
@@ -1165,7 +1338,7 @@ export class AdminVideoStudioController {
       fps: Number(this.fps?.value || 60),
       theme: this.theme?.value || 'theme-apple-kinetic',
       rangeMode: this.rangeMode?.value || 'full',
-      rangeValid: bounds.endSec > bounds.audioStartSec,
+      rangeValid: bounds.rangeValid !== false && bounds.endSec > bounds.audioStartSec,
       startSec: bounds.audioStartSec,
       audioStartSec: bounds.audioStartSec,
       lyricStartSec: bounds.lyricStartSec,
@@ -1299,6 +1472,9 @@ export class AdminVideoStudioController {
       this.videoPreviewSourceTime += (dtMs / 1000) * speed;
       if (this.videoPreviewSourceTime > bounds.endSec) {
         this.videoPreviewSourceTime = bounds.audioStartSec;
+        if (this.videoPreviewAudioOn) {
+          this.audioPreview?.seekToSourceTime?.(bounds.audioStartSec);
+        }
       }
       this.renderPreviewFrame();
       this.videoPreviewAnimId = requestAnimationFrame(tick);
@@ -1396,6 +1572,11 @@ export class AdminVideoStudioController {
     if (this.localRenderRunning) return;
 
     const cfg = this._buildSceneConfig();
+    if (!cfg.rangeValid) {
+      this.onToast('End time must be greater than Start time.');
+      this.setStatus('Invalid clip range: End time must be greater than Start time.');
+      return;
+    }
     const targets = this.format?.value === 'both' ? ['9x16', '16x9'] : [cfg.format];
     let cachedStems = null;
     if (this.stemMix.stemMode !== 'full') {
@@ -1565,6 +1746,11 @@ export class AdminVideoStudioController {
     if (!user) return;
     const token = await user.getIdToken();
     const cfg = this._buildSceneConfig();
+    if (!cfg.rangeValid) {
+      this.onToast('End time must be greater than Start time.');
+      this.setStatus('Invalid clip range: End time must be greater than Start time.');
+      return;
+    }
     if (this.videoBgCustom?.file && !this.videoBgCustom.r2Url) {
       this.setStatus('Uploading backdrop before cloud render...');
       this.videoBgCustom.r2Url = await this._uploadRenderBgToR2(this.videoBgCustom.file);
@@ -1911,9 +2097,15 @@ export class AdminVideoStudioController {
 
   estimateDurationFromTrack(track) {
     if (!track) return 0;
-    if (track.duration && Number(track.duration) > 0) return Number(track.duration);
-    if (track.lyrics) return LyricsParser.estimateDurationFromLrc(track.lyrics) || 0;
-    return 0;
+    if (Number.isFinite(track._probedDurationSec) && track._probedDurationSec > 1) {
+      return track._probedDurationSec;
+    }
+    const rawDur = Number(track.duration) || 0;
+    const lrcDur = track.lyrics ? (LyricsParser.estimateDurationFromLrc(track.lyrics) || 0) : 0;
+    // Ignore stale default 180s placeholder when timed LRC extends further
+    if (rawDur > 0 && rawDur !== 180) return Math.max(rawDur, lrcDur);
+    if (lrcDur > 0) return lrcDur;
+    return rawDur;
   }
 
   parseTimeInput(val, fallback = 0) {
@@ -1925,6 +2117,17 @@ export class AdminVideoStudioController {
     if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
     if (parts.length === 3) return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
     return fallback;
+  }
+
+  formatTimeExact(sec = 0) {
+    const safe = Math.max(0, Number(sec) || 0);
+    const whole = Math.floor(safe);
+    const tenth = Math.round((safe - whole) * 10);
+    if (tenth === 0) return this.formatTime(whole);
+    if (tenth >= 10) return this.formatTime(whole + 1);
+    const mins = Math.floor(whole / 60);
+    const rem = whole % 60;
+    return `${mins}:${rem.toString().padStart(2, '0')}.${tenth}`;
   }
 
   formatTime(sec = 0) {
