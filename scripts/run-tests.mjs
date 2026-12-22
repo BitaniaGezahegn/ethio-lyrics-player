@@ -560,6 +560,23 @@ async function run() {
   assert.equal(CatalogSchema.resolveTrackCover(legacyCopyIdx.tracks[1], legacyCopyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
   assert.equal(CatalogSchema.resolveTrackCover(legacyCopyIdx.tracks[1], legacyCopyIdx, { mode: 'player' }), 'https://example.com/zemari1.jpg');
 
+  // Verify encoded URL legacy copy detection works
+  const encodedLegacyIdx = CatalogSchema.buildCatalogIndex([
+    { id: 'c_enc_col', title: 'Encoded Col Copy', artist: 'Zemari One', album: 'Vol 1', cover: 'https://example.com/my%20col.jpg', albumCover: 'https://example.com/my col.jpg' }
+  ], [
+    { id: z1Id, name: 'Zemari One', cover: 'https://example.com/zemari1.jpg' }
+  ], [
+    { id: col1Id, title: 'Vol 1', artistId: z1Id, artistName: 'Zemari One', cover: 'https://example.com/my col.jpg' }
+  ]);
+  assert.equal(CatalogSchema.resolveTrackCover(encodedLegacyIdx.tracks[0], encodedLegacyIdx, { mode: 'card' }), 'brand/elm-default-cover.svg');
+
+  // Verify renderMusicGrid uses 'card' mode, Hero hides default SVG over fallback, and Library Grid doesn't override hide
+  const appSrcForArt = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  const cssSrcForArt = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+  assert.ok(/renderMusicGrid\(container, tracks, emptyMessage\)\s*\{[\s\S]{0,1200}resolveTrackCover\(track, 'card'\)/.test(appSrcForArt), 'renderMusicGrid must resolve covers in card mode');
+  assert.ok(cssSrcForArt.includes('.hero-spotlight-art.has-fallback .hero-artwork-img'), 'Hero spotlight CSS must hide img when has-fallback is active');
+  assert.ok(!/\.library-tracks-grid\s*\{[^}]*display:\s*grid\s*!important/i.test(cssSrcForArt), '.library-tracks-grid must not force display: grid !important');
+
   // Verify changing/setting a Collection cover never overwrites or changes its Zemari's artwork
   const colArtistId = makeArtistId('Zemari Three');
   const colAlbumId = makeAlbumId(colArtistId, 'Collection X');

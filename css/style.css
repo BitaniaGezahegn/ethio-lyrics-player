@@ -4054,7 +4054,7 @@ body {
   width: 100% !important;
   height: 100% !important;
   object-fit: cover !important;
-  display: block !important;
+  display: block;
   transition: transform 0.4s ease;
 }
 
@@ -4921,13 +4921,18 @@ body {
 }
 
 .library-tracks-grid {
-  display: grid !important;
+  display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 0.95rem !important;
 }
 
+.library-tracks-grid[hidden],
+.library-entity-list[hidden] {
+  display: none !important;
+}
+
 .library-entity-list {
-  display: flex !important;
+  display: flex;
   flex-direction: column !important;
   gap: 0.6rem !important;
 }
@@ -10878,6 +10883,10 @@ elm-logo {
   display: block;
 }
 
+.hero-spotlight-art.has-fallback .hero-artwork-img {
+  display: none !important;
+}
+
 .hero-spotlight-body {
   display: flex;
   flex-direction: column;
@@ -12965,6 +12974,10 @@ elm-logo {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.hero-spotlight-art.has-fallback .hero-artwork-img {
+  display: none !important;
 }
 
 .hero-spotlight-body {

@@ -189,6 +189,17 @@ export function isCustomCover(cover) {
   return !!(cover && cover !== DEFAULT_COVER && !String(cover).endsWith('/elm-default-cover.svg'));
 }
 
+function normalizeCoverKey(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  try {
+    return decodeURI(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
 export class CatalogSchema {
   /**
    * Normalize a raw track object into a consistent schema shape without mutating the original.
@@ -271,9 +282,12 @@ export class CatalogSchema {
         : '');
 
     const rawCover = isCustomCover(track.cover) ? track.cover : '';
-    const isInheritedLegacyCover = rawCover && (
-      (zemariCover && rawCover === zemariCover) ||
-      (collectionCover && rawCover === collectionCover)
+    const rawKey = normalizeCoverKey(rawCover);
+    const zemariKey = normalizeCoverKey(zemariCover);
+    const collectionKey = normalizeCoverKey(collectionCover);
+    const isInheritedLegacyCover = rawKey && (
+      (zemariKey && rawKey === zemariKey) ||
+      (collectionKey && rawKey === collectionKey)
     );
 
     if (rawCover && !isInheritedLegacyCover) {
@@ -347,9 +361,10 @@ export class CatalogSchema {
       // Ensure Artist entry exists (never inherit a Collection cover as the Zemari's image)
       const isSingle = isSingleAlbumName(t.album);
       const explicitAlb = albumMap.get(t.albumId);
-      const isCollectionCoverOnTrack = !isSingle && (
-        (t.albumCover && t.cover === t.albumCover) ||
-        (explicitAlb && isCustomCover(explicitAlb.cover) && t.cover === explicitAlb.cover)
+      const rawTrackKey = normalizeCoverKey(t.cover);
+      const isCollectionCoverOnTrack = !isSingle && Boolean(rawTrackKey) && (
+        (t.albumCover && rawTrackKey === normalizeCoverKey(t.albumCover)) ||
+        (explicitAlb && isCustomCover(explicitAlb.cover) && rawTrackKey === normalizeCoverKey(explicitAlb.cover))
       );
       let artist = artistMap.get(t.artistId);
       if (!artist) {

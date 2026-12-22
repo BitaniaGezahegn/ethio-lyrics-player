@@ -192,7 +192,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.3.2';
-    this.cacheVersion = 'v125';
+    this.cacheVersion = 'v126';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -4776,7 +4776,7 @@ class LyricsApp {
       const safeId = escapeHtml(track.id || '');
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = this.resolveTrackCover(track);
+      const safeCover = this.resolveTrackCover(track, 'card');
       const safeYear = escapeHtml(track.year || '');
       const lyricMatch = snippetMap ? snippetMap.get(track.id) : null;
 
@@ -4891,10 +4891,13 @@ class LyricsApp {
     if (this.albumTitle) this.albumTitle.textContent = resolvedTrack.album || 'My Album';
     if (this.albumYear) this.albumYear.textContent = resolvedTrack.year || '2024';
 
-    // Update Images & Mini Player Dock (4-tier cover cascade: track -> collection -> zemari -> ELM default)
+    // Update Images & Mini Player Dock (4-tier cover cascade: track -> zemari -> collection -> ELM default)
     const coverUrl = this.resolveTrackCover(resolvedTrack);
-    const discCoverUrl = this._hasCustomArtwork(resolvedTrack.discCenter)
-      ? sanitizeUrl(resolvedTrack.discCenter, DEFAULT_COVER)
+    const dedicatedDisc = this._hasCustomArtwork(resolvedTrack.discCenter)
+      ? CatalogSchema.resolveTrackCover({ ...resolvedTrack, cover: resolvedTrack.discCenter }, this.catalogIndex, { mode: 'card' })
+      : '';
+    const discCoverUrl = this._hasCustomArtwork(dedicatedDisc)
+      ? sanitizeUrl(dedicatedDisc, DEFAULT_COVER)
       : coverUrl;
     this._setArtworkFallback(this.vinylDisc, this.discArtwork, discCoverUrl);
     if (this.kineticSleeveArt) {
@@ -5735,14 +5738,20 @@ class LyricsApp {
     if (this.tabPlaylists) this.tabPlaylists.classList.toggle('active', tab === 'playlists');
     if (this.tabOfflineLibrary) this.tabOfflineLibrary.classList.toggle('active', tab === 'offline');
 
-    if (this.globalCatalogList) this.globalCatalogList.style.display = tab === 'global' ? 'flex' : 'none';
+    if (this.globalCatalogList) {
+      this.globalCatalogList.hidden = tab !== 'global';
+      this.globalCatalogList.style.display = tab === 'global' ? 'flex' : 'none';
+    }
     if (this.artistsContainer) this.artistsContainer.style.display = tab === 'artists' ? 'flex' : 'none';
     if (this.singleArtistView) this.singleArtistView.style.display = 'none';
     if (this.albumsContainer) this.albumsContainer.style.display = tab === 'albums' ? 'flex' : 'none';
     if (this.singleAlbumView) this.singleAlbumView.style.display = 'none';
     if (this.playlistsContainer) this.playlistsContainer.style.display = tab === 'playlists' ? 'flex' : 'none';
     if (this.singlePlaylistView) this.singlePlaylistView.style.display = 'none';
-    if (this.localTracksList) this.localTracksList.style.display = tab === 'offline' ? 'flex' : 'none';
+    if (this.localTracksList) {
+      this.localTracksList.hidden = tab !== 'offline';
+      this.localTracksList.style.display = tab === 'offline' ? 'flex' : 'none';
+    }
     if (this.catalogSearchWrap) this.catalogSearchWrap.style.display = tab === 'playlists' ? 'none' : 'block';
 
     const query = this.inputCatalogSearch ? this.inputCatalogSearch.value.trim().toLowerCase() : '';
@@ -6231,10 +6240,6 @@ class LyricsApp {
               tr.artistBio = bio;
               tr.artistCover = resolvedCover;
               tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
-              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
-                tr.cover = resolvedCover;
-                tr.discCenter = resolvedCover;
-              }
               await Storage.saveTrack(tr);
               localChanged = true;
             }
@@ -6273,9 +6278,6 @@ class LyricsApp {
               tr.artistBio = bio;
               tr.artistCover = resolvedCover;
               tr.albumId = makeAlbumId(newArtistId, tr.album || 'Single');
-              if (resolvedCover && (!tr.cover || tr.cover === 'brand/elm-default-cover.svg' || tr.cover === oldCover)) {
-                tr.cover = resolvedCover;
-              }
             }
           });
           this.rebuildCatalogIndex();
@@ -6355,9 +6357,8 @@ class LyricsApp {
                 tr.genre = genre;
                 tr.hymnCategory = genre;
               }
-              if (!isSingleAlbumName(primaryName) && resolvedCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
-                tr.cover = resolvedCover;
-                tr.discCenter = resolvedCover;
+              if (!isSingleAlbumName(primaryName) && resolvedCover) {
+                tr.albumCover = resolvedCover;
               }
               await Storage.saveTrack(tr);
               localChanged = true;
@@ -6416,8 +6417,8 @@ class LyricsApp {
                 tr.genre = genre;
                 tr.hymnCategory = genre;
               }
-              if (!isSingleAlbumName(primaryName) && resolvedCover && isCustomCover(oldCover) && tr.cover === oldCover && oldCover !== (tr.artistCover || '')) {
-                tr.cover = resolvedCover;
+              if (!isSingleAlbumName(primaryName) && resolvedCover) {
+                tr.albumCover = resolvedCover;
               }
             }
           });
@@ -11569,12 +11570,16 @@ class LyricsApp {
       const isAlreadyIn = Storage.isTrackInPlaylist(this.activePlaylist.id, track.id);
       const safeTitle = escapeHtml(track.title || 'Untitled');
       const safeArtist = escapeHtml(track.artist || 'Unknown Artist');
-      const safeCover = this.resolveTrackCover(track);
+      const safeCover = this.resolveTrackCover(track, 'card');
+      const hasCustom = isCustomCover(safeCover);
       const row = document.createElement('div');
       row.className = 'playlist-choice-row';
       row.innerHTML = `
         <div style="display:flex; align-items:center; gap:0.75rem; flex:1; min-width:0;">
-          <img src="${safeCover}" alt="${safeTitle}" style="width:36px; height:36px; border-radius:6px; object-fit:cover;" onerror="this.src='brand/elm-default-cover.svg'">
+          <div class="jump-card-art-wrap" style="width:36px; height:36px; border-radius:6px; flex-shrink:0;">
+            ${this._renderArtFallbackHtml(track, 'elm-art-fallback--jump')}
+            ${hasCustom ? `<img src="${safeCover}" alt="" style="position:relative; z-index:2; width:100%; height:100%; object-fit:cover;" onerror="this.remove()">` : ''}
+          </div>
           <div style="overflow:hidden;">
             <div style="font-weight:600; font-size:0.88rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeTitle}</div>
             <div style="font-size:0.72rem; color:var(--color-text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeArtist}</div>
