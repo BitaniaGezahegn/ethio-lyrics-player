@@ -53,15 +53,38 @@ export class AudioPlayer {
     this._rafId = null;
     this._rafIntervalMs = 50; // ~20 FPS UI/lyric updates (plenty smooth, 3x less CPU than 60fps)
     this._lastRafEmitMs = 0;
+    this._bufferingTimer = null;
 
     this.initAudioListeners();
   }
 
-  _setBuffering(active) {
+  _setBuffering(active, delayMs = 0) {
     const next = Boolean(active);
+    if (this._bufferingTimer) {
+      clearTimeout(this._bufferingTimer);
+      this._bufferingTimer = null;
+    }
+    if (next && delayMs > 0 && !this.isBuffering) {
+      this._bufferingTimer = setTimeout(() => {
+        this._bufferingTimer = null;
+        if ((this.isPlaying || this._wantedPlayOnLoad) && !this.isBuffering) {
+          this.isBuffering = true;
+          if (this.onBufferingChange) this.onBufferingChange(true);
+        }
+      }, delayMs);
+      return;
+    }
     if (this.isBuffering === next) return;
     this.isBuffering = next;
     if (this.onBufferingChange) this.onBufferingChange(next);
+  }
+
+  _applyPlaybackRateIfChanged(rate) {
+    if (!this.audioElement) return;
+    const safe = Math.max(0.25, Math.min(4.0, Number(rate) || 1.0));
+    if (Math.abs((this.audioElement.playbackRate || 1.0) - safe) > 0.0005) {
+      this.audioElement.playbackRate = safe;
+    }
   }
 
   isCorsSafeStream() {
@@ -93,10 +116,12 @@ export class AudioPlayer {
     const fx = this.equalizer.setAudioFx(rawFx, true);
     const keepPitch = !fx.shiftPitch;
     if (this.audioElement) {
-      this.audioElement.preservesPitch = keepPitch;
-      if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
-      if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
-      this.audioElement.playbackRate = this.getEffectivePlaybackRate();
+      if (this.audioElement.preservesPitch !== keepPitch) {
+        this.audioElement.preservesPitch = keepPitch;
+        if ('mozPreservesPitch' in this.audioElement) this.audioElement.mozPreservesPitch = keepPitch;
+        if ('webkitPreservesPitch' in this.audioElement) this.audioElement.webkitPreservesPitch = keepPitch;
+      }
+      this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
     }
     if (this.equalizer.hasActiveFx() && this.isCorsSafeStream() && !this.isSynthetic) {
       this.equalizer.ensureGraphForElement(this.audioElement, true);
@@ -114,9 +139,9 @@ export class AudioPlayer {
   }
 
   initAudioListeners() {
-    // Keep timeupdate as fallback, but primary high-resolution updates are driven at 60fps via RAF
+    // Keep timeupdate as fallback when RAF ticker is inactive (paused or background tab)
     this.audioElement.addEventListener('timeupdate', () => {
-      if (!this.isSynthetic) {
+      if (!this.isSynthetic && !this._rafId) {
         this.currentTime = this.audioElement.currentTime;
         if (this.audioElement.duration && isFinite(this.audioElement.duration) && this.audioElement.duration > 0) {
           this.duration = this.audioElement.duration;
@@ -459,12 +484,16 @@ export class AudioPlayer {
       }
       // Switch to progressive buffering as soon as playback is requested
       this._wantedPlayOnLoad = true;
-      if (this.equalizer.preset !== 'flat' && this.isCorsSafeStream()) {
+      if (this.equalizer.hasActiveFx() && this.isCorsSafeStream()) {
         this.equalizer.ensureGraphForElement(this.audioElement, true);
       }
-      this.audioElement.preload = 'auto';
-      this.audioElement.volume = this.volume;
-      this.audioElement.playbackRate = this.getEffectivePlaybackRate();
+      if (this.audioElement.preload !== 'auto') {
+        this.audioElement.preload = 'auto';
+      }
+      if (Math.abs((this.audioElement.volume || 0) - this.volume) > 0.001) {
+        this.audioElement.volume = this.volume;
+      }
+      this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
       return this.audioElement.play().then(() => {
         this.isPlaying = true;
         this._setBuffering(false);
@@ -569,12 +598,12 @@ export class AudioPlayer {
 
   setPlaybackRate(rate) {
     this.playbackRate = rate;
-    this.audioElement.playbackRate = this.getEffectivePlaybackRate();
+    this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
   }
 
   setSyncRateMultiplier(mult) {
     this.syncRateMultiplier = mult || 1.0;
-    this.audioElement.playbackRate = this.getEffectivePlaybackRate();
+    this._applyPlaybackRateIfChanged(this.getEffectivePlaybackRate());
   }
 
   stopSyntheticTicker() {

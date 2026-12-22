@@ -32,6 +32,8 @@ export class AudioEqualizer {
     this._panner = null;
     this._lfoOsc = null;
     this._lfoDepth = null;
+    this._lfoStarted = false;
+    this._reverbConnected = false;
     this._reverbKey = '';
   }
 
@@ -117,34 +119,53 @@ export class AudioEqualizer {
     if (!this.audioCtx || !this._dryGain || !this._wetGain || !this._convolver || !this._panner || !this._lfoDepth) return;
     const fx = this.fx || normalizeAudioFxOptions({ preset: 'original' });
     try {
+      const fxTail = this.filters.length ? this.filters[this.filters.length - 1] : this.sourceNode;
       if (fx.reverbLevel === 'none') {
         this._dryGain.gain.value = 1.0;
         this._wetGain.gain.value = 0;
-      } else if (fx.reverbLevel === 'room') {
-        if (this._reverbKey !== 'room') {
-          this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 0.9, 2.8);
-          this._reverbKey = 'room';
+        if (this._reverbConnected && fxTail) {
+          try { fxTail.disconnect(this._convolver); } catch { }
+          this._reverbConnected = false;
         }
-        this._dryGain.gain.value = 0.88;
-        this._wetGain.gain.value = 0.24;
-      } else if (fx.reverbLevel === 'cathedral') {
-        if (this._reverbKey !== 'cathedral') {
-          this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 1.8, 2.4);
-          this._reverbKey = 'cathedral';
-        }
-        this._dryGain.gain.value = 0.80;
-        this._wetGain.gain.value = 0.42;
       } else {
-        if (this._reverbKey !== 'deep') {
-          this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 2.5, 2.1);
-          this._reverbKey = 'deep';
+        if (!this._reverbConnected && fxTail) {
+          fxTail.connect(this._convolver);
+          this._reverbConnected = true;
         }
-        this._dryGain.gain.value = 0.74;
-        this._wetGain.gain.value = 0.52;
+        if (fx.reverbLevel === 'room') {
+          if (this._reverbKey !== 'room') {
+            this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 0.9, 2.8);
+            this._reverbKey = 'room';
+          }
+          this._dryGain.gain.value = 0.88;
+          this._wetGain.gain.value = 0.24;
+        } else if (fx.reverbLevel === 'cathedral') {
+          if (this._reverbKey !== 'cathedral') {
+            this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 1.8, 2.4);
+            this._reverbKey = 'cathedral';
+          }
+          this._dryGain.gain.value = 0.80;
+          this._wetGain.gain.value = 0.42;
+        } else {
+          if (this._reverbKey !== 'deep') {
+            this._convolver.buffer = this._buildImpulseBuffer(this.audioCtx, 2.5, 2.1);
+            this._reverbKey = 'deep';
+          }
+          this._dryGain.gain.value = 0.74;
+          this._wetGain.gain.value = 0.52;
+        }
       }
 
-      this._lfoDepth.gain.value = fx.spatial8d ? 0.78 : 0;
-      if (!fx.spatial8d) this._panner.pan.value = 0;
+      if (fx.spatial8d) {
+        if (!this._lfoStarted && this._lfoOsc) {
+          this._lfoOsc.start();
+          this._lfoStarted = true;
+        }
+        this._lfoDepth.gain.value = 0.78;
+      } else {
+        this._lfoDepth.gain.value = 0;
+        this._panner.pan.value = 0;
+      }
     } catch { }
   }
 
@@ -210,14 +231,14 @@ export class AudioEqualizer {
         this._lfoDepth.gain.value = 0;
         this._lfoOsc.connect(this._lfoDepth);
         this._lfoDepth.connect(this._panner.pan);
-        this._lfoOsc.start();
+        // LFO is started lazily only when 8D spatial FX is enabled
 
         prev.connect(this._dryGain);
-        prev.connect(this._convolver);
         this._convolver.connect(this._wetGain);
         this._dryGain.connect(this._panner);
         this._wetGain.connect(this._panner);
         this._panner.connect(this.analyser);
+        this._reverbConnected = false;
       } else {
         prev.connect(this.analyser);
       }

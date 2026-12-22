@@ -10535,12 +10535,13 @@ elm-logo {
 }
 
 .scrubber-thumb {
-  transition: opacity 0.15s ease, background 0.15s ease, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.15s ease, background 0.15s ease;
+  will-change: transform;
 }
 
 .scrubber-track:hover .scrubber-thumb,
 .scrubber-track.is-scrubbing .scrubber-thumb {
-  transform: translate3d(0, -50%, 0) scale(1.18);
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

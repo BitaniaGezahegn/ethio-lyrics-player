@@ -192,7 +192,7 @@ class LyricsApp {
 
   initServiceWorker() {
     this.appVersion = 'v1.3.2';
-    this.cacheVersion = 'v124';
+    this.cacheVersion = 'v125';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;
@@ -2529,15 +2529,13 @@ class LyricsApp {
       if (this.currentTrack && this.player.isPlaying) {
         this.player.updateMediaSessionPosition(currentTime, duration, this.player.getEffectivePlaybackRate());
         const nowMs = performance.now();
-        if (!this._lastSavedPosMs || (nowMs - this._lastSavedPosMs) > 2500) {
+        if (!this._lastSavedPosMs || (nowMs - this._lastSavedPosMs) > 5000) {
           this._lastSavedPosMs = nowMs;
-          Storage.setLastPositionSec(currentTime);
-          Storage.saveTrackProgress(this.currentTrack.id, currentTime, duration);
-        }
-        if (this.appEl && !this.appEl.classList.contains('perf-lite') && this.currentView === 'lyrics') {
-          const energy = this.player.getEqEnergy();
-          if (energy > 0) {
-            this.appEl.style.setProperty('--audio-energy', energy.toFixed(3));
+          const wholeSec = Math.floor(currentTime);
+          if (wholeSec !== this._lastSavedWholeSec) {
+            this._lastSavedWholeSec = wholeSec;
+            Storage.setLastPositionSec(currentTime);
+            Storage.saveTrackProgress(this.currentTrack.id, currentTime, duration);
           }
         }
       }
@@ -3930,6 +3928,10 @@ class LyricsApp {
       ? String(activeLines[idx + 1].text).replace(/^[♪♫\s]+|[♪♫\s]+$/g, '').trim()
       : '';
 
+    const snippetKey = `${this.currentTrack?.id || ''}|${activeText}|${nextText}|${this._heroSpotlightTrack?.id || ''}`;
+    if (snippetKey === this._lastSnippetKey) return;
+    this._lastSnippetKey = snippetKey;
+
     if (this.playerMiniLyric) {
       if (activeText && this.currentTrack) {
         this.playerMiniLyric.textContent = `♪ ${activeText}`;
@@ -5315,7 +5317,11 @@ class LyricsApp {
     const nextTime = nextItem && isFinite(nextItem.time) && nextItem.time > curTime ? nextItem.time : fallbackEnd;
     const lineDur = Math.max(0.6, nextTime - curTime);
     const sweep = Math.max(0.02, Math.min(1, ((Number(currentTime) || 0) - curTime) / lineDur));
-    activeEl.style.setProperty('--lyric-sweep', sweep.toFixed(3));
+    const roundedSweep = Math.round(sweep * 200) / 200;
+    const sweepKey = `${activeIdx}:${roundedSweep}`;
+    if (sweepKey === this._lastLyricSweepKey) return;
+    this._lastLyricSweepKey = sweepKey;
+    activeEl.style.setProperty('--lyric-sweep', roundedSweep.toFixed(3));
   }
 
   syncLyrics(currentTime, force = false, smoothScroll = true) {
@@ -5374,6 +5380,7 @@ class LyricsApp {
         }
       }
     });
+    this._lastLyricSweepKey = '';
     this._updateActiveLyricSweep(currentTime, newIndex);
 
     if (this.isRenderMode || this._manualScrollActive) {
@@ -5434,8 +5441,19 @@ class LyricsApp {
   _syncScrubberThumbPosition(ratio = null) {
     if (!this.scrubberThumb) return;
     const r = ratio !== null ? ratio : Math.max(0, Math.min(1, (this._lastTimelinePct >= 0 ? this._lastTimelinePct : 0)));
-    this.scrubberThumb.style.left = `${(r * 100).toFixed(3)}%`;
-    this.scrubberThumb.style.transform = 'translate3d(0, -50%, 0)';
+    const trackEl = this.scrubberThumb.parentElement;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (trackEl && (!this._scrubberTrackWidth || (nowMs - (this._scrubberWidthMeasuredAt || 0)) > 2000)) {
+      this._scrubberTrackWidth = trackEl.clientWidth || 0;
+      this._scrubberWidthMeasuredAt = nowMs;
+    }
+    if (this._scrubberTrackWidth > 0) {
+      this.scrubberThumb.style.left = '0px';
+      this.scrubberThumb.style.transform = `translate3d(${(r * this._scrubberTrackWidth).toFixed(2)}px, -50%, 0)`;
+    } else {
+      this.scrubberThumb.style.left = `${(r * 100).toFixed(3)}%`;
+      this.scrubberThumb.style.transform = 'translate3d(0, -50%, 0)';
+    }
   }
 
   updateTimeline(currentTime, duration) {
