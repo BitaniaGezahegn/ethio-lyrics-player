@@ -191,8 +191,8 @@ class LyricsApp {
   }
 
   initServiceWorker() {
-    this.appVersion = 'v1.3.0';
-    this.cacheVersion = 'v123';
+    this.appVersion = 'v1.3.2';
+    this.cacheVersion = 'v124';
     if (this.isRenderMode) {
       this.dismissSplashScreen();
       return;

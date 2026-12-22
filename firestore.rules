@@ -185,7 +185,7 @@ service cloud.firestore {
                'churchDebir', 'externalUrl', 'tags', 'trackNumber', 'year',
                'cover', 'discCenter', 'duration', 'lrc', 'lrcEn', 'audioUrl',
                'localSourceTrackId', 'publishedBy', 'artistBio', 'artistCover',
-               'artistPrefixes', 'createdAt', 'updatedAt'
+               'albumCover', 'artistPrefixes', 'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields(data, ['title', 'artist', 'updatedAt']) &&
              isValidString(data.title, 1, 200) &&
@@ -221,6 +221,7 @@ service cloud.firestore {
              isOptionalString(data, 'publishedBy', 200) &&
              isOptionalString(data, 'artistBio', 10000) &&
              isOptionalString(data, 'artistCover', 1000) &&
+             isOptionalString(data, 'albumCover', 1000) &&
              isOptionalList(data, 'artistPrefixes', 10) &&
              data.updatedAt == request.time;
     }

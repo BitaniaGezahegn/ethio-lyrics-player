@@ -379,6 +379,11 @@ class AdminDashboardApp {
       if (cancelBtn) {
         const job = this.jobsMap.get(cancelBtn.dataset.jobCancel);
         job?.onCancel?.();
+        return;
+      }
+      const retryBtn = e.target.closest('[data-job-retry]');
+      if (retryBtn) {
+        this.retryJob(retryBtn.dataset.jobRetry);
       }
     });
     this.monitoringAutoRefresh?.addEventListener('change', () => this._syncMonitoringTimer());
@@ -2250,6 +2255,7 @@ class AdminDashboardApp {
 
     const idbUploads = await this._listUploadJobsFromIdb();
     const idbMap = new Map(idbUploads.map((r) => [r.jobId, r]));
+    const failedJobIds = new Set();
     let hasActiveCloudVideo = false;
 
     for (const j of restored) {
@@ -2269,14 +2275,21 @@ class AdminDashboardApp {
           j.steps = j.steps.map((s) => (s.status === 'running' ? { ...s, status: 'failed', note: 'Missing payload' } : s));
         }
       }
+      if (j.status === 'failed') {
+        failedJobIds.add(j.id);
+        if (j.category === 'Mezmur Upload' && idbMap.has(j.id)) {
+          j.canRetry = true;
+        }
+      }
       this.jobsMap.set(j.id, j);
     }
 
     this.renderJobs();
 
-    if (idbUploads.length > 0) {
-      this.showToast(`Resuming ${idbUploads.length} pending catalog upload job(s)...`);
-      for (const rec of idbUploads) {
+    const toResume = idbUploads.filter((rec) => !failedJobIds.has(rec.jobId) && rec.status !== 'failed');
+    if (toResume.length > 0) {
+      this.showToast(`Resuming ${toResume.length} pending catalog upload job(s)...`);
+      for (const rec of toResume) {
         this._enqueueTrackPublishJob({
           targetTrackId: rec.targetTrackId || null,
           payload: rec.payload || {},
@@ -2292,15 +2305,41 @@ class AdminDashboardApp {
     }
   }
 
+  async retryJob(jobId) {
+    const job = this.jobsMap.get(jobId);
+    if (!job) return;
+    if (job.category === 'Catalog Audit') {
+      this.auditCatalogAudioAndR2();
+      return;
+    }
+    if (job.category === 'Mezmur Upload') {
+      const uploads = await this._listUploadJobsFromIdb();
+      const rec = uploads.find((u) => u.jobId === jobId);
+      if (!rec) {
+        this.showToast('Original upload payload is no longer available to retry.');
+        return;
+      }
+      this._enqueueTrackPublishJob({
+        targetTrackId: rec.targetTrackId || null,
+        payload: rec.payload || {},
+        audioFile: rec.audioFile || null,
+        coverFile: rec.coverFile || null,
+        existingJobId: rec.jobId
+      });
+    }
+  }
+
   _enqueueTrackPublishJob({ targetTrackId, payload, audioFile, coverFile, existingJobId = null }) {
     const jobId = existingJobId || `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const title = payload.title || 'Mezmur';
     const jobTitle = `${targetTrackId ? 'Update' : 'Publish'} · ${title}`;
+    const hasUploadedCover = Boolean(payload.cover && /^https?:\/\//i.test(payload.cover));
+    const hasUploadedAudio = Boolean(payload.audioUrl && /^https?:\/\//i.test(payload.audioUrl));
 
     const steps = [
-      { label: 'Cover Art', status: coverFile ? 'pending' : 'skipped', note: coverFile ? '' : 'No new cover' },
-      { label: 'Compress Audio', status: audioFile ? 'pending' : 'skipped', note: audioFile ? '' : 'No new audio' },
-      { label: 'Upload Audio R2', status: audioFile ? 'pending' : 'skipped', note: audioFile ? '' : 'Kept existing' },
+      { label: 'Cover Art', status: hasUploadedCover ? 'done' : (coverFile ? 'pending' : 'skipped'), note: hasUploadedCover ? 'Uploaded' : (coverFile ? '' : 'No new cover') },
+      { label: 'Compress Audio', status: hasUploadedAudio ? 'done' : (audioFile ? 'pending' : 'skipped'), note: hasUploadedAudio ? 'Done' : (audioFile ? '' : 'No new audio') },
+      { label: 'Upload Audio R2', status: hasUploadedAudio ? 'done' : (audioFile ? 'pending' : 'skipped'), note: hasUploadedAudio ? 'Uploaded' : (audioFile ? '' : 'Kept existing') },
       { label: 'Save to Firestore', status: 'pending', note: '' }
     ];
     const snapshotSteps = () => steps.map((s) => ({ ...s }));
@@ -2312,6 +2351,7 @@ class AdminDashboardApp {
         payload,
         audioFile: audioFile || null,
         coverFile: coverFile || null,
+        status: 'running',
         createdAt: Date.now()
       });
 
@@ -2320,13 +2360,14 @@ class AdminDashboardApp {
         category: 'Mezmur Upload',
         title: jobTitle,
         status: 'running',
-        progress: 5,
-        detail: 'Preparing media files...',
+        progress: hasUploadedAudio ? 90 : 5,
+        detail: hasUploadedAudio ? 'Resuming Firestore save...' : 'Preparing media files...',
+        canRetry: false,
         steps: snapshotSteps()
       });
 
       try {
-        if (coverFile) {
+        if (coverFile && !hasUploadedCover) {
           steps[0].status = 'running';
           steps[0].note = coverFile.name || 'Optimizing';
           this.upsertJob({
@@ -2351,9 +2392,18 @@ class AdminDashboardApp {
           }
           steps[0].status = 'done';
           steps[0].note = formatBytesCompact(compCover.compressedBytes || compCover.blob?.size || 0);
+          await this._saveUploadJobToIdb({
+            jobId,
+            targetTrackId: targetTrackId || null,
+            payload,
+            audioFile: audioFile || null,
+            coverFile: null,
+            status: 'running',
+            createdAt: Date.now()
+          });
         }
 
-        if (audioFile) {
+        if (audioFile && !hasUploadedAudio) {
           steps[1].status = 'running';
           steps[1].note = formatBytesCompact(audioFile.size || 0);
           this.upsertJob({
@@ -2413,6 +2463,15 @@ class AdminDashboardApp {
           payload.audioUrl = audioUrl;
           steps[2].status = 'done';
           steps[2].note = formatBytesCompact(compAudio.compressedBytes || compAudio.blob?.size || 0);
+          await this._saveUploadJobToIdb({
+            jobId,
+            targetTrackId: targetTrackId || null,
+            payload,
+            audioFile: null,
+            coverFile: coverFile && !payload.cover ? coverFile : null,
+            status: 'running',
+            createdAt: Date.now()
+          });
         }
 
         steps[3].status = 'running';
@@ -2448,13 +2507,22 @@ class AdminDashboardApp {
         });
         this.showToast(`Finished uploading & saving "${title}"!`);
       } catch (err) {
+        console.error('[Mezmur Upload] Job failed:', err, { targetTrackId, payload });
         for (const s of steps) {
           if (s.status === 'running') {
             s.status = 'failed';
             s.note = 'Error';
           }
         }
-        await this._removeUploadJobFromIdb(jobId);
+        await this._saveUploadJobToIdb({
+          jobId,
+          targetTrackId: targetTrackId || null,
+          payload,
+          audioFile: audioFile && !payload.audioUrl ? audioFile : null,
+          coverFile: coverFile && !payload.cover ? coverFile : null,
+          status: 'failed',
+          createdAt: Date.now()
+        });
         this.upsertJob({
           id: jobId,
           category: 'Mezmur Upload',
@@ -2462,6 +2530,7 @@ class AdminDashboardApp {
           status: 'failed',
           progress: 0,
           detail: err.message || 'Upload job failed',
+          canRetry: true,
           steps: snapshotSteps()
         });
         this.showToast(`Upload failed for "${title}": ${err.message}`);
@@ -2522,6 +2591,7 @@ class AdminDashboardApp {
             </div>
             <div class="data-row-actions">
               <span class="status-pill ${pillCls}">${escapeHtml(j.status)}${j.status === 'running' ? ` ${pct}%` : ''}</span>
+              ${j.status === 'failed' && j.canRetry ? `<button type="button" class="btn-pill" data-job-retry="${escapeHtml(j.id)}" style="font-size:0.74rem; padding:0.25rem 0.65rem; border-color:var(--border-gold); color:var(--color-gold-soft);">Retry</button>` : ''}
               ${j.status === 'running' && j.onCancel ? `<button type="button" class="btn-pill btn-danger-pill" data-job-cancel="${escapeHtml(j.id)}" style="font-size:0.74rem; padding:0.25rem 0.6rem;">Cancel</button>` : ''}
               ${j.actionUrl ? `<a href="${escapeHtml(j.actionUrl)}" ${j.actionDownload ? `download="${escapeHtml(j.actionDownload)}"` : 'target="_blank" rel="noopener"'} class="btn-primary" style="font-size:0.74rem; padding:0.25rem 0.65rem; text-decoration:none;">${escapeHtml(j.actionLabel || 'Open')}</a>` : ''}
             </div>
@@ -2536,6 +2606,7 @@ class AdminDashboardApp {
     for (const [id, job] of this.jobsMap.entries()) {
       if (job.status !== 'running' && job.status !== 'queued') {
         this.jobsMap.delete(id);
+        this._removeUploadJobFromIdb(id);
       }
     }
     this._persistJobsSummary();
